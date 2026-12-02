@@ -1,13 +1,30 @@
 /**
  * Inference / GalTransl: after 译后清洗, single-cue 直译 of leftover …
- * One pass only — re-collecting the same blanks for EXTRA rounds was burning
- * hours on long JA titles (serial windowLines:1) with almost no extra fills.
+ * Default: one pass only. Post-task always follows with blank-MT final
+ * (recoverAllEllipsis); EXTRA rounds here were serial windowLines:1 burns
+ * with almost no extra fills, then blank-MT re-hit the same slots.
  */
 const path = require('path');
 const { isPostTaskStopRequested, cancelledPostTaskResult } = require('./engine-batch-item');
 
-/** Extra substantive round after first pass — recovers leftovers once neighbors fill. */
-const EXTRA_SUBSTANTIVE_ROUNDS = 1;
+/** Extra substantive rounds after first pass (0 = rely on blank-MT final). */
+const EXTRA_SUBSTANTIVE_ROUNDS = 0;
+
+/** Late-job cleanup band for nested Sakura chunk pct (avoid 97%→10% regression). */
+const ELLIPSIS_QUICK_DIRECT_PCT_LO = 96;
+const ELLIPSIS_QUICK_DIRECT_PCT_HI = 99;
+
+/**
+ * Map Sakura adapter-local 0–100 into cleanup band 96–99.
+ * Non-finite / missing → mid-band 97.
+ */
+function mapEllipsisQuickDirectNestedPct(localPct) {
+    const local = Number(localPct);
+    if (!Number.isFinite(local) || local < 0) return 97;
+    const clamped = Math.min(100, local);
+    const span = ELLIPSIS_QUICK_DIRECT_PCT_HI - ELLIPSIS_QUICK_DIRECT_PCT_LO;
+    return Math.round(ELLIPSIS_QUICK_DIRECT_PCT_LO + (clamped / 100) * span);
+}
 
 function resolveSentenceModelId(options = {}) {
     // Prefer sentence MT (hybrid / TG / Chimera) over chat polish model.
@@ -101,6 +118,8 @@ async function runEllipsisQuickDirectPass(item, options = {}, ctx = {}) {
     let totalFilled = 0;
     let left = 0;
     let roundsRun = 0;
+    /** Indexes that already burned LLM / stayed blank — follow-up blank-MT must skip LLM. */
+    const attemptedIndexes = new Set();
 
     for (const zhPath of uniqueZh) {
         if (isPostTaskStopRequested({ shouldStop, signal })) {
@@ -133,6 +152,47 @@ async function runEllipsisQuickDirectPass(item, options = {}, ctx = {}) {
             }
             if (!todo.length) break;
 
+            // Det-fill stock shorts BEFORE LLM — otherwise へー/たい/失礼しま burn a
+            // Sakura pass and often come back as bare「…」.
+            if (ellipsisPolicy?.deterministicEllipsisFill || ellipsisPolicy?.planEllipsisSlotAction) {
+                const detCues = [];
+                const stillTodo = [];
+                for (const c of todo) {
+                    const ja = String(c?.text || '').trim();
+                    const plan = ellipsisPolicy.planEllipsisSlotAction?.(ja, '…', {}) || null;
+                    let fill = String(plan?.fill || '').trim();
+                    if (!fill || fill === '…') {
+                        fill = String(ellipsisPolicy.deterministicEllipsisFill?.(ja, options) || '').trim();
+                    }
+                    if (fill && fill !== '…' && !isLiteralBlank(fill)) {
+                        detCues.push({ index: c.index, text: fill });
+                    } else {
+                        stillTodo.push(c);
+                    }
+                }
+                if (detCues.length) {
+                    const detMerged = mergeFilledCues(workingCues, detCues, isLiteralBlank);
+                    pathFilled += detMerged.filled;
+                    totalFilled += detMerged.filled;
+                    workingCues = detMerged.cues;
+                    if (detMerged.filled > 0) {
+                        writeSubtitleDocument(zhPath, {
+                            cues: workingCues,
+                            format: zhDoc.format,
+                            header: zhDoc.header,
+                            backupMode: 'off',
+                        });
+                        onLog?.(`省略号直译 · ${path.basename(zhPath)} · 确定性回填 ${detMerged.filled} 条`);
+                    }
+                }
+                todo = stillTodo;
+            }
+            if (!todo.length) break;
+
+            for (const c of todo) {
+                const idx = Number(c?.index);
+                if (Number.isInteger(idx)) attemptedIndexes.add(idx);
+            }
             roundsRun += 1;
             onProgress?.({
                 stage: 'cleanup',
@@ -142,21 +202,41 @@ async function runEllipsisQuickDirectPass(item, options = {}, ctx = {}) {
             });
             onLog?.(
                 round === 0
-                    ? `省略号直译 · ${path.basename(zhPath)} · ${todo.length} 条（译后清洗后单条直译）`
+                    ? `省略号直译 · ${path.basename(zhPath)} · ${todo.length} 条（编辑器同款邻窗）`
                     : `省略号直译补轮 ${round + 1}/${maxRounds} · ${path.basename(zhPath)} · ${todo.length} 条（实词空白）`,
             );
 
+            // Same model + neighbor window as editor「批量重译」(… equals) — not
+            // storm-hardened windowLines:1, which left mass lexical「…」that the
+            // editor could fill with one click.
+            let parity = {
+                editorParity: true,
+                windowLines: 8,
+                _blankRetry: false,
+                _skipBlankRetry: true,
+                hyMtMinimalPrompt: false,
+            };
+            try {
+                const blankMt = require('./engine-blank-mt-retry');
+                if (typeof blankMt.resolveEditorParitySakuraBlankOpts === 'function') {
+                    parity = blankMt.resolveEditorParitySakuraBlankOpts(modelId);
+                }
+            } catch { /* keep defaults */ }
+            const win = Math.max(1, Number(parity.windowLines) || 8);
             const mt = await runSakuraTranslate({
                 cues: todo,
                 modelId,
                 glossary: options.glossary,
-                // Script + full-track prev (blank-only todo otherwise has no neighbors).
-                windowLines: 1,
-                murasakiPreset: 'script',
+                windowLines: win,
+                // Full-track neighbors so sparse blanks still see dialogue context.
                 contextSourceCues: jaDoc.cues,
                 contextTranslatedCues: workingCues,
                 _ellipsisQuickDirect: true,
-                _skipBlankRetry: true,
+                _blankRetry: parity._blankRetry === true,
+                _skipBlankRetry: parity._skipBlankRetry !== false,
+                // Main MT already quality-retried; do not re-spin 漏翻 on neighbors.
+                _skipQualityRetry: true,
+                hyMtMinimalPrompt: parity.hyMtMinimalPrompt === true,
                 _skipMtSanitize: true,
                 _skipFinalEllipsisDirect: true,
                 _skipAlignAudit: true,
@@ -165,15 +245,20 @@ async function runEllipsisQuickDirectPass(item, options = {}, ctx = {}) {
                 contentProfile: options.contentProfile || options.senseProfile,
                 senseProfile: options.senseProfile || options.contentProfile,
                 skipFakeGreeting: true,
+                smartTranslateFaithfulTone: options.smartTranslateFaithfulTone || options.faithfulTone,
+                faithfulTone: options.faithfulTone || options.smartTranslateFaithfulTone,
+                sakuraNsfwPrompt: options.sakuraNsfwPrompt,
+                applyNsfwLexicon: options.applyNsfwLexicon,
                 subtitleTargetLang: options.subtitleTargetLang || options.targetLang,
                 targetLang: options.targetLang || options.subtitleTargetLang,
                 event,
                 signal,
                 shouldStop,
                 onProgress: (info) => {
+                    // Sakura chunk pct is local 0–100; remap into late cleanup band.
                     onProgress?.({
                         stage: 'cleanup',
-                        percent: Number(info?.pct) || Number(info?.percent) || 97,
+                        percent: mapEllipsisQuickDirectNestedPct(info?.pct ?? info?.percent),
                         detail: info?.detail || '省略号直译…',
                         itemStage: 'cleanup',
                     });
@@ -204,13 +289,23 @@ async function runEllipsisQuickDirectPass(item, options = {}, ctx = {}) {
             : [];
         const still = filterSubstantiveLexicalTodo(stillRaw, ellipsisPolicy);
         left += still.length;
+        for (const c of still) {
+            const idx = Number(c?.index);
+            if (Number.isInteger(idx)) attemptedIndexes.add(idx);
+        }
         onLog?.(
             pathFilled
                 ? `省略号直译完成 ${pathFilled} 条${still.length ? `（实词仍剩 ${still.length}）` : ''} · ${path.basename(zhPath)}`
                 : `省略号直译无进展 · ${path.basename(zhPath)}`,
         );
     }
-    return { filled: totalFilled, left, rounds: roundsRun };
+    return {
+        filled: totalFilled,
+        left,
+        rounds: roundsRun,
+        attemptedIndexes: [...attemptedIndexes],
+        exhaustedIndexes: [...attemptedIndexes],
+    };
 }
 
 module.exports = {
@@ -218,5 +313,8 @@ module.exports = {
     mergeFilledCues,
     resolveSentenceModelId,
     filterSubstantiveLexicalTodo,
+    mapEllipsisQuickDirectNestedPct,
     EXTRA_SUBSTANTIVE_ROUNDS,
+    ELLIPSIS_QUICK_DIRECT_PCT_LO,
+    ELLIPSIS_QUICK_DIRECT_PCT_HI,
 };

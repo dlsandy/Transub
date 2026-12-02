@@ -1,11 +1,12 @@
 /**
  * TDP runtime: check CDN manifest, download, verify Ed25519, apply / hot-reload.
- * Download is open; applying sections requires Pro entitlement.
+ * Download and apply are open to all users (no Pro gate) — language pack is Core data.
  *
  * Applied sections are shared with Sakura translation (same process modules):
  *   L01 → tone-adapt lexicon + Sakura NSFW system prompt / glossary merge
  *   P01 → av_soft profiling → enables Sakura NSFW / sanitize paths
  *   D01 → mt-sanitize JA ASR domain fixes (Sakura preprocesses sources before infer)
+ *   O01 → optional adult opaque impl overlay (mt-opaque-strings.impl.js bytes)
  *
  * CDN HTTPS uses Chromium net.fetch (not Node https): Electron/BoringSSL resets
  * against www.transub.cc (openresty), while Chromium's stack succeeds.
@@ -196,11 +197,13 @@ function localStatus() {
         installedVersion: hasPack ? String(meta.version || '') : '',
         installedAt: hasPack ? (meta.installedAt || null) : null,
         source: hasPack ? (meta.source || 'cdn') : (hasBundled ? 'bundled' : 'none'),
-        applied: !!(hasPack && meta.applied && isProEntitled()),
+        applied: !!(hasPack && meta.applied),
         notes: hasPack ? String(meta.notes || '') : '',
         bundledAvailable: hasBundled,
         manifestUrl: getManifestUrl(),
         activeD01: fs.existsSync(tdpFs.getActiveD01Path()),
+        // Language pack apply no longer requires Pro; field kept for UI compatibility.
+        applyRequiresPro: false,
     };
 }
 
@@ -219,15 +222,56 @@ function restoreBundledConsumers() {
     } catch { /* ignore */ }
 }
 
+function bustMtSanitizeOpaqueCache() {
+    for (const rel of [
+        '../src/js/mt-opaque-strings',
+        '../src/js/mt-opaque-strings.impl.js',
+        '../src/js/mt-opaque-stub',
+        '../src/js/mt-sanitize-core',
+    ]) {
+        try {
+            delete require.cache[require.resolve(rel)];
+        } catch { /* ignore */ }
+    }
+    // Absolute overlay path may also be cached after require(activeImpl).
+    try {
+        const activeImpl = path.join(tdpFs.getActiveDir(), 'mt-opaque-strings.impl.js');
+        if (require.cache[activeImpl]) delete require.cache[activeImpl];
+    } catch { /* ignore */ }
+}
+
+function packSectionPresent(buf, sectionId, minBytes = 1) {
+    try {
+        const parsed = tdpPack.parsePack(buf);
+        const sec = tdpPack.getSection(parsed, sectionId);
+        return !!(sec && sec.length >= minBytes);
+    } catch {
+        return false;
+    }
+}
+
+function writeO01Overlay(o01) {
+    if (!o01 || !o01.length) return false;
+    tdpFs.ensureDirs();
+    const dest = path.join(tdpFs.getActiveDir(), 'mt-opaque-strings.impl.js');
+    const tmp = `${dest}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, o01);
+    fs.renameSync(tmp, dest);
+    return true;
+}
+
 /**
  * Apply pack buffer sections into JS consumers + engine-visible D01 file.
  * Validates/decodes first; on mid-apply failure rolls back to bundled consumers.
+ *
+ * Order matters: O01 must be on disk before mt-sanitize-core is required, otherwise
+ * the sanitize closure captures the opaque stub and adult ZH remaps stay dead until process restart.
+ *
  * @returns {{ ok: true, sections: string[] } | { ok: false, error: string, code?: string }}
  */
-function applyPackBuffer(buf, { requirePro = true } = {}) {
-    if (requirePro && !isProEntitled()) {
-        return { ok: false, error: '需要 Pro 许可才能使用语言优化包', code: 'not_entitled' };
-    }
+function applyPackBuffer(buf, { requirePro = false } = {}) {
+    // requirePro retained for call-site compat; language pack apply is always allowed.
+    void requirePro;
     let parsed;
     try {
         parsed = tdpPack.parsePack(buf);
@@ -238,6 +282,7 @@ function applyPackBuffer(buf, { requirePro = true } = {}) {
     const l01 = tdpPack.getSection(parsed, 'L01');
     const p01 = tdpPack.getSection(parsed, 'P01');
     const d01 = tdpPack.getSection(parsed, 'D01');
+    const o01 = tdpPack.getSection(parsed, 'O01');
 
     /** @type {Array<{from:string,to:string}>|null} */
     let d01Pairs = null;
@@ -250,6 +295,22 @@ function applyPackBuffer(buf, { requirePro = true } = {}) {
     const applied = [];
     let mutated = false;
     try {
+        // 1) Adult opaque impl BEFORE any sanitize require.
+        // Pack O01 wins; else seed from installer bundled.tpack so pre-O01 CDN
+        // current.tpack does not leave sanitize stuck on the public stub.
+        if (o01 && o01.length) {
+            writeO01Overlay(o01);
+            mutated = true;
+            applied.push('O01');
+            bustMtSanitizeOpaqueCache();
+        } else {
+            const seeded = ensureO01FromBundledIfMissing(buf);
+            if (seeded?.seeded) {
+                mutated = true;
+                applied.push('O01');
+            }
+        }
+
         if (l01) {
             const tone = require('../src/js/tone-adapt-lexicon-core');
             if (typeof tone.reloadFromTz1Buffer !== 'function') {
@@ -273,6 +334,8 @@ function applyPackBuffer(buf, { requirePro = true } = {}) {
             applied.push('P01');
         }
         if (d01) {
+            // Require after O01 so mtOpaque closure sees impl / overlay.
+            bustMtSanitizeOpaqueCache();
             const sanitize = require('../src/js/mt-sanitize-core');
             if (typeof sanitize.reloadJaAsrDomainBasePairs !== 'function') {
                 throw new Error('日语领域修正热加载不可用');
@@ -298,6 +361,31 @@ function applyPackBuffer(buf, { requirePro = true } = {}) {
     return { ok: true, sections: applied };
 }
 
+/**
+ * If the applied pack has no O01 but the installer bundled pack does, seed the overlay
+ * so upgrades from pre-O01 CDN packs still get adult lexicon without waiting for a pull.
+ */
+function ensureO01FromBundledIfMissing(appliedBuf) {
+    if (packSectionPresent(appliedBuf, 'O01', 1024)) return { ok: true, seeded: false };
+    const bundledPath = tdpFs.resolveBundledPackPath();
+    if (!fs.existsSync(bundledPath)) return { ok: true, seeded: false };
+    let bundledBuf;
+    try {
+        bundledBuf = fs.readFileSync(bundledPath);
+    } catch {
+        return { ok: true, seeded: false };
+    }
+    if (!packSectionPresent(bundledBuf, 'O01', 1024)) return { ok: true, seeded: false };
+    try {
+        const o01 = tdpPack.getSection(tdpPack.parsePack(bundledBuf), 'O01');
+        if (!writeO01Overlay(o01)) return { ok: true, seeded: false };
+        bustMtSanitizeOpaqueCache();
+        return { ok: true, seeded: true };
+    } catch (err) {
+        return { ok: false, error: err.message || 'O01 seed failed' };
+    }
+}
+
 function clearAppliedOverlay() {
     tdpFs.clearActiveOverlay();
     restoreBundledConsumers();
@@ -308,24 +396,27 @@ function clearAppliedOverlay() {
 }
 
 /**
- * On startup / entitlement change: apply current pack if Pro, else clear overlay.
+ * On startup: apply current pack, else bundled seed. No Pro gate.
+ * Pre-O01 CDN current.tpack still gets adult impl via bundled O01 seed
+ * inside applyPackBuffer (before mt-sanitize is required).
  */
 function syncAppliedState() {
-    if (!isProEntitled()) {
-        if (tdpFs.readMeta()?.applied || fs.existsSync(tdpFs.getActiveD01Path())) {
-            clearAppliedOverlay();
-        }
-        return { ok: true, applied: false, ...localStatus() };
-    }
     const packPath = tdpFs.getCurrentPackPath();
     if (fs.existsSync(packPath)) {
         try {
             const buf = fs.readFileSync(packPath);
-            const res = applyPackBuffer(buf, { requirePro: true });
+            const res = applyPackBuffer(buf, { requirePro: false });
             if (res.ok) {
                 const meta = tdpFs.readMeta() || {};
                 tdpFs.writeMeta({ ...meta, applied: true });
-                return { ok: true, applied: true, sections: res.sections, ...localStatus() };
+                return {
+                    ok: true,
+                    applied: true,
+                    sections: res.sections,
+                    o01SeededFromBundled: !!(res.sections || []).includes('O01')
+                        && !packSectionPresent(buf, 'O01', 1024),
+                    ...localStatus(),
+                };
             }
         } catch { /* fall through to bundled */ }
     }
@@ -333,10 +424,18 @@ function syncAppliedState() {
     if (fs.existsSync(bundled)) {
         try {
             const buf = fs.readFileSync(bundled);
-            const res = applyPackBuffer(buf, { requirePro: true });
+            const res = applyPackBuffer(buf, { requirePro: false });
             if (res.ok) {
                 const meta = tdpFs.readMeta();
                 if (meta) tdpFs.writeMeta({ ...meta, applied: true, source: meta.source || 'bundled' });
+                else {
+                    tdpFs.writeMeta({
+                        version: 'bundled',
+                        applied: true,
+                        source: 'bundled',
+                        installedAt: new Date().toISOString(),
+                    });
+                }
                 return { ok: true, applied: true, source: 'bundled', sections: res.sections, ...localStatus() };
             }
         } catch { /* ignore */ }
@@ -390,7 +489,7 @@ async function checkForUpdate() {
 }
 
 /**
- * Download + verify + install + hot-reload (apply only if Pro).
+ * Download + verify + install + hot-reload (apply for all users).
  */
 async function pullUpdate({ onProgress } = {}) {
     if (pullAbort) {
@@ -402,8 +501,7 @@ async function pullUpdate({ onProgress } = {}) {
     const checked = await checkForUpdate();
     if (!checked.ok) return checked;
     if (!checked.updateAvailable && checked.local?.installedVersion) {
-        // Still allow re-apply if Pro and not applied
-        if (isProEntitled() && !checked.local.applied) {
+        if (!checked.local.applied) {
             const synced = syncAppliedState();
             return { ok: true, message: '已应用本地数据包', ...synced, remote: checked.remote };
         }
@@ -495,24 +593,21 @@ async function pullUpdate({ onProgress } = {}) {
 
     emit({ phase: 'apply', version: latest.version, percent: 100 });
 
-    let applyRes = { ok: true, sections: [] };
-    if (isProEntitled()) {
-        applyRes = applyPackBuffer(buf, { requirePro: true });
-        if (applyRes.ok) {
-            meta.applied = true;
-            tdpFs.writeMeta(meta);
-        }
+    const applyRes = applyPackBuffer(buf, { requirePro: false });
+    if (applyRes.ok) {
+        meta.applied = true;
+        tdpFs.writeMeta(meta);
     }
 
     emit({ phase: 'done', version: latest.version, percent: 100 });
 
     return {
         ok: true,
-        message: isProEntitled()
-            ? (applyRes.ok ? `已更新至 ${latest.version}` : `已下载 ${latest.version}，应用失败：${applyRes.error}`)
-            : `已下载 ${latest.version}（开通 Pro 后可使用）`,
+        message: applyRes.ok
+            ? `已更新至 ${latest.version}`
+            : `已下载 ${latest.version}，应用失败：${applyRes.error}`,
         version: latest.version,
-        applied: !!(applyRes.ok && isProEntitled()),
+        applied: !!applyRes.ok,
         sections: applyRes.sections || [],
         local: localStatus(),
         remote: latest,
@@ -538,4 +633,7 @@ module.exports = {
     syncAppliedState,
     clearAppliedOverlay,
     isProEntitled,
+    ensureO01FromBundledIfMissing,
+    packSectionPresent,
+    bustMtSanitizeOpaqueCache,
 };

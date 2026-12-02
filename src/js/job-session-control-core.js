@@ -278,6 +278,7 @@
             }
             const hint = core.formatQwenAsrBatchHintText({
                 engineAsrModel: asr,
+                qwenAsrRuntime: els.qwenAsrRuntimeSelect?.value || 'hf',
                 qwenAsrBatchMode: els.qwenAsrBatchModeSelect?.value || 'auto',
                 perfProfile: els.perfProfileSelect?.value || 'quality',
                 device: els.deviceSelect?.value || 'cuda',

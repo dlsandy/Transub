@@ -1,11 +1,13 @@
 /**
  * Collect auto-update artifacts into a single upload bundle for the official site.
  *
- * Includes (standard / slim channel only):
+ * Default (full channel):
  *   - Transub-{ver}-win.zip
- *   - Transub-{ver}-update-manifest.json (+ update-manifest.json)  — block digests only
+ *   - Transub-{ver}-update-manifest.json (+ update-manifest.json)
+ *
+ * Optional when present (from `npm run dist:blocks` / --mode=blocks):
  *   - Transub-{ver}-win-{shell,app,engine,other}.zip
- *   - Transub-{ver}-win-delta.zip (optional)
+ *   - Transub-{ver}-win-delta.zip
  *
  * Bundle name: Transub-{ver}-update.zip
  * Excludes first-install CPU/CUDA edition zips (no longer published).
@@ -66,6 +68,7 @@ function main() {
     const fullZipName = standardZipName(VERSION);
     const oldChineseZipName = legacyStandardZipName(VERSION);
     const manifestName = manifestAssetName(VERSION);
+    // Required: full zip + named manifest. Block/delta archives are optional extras.
     const files = [
         { name: fullZipName, required: false },
         { name: oldChineseZipName, required: false },
@@ -132,17 +135,13 @@ function main() {
     const readme = [
         `# Transub v${VERSION} — website update upload bundle`,
         '',
-        'Auto-update channel (slim / standard). Manifest is block digests only (shell / app / engine / other).',
+        'Default channel ships full zip + block-digest manifest only.',
+        'Block/delta archives are optional when built with --mode=blocks.',
         '',
         'Suggested layout:',
         `  /updates/${VERSION}/${fullZipName}`,
         `  /updates/${VERSION}/Transub-${VERSION}-update-manifest.json`,
         '  /updates/latest/update-manifest.json',
-        `  /updates/${VERSION}/Transub-${VERSION}-win-shell.zip`,
-        `  /updates/${VERSION}/Transub-${VERSION}-win-app.zip`,
-        `  /updates/${VERSION}/Transub-${VERSION}-win-engine.zip`,
-        `  /updates/${VERSION}/Transub-${VERSION}-win-other.zip`,
-        `  /updates/${VERSION}/Transub-${VERSION}-win-delta.zip`,
         '',
         'Files:',
         ...stagedFiles.map((name) => {

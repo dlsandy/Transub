@@ -118,17 +118,17 @@ describe('shouldDegradeHybridChunkOnlyToChat', () => {
             'sakura-7b',
             'hy-mt2-7b',
             'translategemma-4-sub-e4b',
-            'hunyuan-mt-chimera-7b-abliterated',
+            'hy-mt2-7b-abliterated',
         ]) {
             const choice = resolveChatCapableSmartChoice({
-                activeModelId: 'qwen25-7b',
+                activeModelId: 'qwen3-4b-abliterated',
                 smartTranslateModelId: lite,
             });
             assert.strictEqual(choice.modelId, '', lite);
             assert.strictEqual(choice.fallbackFrom, 'translate_only_chat_remap', lite);
         }
         const emptySmart = resolveChatCapableSmartChoice({
-            activeModelId: 'qwen25-7b',
+            activeModelId: 'qwen3-4b-abliterated',
             smartTranslateModelId: '',
         });
         assert.strictEqual(emptySmart.modelId, '');
@@ -140,10 +140,10 @@ describe('shouldDegradeHybridChunkOnlyToChat', () => {
         assert.strictEqual(bothLite.modelId, '');
         assert.strictEqual(bothLite.fallbackFrom, 'translate_only_chat_remap');
         const polishOk = resolveChatCapableSmartChoice({
-            activeModelId: 'qwen25-14b',
-            smartTranslateModelId: 'qwen25-7b',
+            activeModelId: 'qwen3-14b-abliterated',
+            smartTranslateModelId: 'qwen3-4b-abliterated',
         });
-        assert.strictEqual(polishOk.modelId, 'qwen25-7b');
+        assert.strictEqual(polishOk.modelId, 'qwen3-4b-abliterated');
     });
 });describe('formatMissingSmartTranslateFallbackMessage', () => {
     const {
@@ -160,11 +160,11 @@ describe('shouldDegradeHybridChunkOnlyToChat', () => {
         assert.doesNotMatch(siblingMsg, /^智能翻译模型尚未下载/);
 
         const otherMsg = formatMissingSmartTranslateFallbackMessage({
-            missingFallbackFrom: 'qwen25-14b',
+            missingFallbackFrom: 'qwen3-14b-abliterated',
             modelId: 'qwen35-9b-abliterated-q5',
         });
         assert.match(otherMsg, /尚未下载/);
-        assert.match(otherMsg, /14B|14b|qwen25-14b/i);
+        assert.match(otherMsg, /14B|14b|qwen3-14b-abliterated/i);
         assert.doesNotMatch(otherMsg, /同系列/);
     });
 });

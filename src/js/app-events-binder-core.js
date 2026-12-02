@@ -116,6 +116,9 @@
         const openEngineModelsLibrary = typeof d.openEngineModelsLibrary === 'function' ? d.openEngineModelsLibrary : () => {};
         const applyOptionsToForm = typeof d.applyOptionsToForm === 'function' ? d.applyOptionsToForm : () => {};
         const buildSavedOptionsFromForm = typeof d.buildSavedOptionsFromForm === 'function' ? d.buildSavedOptionsFromForm : (() => ({}));
+        const syncAsrSecondOpinionModelUi = typeof d.syncAsrSecondOpinionModelUi === 'function'
+            ? d.syncAsrSecondOpinionModelUi
+            : (() => {});
         const markSettingsDirty = typeof d.markSettingsDirty === 'function' ? d.markSettingsDirty : () => {};
         const updateParamsSummary = typeof d.updateParamsSummary === 'function' ? d.updateParamsSummary : () => {};
         const testInstall = typeof d.testInstall === 'function' ? d.testInstall : () => {};
@@ -155,6 +158,12 @@
         const setEngineModelsStatusFilter = typeof d.setEngineModelsStatusFilter === 'function' ? d.setEngineModelsStatusFilter : () => {};
         const setEngineDownloadDrawerOpen = typeof d.setEngineDownloadDrawerOpen === 'function' ? d.setEngineDownloadDrawerOpen : () => {};
         const setEngineModelsSearchQuery = typeof d.setEngineModelsSearchQuery === 'function' ? d.setEngineModelsSearchQuery : () => {};
+        const getEngineModelsCompactMode = typeof d.getEngineModelsCompactMode === 'function'
+            ? d.getEngineModelsCompactMode
+            : (() => true);
+        const setEngineModelsCompactMode = typeof d.setEngineModelsCompactMode === 'function'
+            ? d.setEngineModelsCompactMode
+            : (() => {});
         const renderEngineModelsCards = typeof d.renderEngineModelsCards === 'function' ? d.renderEngineModelsCards : () => {};
         const bindEngineModelsLabUi = typeof d.bindEngineModelsLabUi === 'function' ? d.bindEngineModelsLabUi : () => {};
         const explainEngineModelsMutateBlocked = typeof d.explainEngineModelsMutateBlocked === 'function' ? d.explainEngineModelsMutateBlocked : (() => '');
@@ -421,8 +430,12 @@
                 if (!options || typeof options !== 'object') return;
                 if (getIsStandaloneSettings() && getSettingsFormDirty()) return;
                 void (async () => {
+                    // Disk/payload is source of truth. Do NOT rebuild snapshot from the form:
+                    // main window often lacks settings controls (lazy fragment), and hard
+                    // defaults would wipe keys like filmSeparatorBackend after a settings-window save.
+                    setSavedOptionsSnapshot(options);
                     await applyOptionsToForm(options);
-                    setSavedOptionsSnapshot(buildSavedOptionsFromForm());
+                    setSavedOptionsSnapshot(options);
                     markSettingsDirty(false);
                     updateParamsSummary();
                     syncResourceUsageMonitor();
@@ -483,6 +496,9 @@
             els.engineModelsSearch?.addEventListener('input', () => {
                 setEngineModelsSearchQuery(String(els.engineModelsSearch.value || ''));
                 renderEngineModelsCards();
+            });
+            els.engineModelsCompactBtn?.addEventListener('click', () => {
+                setEngineModelsCompactMode(!getEngineModelsCompactMode());
             });
             bindEngineModelsLabUi();
             els.engineModelsList?.addEventListener('click', (event) => {
@@ -1156,8 +1172,22 @@
                 setBilingualMenuOpen(false);
                 openAppSettings('output');
             });
-            els.filmAudioEnhanceCheck?.addEventListener('change', () => {
-                if (els.filmAudioEnhanceCheck?.checked) {
+            els.filmAudioEnhanceModeSelect?.addEventListener('change', () => {
+                const mode = String(els.filmAudioEnhanceModeSelect?.value || 'off').trim().toLowerCase();
+                if (typeof d.setFilmAudioEnhanceMode === 'function') {
+                    // Settings: remind via dialog — do not yank user to 模型管理.
+                    // Main-page chip keeps openModelsOnMissing (default true).
+                    void d.setFilmAudioEnhanceMode(mode, {
+                        fromUser: true,
+                        persist: false,
+                        openModelsOnMissing: false,
+                    });
+                    markSettingsDirty(true);
+                    setSaveParamsStatus('有未保存更改', 'warn');
+                    return;
+                }
+                const allows = mode === 'on' || mode === 'auto';
+                if (allows) {
                     const n = audioMutexApi.applyFilmEnhanceOn
                         ? audioMutexApi.applyFilmEnhanceOn({
                             filmAudioEnhance: true,
@@ -1182,39 +1212,67 @@
                     els.enhanceForVadOnlyCheck.checked = false;
                 }
                 if (els.enhanceForVadOnlyCheck) {
-                    els.enhanceForVadOnlyCheck.disabled = !els.filmAudioEnhanceCheck?.checked;
+                    els.enhanceForVadOnlyCheck.disabled = !allows;
                 }
+                if (els.filmSeparatorBackendSelect) {
+                    els.filmSeparatorBackendSelect.disabled = !allows;
+                }
+                if (els.filmSeparatorBackendWrap) {
+                    els.filmSeparatorBackendWrap.classList.toggle('opacity-50', !allows);
+                }
+                markSettingsDirty(true);
+                setSaveParamsStatus('有未保存更改', 'warn');
                 updateParamsSummary();
             });
+            // Document delegation survives #paramsModal replaceWith on settings fragment load.
+            if (!bindFormParamAndStyleEvents._filmSeparatorDelegated) {
+                bindFormParamAndStyleEvents._filmSeparatorDelegated = true;
+                document.addEventListener('change', (event) => {
+                    const t = event.target;
+                    if (!t || t.id !== 'filmSeparatorBackendSelect') return;
+                    if (els.filmSeparatorBackendSelect !== t) els.filmSeparatorBackendSelect = t;
+                    markSettingsDirty(true);
+                    setSaveParamsStatus('有未保存更改', 'warn');
+                    updateParamsSummary();
+                    // User pick in settings only (isTrusted); never jump to 模型管理.
+                    if (event.isTrusted && typeof d.warnIfSelectedSeparatorMissing === 'function') {
+                        void d.warnIfSelectedSeparatorMissing(String(t.value || '').trim());
+                    }
+                });
+            }
             els.enhanceForVadOnlyCheck?.addEventListener('change', () => {
-                if (els.enhanceForVadOnlyCheck?.checked && els.filmAudioEnhanceCheck
-                    && !els.filmAudioEnhanceCheck.checked) {
-                    els.filmAudioEnhanceCheck.checked = true;
-                    els.filmAudioEnhanceCheck.dispatchEvent(new Event('change'));
+                const mode = String(els.filmAudioEnhanceModeSelect?.value || 'off').trim().toLowerCase();
+                if (els.enhanceForVadOnlyCheck?.checked && mode === 'off') {
+                    if (els.filmAudioEnhanceModeSelect) {
+                        els.filmAudioEnhanceModeSelect.value = 'on';
+                        els.filmAudioEnhanceModeSelect.dispatchEvent(new Event('change'));
+                    }
                     els.enhanceForVadOnlyCheck.checked = true;
                 }
                 updateParamsSummary();
             });
             els.filmVadPresetCheck?.addEventListener('change', () => {
-                if (els.filmVadPresetCheck?.checked && els.filmAudioEnhanceCheck) {
-                    els.filmAudioEnhanceCheck.checked = false;
+                if (els.filmVadPresetCheck?.checked && els.filmAudioEnhanceModeSelect) {
+                    els.filmAudioEnhanceModeSelect.value = 'off';
                     if (els.enhanceForVadOnlyCheck) els.enhanceForVadOnlyCheck.checked = false;
                 }
                 if (els.enhanceForVadOnlyCheck) {
-                    els.enhanceForVadOnlyCheck.disabled = !els.filmAudioEnhanceCheck?.checked;
+                    const mode = String(els.filmAudioEnhanceModeSelect?.value || 'off').trim().toLowerCase();
+                    els.enhanceForVadOnlyCheck.disabled = !(mode === 'on' || mode === 'auto');
                 }
                 updateParamsSummary();
             });
             els.audioLightDenoiseCheck?.addEventListener('change', () => {
                 if (els.audioLightDenoiseCheck?.checked) {
+                    const mode = String(els.filmAudioEnhanceModeSelect?.value || 'off').trim().toLowerCase();
                     const n = audioMutexApi.applyLightDenoiseOn
                         ? audioMutexApi.applyLightDenoiseOn({
                             audioLightDenoise: true,
-                            filmAudioEnhance: !!els.filmAudioEnhanceCheck?.checked,
+                            filmAudioEnhance: mode === 'on',
                         })
                         : { filmAudioEnhance: false };
-                    if (els.filmAudioEnhanceCheck) {
-                        els.filmAudioEnhanceCheck.checked = !!n.filmAudioEnhance;
+                    if (!n.filmAudioEnhance && els.filmAudioEnhanceModeSelect) {
+                        els.filmAudioEnhanceModeSelect.value = 'off';
                     }
                     if (!n.filmAudioEnhance && els.enhanceForVadOnlyCheck) {
                         els.enhanceForVadOnlyCheck.checked = false;
@@ -1298,8 +1356,28 @@
             els.jevDecisionEndpointInput?.addEventListener('input', () => {
                 refreshJevEndpointResolved();
             });
+            els.jevDecisionWedgeProfileSelect?.addEventListener('change', () => {
+                markSettingsDirty(true);
+            });
+            els.jevScoreConcurrencySelect?.addEventListener('change', () => {
+                markSettingsDirty(true);
+            });
+            els.jevDecisionConfPresetSelect?.addEventListener('change', () => {
+                markSettingsDirty(true);
+                try {
+                    const preset = String(els.jevDecisionConfPresetSelect?.value || 'custom');
+                    const perf = (typeof globalThis !== 'undefined' && globalThis.TransubJevLayaPerf) || null;
+                    if (preset !== 'custom' && perf?.confidenceForPreset && els.jevDecisionMinConfidenceInput) {
+                        const v = perf.confidenceForPreset(preset);
+                        if (v != null) els.jevDecisionMinConfidenceInput.value = String(v);
+                    }
+                } catch { /* soft */ }
+            });
             els.jevDecisionMinConfidenceInput?.addEventListener('change', () => {
                 markSettingsDirty(true);
+                if (els.jevDecisionConfPresetSelect) {
+                    els.jevDecisionConfPresetSelect.value = 'custom';
+                }
             });
             els.hyMtWindowLinesSelect?.addEventListener('change', () => {
                 markSettingsDirty(true);
@@ -1541,7 +1619,7 @@
                         els.hallucinationSilenceInput.value = '4';
                     }
                     if (els.audioLightDenoiseCheck) els.audioLightDenoiseCheck.checked = false;
-                    if (els.filmAudioEnhanceCheck) els.filmAudioEnhanceCheck.checked = false;
+                    if (els.filmAudioEnhanceModeSelect) els.filmAudioEnhanceModeSelect.value = 'off';
                     if (els.filmVadPresetCheck) els.filmVadPresetCheck.checked = false;
                     if (audioMutexApi.applySensitiveOn) {
                         const n = audioMutexApi.applySensitiveOn({
@@ -1550,8 +1628,8 @@
                             filmVadPreset: true,
                             audioLightDenoise: true,
                         });
-                        if (els.filmAudioEnhanceCheck) {
-                            els.filmAudioEnhanceCheck.checked = !!n.filmAudioEnhance;
+                        if (els.filmAudioEnhanceModeSelect) {
+                            els.filmAudioEnhanceModeSelect.value = n.filmAudioEnhance ? 'on' : 'off';
                         }
                         if (els.filmVadPresetCheck) els.filmVadPresetCheck.checked = !!n.filmVadPreset;
                         if (els.audioLightDenoiseCheck) {
@@ -1602,7 +1680,32 @@
                 adoptManualAsrFromUserChange({ persist: false });
                 void maybePromptTorchCudaOnAsrSelect(String(els.engineAsrModelSelect?.value || '').trim());
             });
+            els.qwenAsrRuntimeSelect?.addEventListener('change', () => {
+                markSettingsDirty(true);
+                void updateQwenAsrBatchHint();
+            });
+            els.qwenAsrGgufDownloadBtn?.addEventListener('click', () => {
+                void (async () => {
+                    const modelId = String(els.engineAsrModelSelect?.value || '').trim();
+                    const hint = document.getElementById('qwenAsrRuntimeHint');
+                    if (hint) {
+                        hint.classList.remove('hidden');
+                        hint.textContent = '正在下载 Qwen3-ASR GGUF（Q8 + mmproj）…';
+                    }
+                    try {
+                        const res = await electron?.transubEngineDownloadQwenAsrGguf?.({ modelId });
+                        if (hint) {
+                            hint.textContent = res?.ok
+                                ? 'GGUF 已就绪，可将推理后端设为 llama.cpp'
+                                : `下载失败：${res?.error || res?.code || '未知错误'}`;
+                        }
+                    } catch (err) {
+                        if (hint) hint.textContent = `下载失败：${err?.message || err}`;
+                    }
+                })();
+            });
             els.qwenAsrBatchModeSelect?.addEventListener('change', () => {
+                markSettingsDirty(true);
                 void updateQwenAsrBatchHint();
             });
             els.perfProfileSelect?.addEventListener('change', () => {
@@ -1644,6 +1747,9 @@
                 markDirtyFromParamsEvent(event);
                 if (t.id === 'engineAsrModelSelect' || t.id === 'engineProfileSelect') {
                     updateAsrRecommendChip();
+                }
+                if (t.id === 'asrSecondOpinionSelect') {
+                    syncAsrSecondOpinionModelUi();
                 }
                 if (t.closest('[data-settings-level="expert"]') || t.id === 'audioSuffixesInput'
                     || t.id === 'retranscribeWarmLightCheck' || t.id === 'logLevelSelect'

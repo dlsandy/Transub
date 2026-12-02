@@ -21,11 +21,32 @@ describe('acoustic-sentence-split-core', () => {
         }), 'full');
     });
 
-    it('treats anime-whisper as CT2 and Qwen as not', () => {
+    it('treats anime-whisper as CT2 and Qwen as text-first', () => {
         assert.strictEqual(split.isCt2WhisperPrimary('anime-whisper'), true);
         assert.strictEqual(split.isCt2WhisperPrimary('kotoba-whisper-v2.0-faster'), true);
         assert.strictEqual(split.isCt2WhisperPrimary('qwen3-asr-1.7b'), false);
         assert.strictEqual(split.isCt2WhisperPrimary('sensevoice-small'), false);
+        assert.strictEqual(split.isTextFirstPrimary('qwen3-asr-1.7b-ja-anime-galgame'), true);
+        assert.strictEqual(split.isTextFirstPrimary('anime-whisper'), false);
+        assert.strictEqual(
+            split.resolveMetronomeAsrModel({ primaryAsr: 'anime-whisper' }),
+            'anime-whisper',
+        );
+        assert.strictEqual(
+            split.resolveMetronomeAsrModel({ primaryAsr: 'qwen3-asr-1.7b' }),
+            split.DEFAULT_TEXT_FIRST_METRONOME_ASR,
+        );
+        assert.strictEqual(
+            split.resolveMetronomeAsrModel({
+                primaryAsr: 'qwen3-asr-1.7b',
+                metronomeAsrModel: 'whisper-small',
+            }),
+            'whisper-small',
+        );
+        assert.strictEqual(
+            split.resolveMetronomeAsrModel({ primaryAsr: 'sensevoice-small' }),
+            null,
+        );
     });
 
     it('rejects a cut that would leave はい alone', () => {
@@ -43,7 +64,7 @@ describe('acoustic-sentence-split-core', () => {
         ], 'av_soft'), 'music');
     });
 
-    it('selects long soft cues for PCM and keeps metronome off music, neutral, Qwen, and speed', () => {
+    it('selects long soft cues for PCM; metronome for soft CT2/Qwen, not music/neutral/speed', () => {
         const cues = [
             cue(0, 8000, TWO_SENTENCES),
             cue(20000, 23000, TWO_SENTENCES),
@@ -74,7 +95,7 @@ describe('acoustic-sentence-split-core', () => {
         assert.strictEqual(split.canUseMetronome('soft', {
             perfProfile: 'quality',
             primaryAsr: 'qwen3-asr-1.7b-ja-anime-galgame',
-        }), false);
+        }), true);
         assert.strictEqual(split.canUseMetronome('soft', {
             perfProfile: 'speed',
             acousticBandAdapt: 'on',

@@ -80,7 +80,10 @@ function createEngineBatchHistory(deps) {
                 hotwords: '',
             }));
             const asrGlossary = buildAsr(glossary) || [];
-            const hints = buildHints(glossary) || {};
+            const hints = buildHints(glossary, {
+                engineAsrModel: merged.engineAsrModel || merged.asrModel || '',
+                forQwen3: /qwen3-asr/i.test(String(merged.engineAsrModel || merged.asrModel || '')),
+            }) || {};
             return {
                 asrGlossary,
                 initialPrompt: String(hints.initial_prompt || '').trim(),
@@ -120,6 +123,15 @@ function createEngineBatchHistory(deps) {
             0,
         );
         const now = typeof deps.now === 'function' ? deps.now() : Date.now();
+        let stageWallSec = null;
+        try {
+            const { snapshotBatchStageWall } = require('./engine-job-progress');
+            stageWallSec = snapshotBatchStageWall(now);
+        } catch { /* ignore */ }
+        const asrModel = String(merged?.engineAsrModel || merged?.asrModel || '').trim();
+        const mtModel = String(
+            merged?.engineMtModel || merged?.sakuraMtModel || merged?.llmMtModel || '',
+        ).trim();
         return {
             startedAt,
             finishedAt: new Date(now).toISOString(),
@@ -127,6 +139,9 @@ function createEngineBatchHistory(deps) {
             totalDurationSec,
             device: merged?.device,
             task: merged?.task,
+            asrModel,
+            mtModel,
+            ...(stageWallSec ? { stageWallSec } : {}),
             total: Array.isArray(list) ? list.length : (Number(finished?.total) || 0),
             generated: Number(finished?.generated) || 0,
             skipped: Number(finished?.skipped) || 0,

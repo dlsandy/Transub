@@ -848,6 +848,17 @@ function keepTranscriptFromSourceCues(sourceCues, mediaPath, options = {}) {
                     ),
                     text: String(c.text || '').trim(),
                 })).filter((c) => c.text);
+                try {
+                    const { writeAsrCleanupArtifacts } = require('./asr-cleanup-artifacts-io');
+                    writeAsrCleanupArtifacts({
+                        subtitlePath: dest,
+                        rawCues: cleaned.rawCues,
+                        cleanedCues: cleaned.cues,
+                        stages: cleaned.stages,
+                        summary: cleaned.summary,
+                        options,
+                    });
+                } catch { /* optional sidecar */ }
             }
         } catch { /* optional */ }
     }

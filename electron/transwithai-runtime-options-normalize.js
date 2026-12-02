@@ -372,14 +372,46 @@ function normalizeTransWithAiRuntimeOptions(options = {}) {
                 return String(merged.jevDecisionEndpoint || merged.jevEndpoint || 'local').trim() || 'local';
             }
         })(),
+        jevDecisionWedgeProfile: (() => {
+            try {
+                const perf = require('../src/js/jev-laya-perf-core');
+                return perf.normalizeWedgeProfile(merged.jevDecisionWedgeProfile);
+            } catch {
+                const s = String(merged.jevDecisionWedgeProfile || 'full').trim().toLowerCase();
+                return s === 'balanced' ? 'balanced' : 'full';
+            }
+        })(),
+        jevDecisionConfPreset: (() => {
+            try {
+                const perf = require('../src/js/jev-laya-perf-core');
+                return perf.normalizeConfPreset(merged.jevDecisionConfPreset);
+            } catch {
+                return 'custom';
+            }
+        })(),
         jevDecisionMinConfidence: (() => {
             try {
+                const perf = require('../src/js/jev-laya-perf-core');
                 const jev = require('../src/js/jev-decision-core');
+                const preset = perf.normalizeConfPreset(merged.jevDecisionConfPreset);
+                if (preset !== 'custom') {
+                    const v = perf.confidenceForPreset(preset);
+                    if (v != null) return jev.clampJevMinConfidence(v);
+                }
                 return jev.clampJevMinConfidence(merged.jevDecisionMinConfidence);
             } catch {
                 const n = Number(merged.jevDecisionMinConfidence);
-                if (!Number.isFinite(n)) return 0.65;
-                return Math.max(0.5, Math.min(0.99, Math.round(n * 100) / 100));
+                if (!Number.isFinite(n)) return 0.55;
+                return Math.max(0.48, Math.min(0.99, Math.round(n * 100) / 100));
+            }
+        })(),
+        jevScoreConcurrency: (() => {
+            try {
+                const perf = require('../src/js/jev-laya-perf-core');
+                return perf.clampScoreConcurrency(merged.jevScoreConcurrency);
+            } catch {
+                const n = Number(merged.jevScoreConcurrency);
+                return n >= 2 ? 2 : 1;
             }
         })(),
         asrSecondOpinion: (() => {
@@ -391,6 +423,18 @@ function normalizeTransWithAiRuntimeOptions(options = {}) {
             if (s === 'on' || s === 'always' || s === 'true' || s === '1') return 'on';
             if (s === 'off' || s === 'false' || s === '0' || s === 'no') return 'off';
             return 'auto';
+        })(),
+        asrSecondOpinionModel: (() => {
+            try {
+                const norm = require('../src/js/settings-options-normalize-core');
+                return norm.normalizeAsrSecondOpinionModel(merged.asrSecondOpinionModel);
+            } catch {
+                const s = String(merged.asrSecondOpinionModel == null ? '' : merged.asrSecondOpinionModel).trim();
+                if (!s) return 'auto';
+                const low = s.toLowerCase();
+                if (low === 'auto' || low === 'default' || low === 'none') return 'auto';
+                return s.slice(0, 128);
+            }
         })(),
         hyMtWindowLines: (() => {
             try {
@@ -481,7 +525,7 @@ function normalizeTransWithAiRuntimeOptions(options = {}) {
             : 'auto',
         smartTranslatePolishSampleLimit: (() => {
             const n = Number(merged.smartTranslatePolishSampleLimit);
-            return Number.isFinite(n) ? Math.max(4, Math.min(36, Math.round(n))) : 36;
+            return Number.isFinite(n) ? Math.max(4, Math.min(96, Math.round(n))) : 72;
         })(),
         // null = auto (AV sense / preset / faithful); true/false = force
         sakuraNsfwPrompt: (() => {
@@ -490,9 +534,82 @@ function normalizeTransWithAiRuntimeOptions(options = {}) {
             }
             return null;
         })(),
-        filmAudioEnhance: !!merged.filmAudioEnhance,
-        enhanceForVadOnly: !!merged.filmAudioEnhance && !!merged.enhanceForVadOnly,
-        filmVadPreset: !!merged.filmVadPreset && !merged.filmAudioEnhance,
+        filmAudioEnhanceMode: (() => {
+            try {
+                const {
+                    normalizeFilmAudioEnhanceMode,
+                } = require('../src/js/settings-options-normalize-core');
+                return normalizeFilmAudioEnhanceMode(merged.filmAudioEnhanceMode, {
+                    filmAudioEnhance: merged.filmAudioEnhance,
+                });
+            } catch {
+                const m = String(merged.filmAudioEnhanceMode || '').trim().toLowerCase();
+                if (m === 'on' || m === 'auto' || m === 'off') return m;
+                return merged.filmAudioEnhance ? 'on' : 'off';
+            }
+        })(),
+        filmAudioEnhance: (() => {
+            try {
+                const {
+                    normalizeFilmAudioEnhanceMode,
+                    filmAudioEnhanceFromMode,
+                } = require('../src/js/settings-options-normalize-core');
+                const mode = normalizeFilmAudioEnhanceMode(merged.filmAudioEnhanceMode, {
+                    filmAudioEnhance: merged.filmAudioEnhance,
+                });
+                return filmAudioEnhanceFromMode(mode);
+            } catch {
+                const m = String(merged.filmAudioEnhanceMode || '').trim().toLowerCase();
+                if (m === 'on') return true;
+                if (m === 'auto' || m === 'off') return false;
+                return !!merged.filmAudioEnhance;
+            }
+        })(),
+        filmSeparatorBackend: (() => {
+            try {
+                const { normalizeFilmSeparatorBackend } = require('../src/js/settings-options-normalize-core');
+                return normalizeFilmSeparatorBackend(merged.filmSeparatorBackend);
+            } catch {
+                const s = String(merged.filmSeparatorBackend || '').trim().toLowerCase();
+                if (s === 'mel-band-roformer') return s;
+                if (s.startsWith('mini-bs') || s === 'minibs') {
+                    return 'demucs';
+                }
+                return 'demucs';
+            }
+        })(),
+        enhanceForVadOnly: (() => {
+            let mode = 'off';
+            try {
+                const { normalizeFilmAudioEnhanceMode } = require('../src/js/settings-options-normalize-core');
+                mode = normalizeFilmAudioEnhanceMode(merged.filmAudioEnhanceMode, {
+                    filmAudioEnhance: merged.filmAudioEnhance,
+                });
+            } catch {
+                const m = String(merged.filmAudioEnhanceMode || '').trim().toLowerCase();
+                mode = (m === 'on' || m === 'auto' || m === 'off')
+                    ? m
+                    : (merged.filmAudioEnhance ? 'on' : 'off');
+            }
+            const allows = mode === 'on' || mode === 'auto';
+            return allows && !!merged.enhanceForVadOnly;
+        })(),
+        filmVadPreset: (() => {
+            let mode = 'off';
+            try {
+                const { normalizeFilmAudioEnhanceMode } = require('../src/js/settings-options-normalize-core');
+                mode = normalizeFilmAudioEnhanceMode(merged.filmAudioEnhanceMode, {
+                    filmAudioEnhance: merged.filmAudioEnhance,
+                });
+            } catch {
+                const m = String(merged.filmAudioEnhanceMode || '').trim().toLowerCase();
+                mode = (m === 'on' || m === 'auto' || m === 'off')
+                    ? m
+                    : (merged.filmAudioEnhance ? 'on' : 'off');
+            }
+            const allows = mode === 'on' || mode === 'auto';
+            return !!merged.filmVadPreset && !allows;
+        })(),
         filmVadThreshold: merged.filmVadThreshold ?? null,
         filmVadMinSpeechDurationMs: merged.filmVadMinSpeechDurationMs ?? null,
         filmVadMinSilenceDurationMs: merged.filmVadMinSilenceDurationMs ?? null,
@@ -530,6 +647,17 @@ function normalizeTransWithAiRuntimeOptions(options = {}) {
         perfProfile: String(merged.perfProfile || 'quality').trim().toLowerCase() === 'speed'
             ? 'speed'
             : 'quality',
+        qwenAsrRuntime: (() => {
+            try {
+                const { normalizeQwenAsrRuntime } = require('../src/js/qwen-asr-runtime-core');
+                return normalizeQwenAsrRuntime(merged.qwenAsrRuntime);
+            } catch {
+                const v = String(merged.qwenAsrRuntime || 'hf').trim().toLowerCase();
+                if (v === 'llamacpp' || v === 'llama' || v === 'gguf' || v === 'mtmd') return 'llamacpp';
+                return 'hf';
+            }
+        })(),
+        qwenAsrFallbackHf: merged.qwenAsrFallbackHf !== false,
         qwenAsrBatchMode: (() => {
             try {
                 const { normalizeQwenAsrBatchMode } = require('../src/js/qwen-asr-batch-core');
@@ -646,6 +774,16 @@ function normalizeTransWithAiRuntimeOptions(options = {}) {
             }
         })(),
         lastAutoUpdateCheckAt: String(merged.lastAutoUpdateCheckAt || '').trim(),
+        tdpAutoCheckInterval: (() => {
+            try {
+                const { normalizeTdpAutoCheckInterval } = require('./tdp-auto-check');
+                return normalizeTdpAutoCheckInterval(merged.tdpAutoCheckInterval);
+            } catch {
+                const raw = String(merged.tdpAutoCheckInterval || '').trim().toLowerCase();
+                return ['off', 'daily', 'weekly', 'monthly'].includes(raw) ? raw : 'weekly';
+            }
+        })(),
+        lastTdpAutoCheckAt: String(merged.lastTdpAutoCheckAt || '').trim(),
         postBatchQc: merged.postBatchQc !== false,
         postBatchQcFixMode: (() => {
             const raw = String(merged.postBatchQcFixMode || '').trim().toLowerCase();

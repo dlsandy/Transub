@@ -127,6 +127,7 @@
             'js/anime-whisper-preset-tip.js',
         ],
         qwenAsr: [
+            'js/qwen-asr-runtime-core.js',
             'js/qwen-asr-batch-core.js',
             'js/qwen-asr-progress-core.js',
         ],

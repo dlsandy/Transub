@@ -149,6 +149,17 @@
         } else if (sanitize?.looksLikeSourceEcho?.(zh, ja) || sanitize?.isMostlyUntranslatedJa?.(zh)) {
             reasons.push('echo');
         }
+        // SFX / moan JA mistranslated as cast nick「…酱」(ぺちゃぺちゃ → ぺちゃぺ酱).
+        if (
+            zh
+            && !reasons.includes('echo')
+            && typeof sanitize?.isZhNicknameHonorificCard === 'function'
+            && sanitize.isZhNicknameHonorificCard(zh)
+            && isNonLexicalJa(ja)
+            && !/(?:ちゃん|くん|さん|君|様)/u.test(ja)
+        ) {
+            reasons.push('topic_miss');
+        }
 
         // Long lexical JA → tiny ZH (not moan JA)
         if (
@@ -266,9 +277,22 @@
             }
         }
 
+        // Hy-MT3-only: bureaucratic ZH on oral cues (secondary gate; Style ban alone is not enough).
+        if (
+            zh
+            && (options.hyMt3QualityRetry === true || options.hyMt3FormalGate === true)
+        ) {
+            try {
+                const watch = require('./hymt-mt3-watchability-core');
+                if (watch.looksLikeHyMt3FormalRegisterZh?.(zh)) {
+                    reasons.push('formal_register');
+                }
+            } catch (_) { /* optional */ }
+        }
+
         const uniq = [...new Set(reasons)];
         const miss = uniq.some((r) => /^(?:blank|blankish|under|under_long|under_lexical|echo)$/.test(r));
-        const wrong = uniq.some((r) => /^(?:adult_invent|plot_invent|balloon|over_inflate|topic_miss|anchor_miss|voice_flip|address_drift)$/.test(r));
+        const wrong = uniq.some((r) => /^(?:adult_invent|plot_invent|balloon|over_inflate|topic_miss|anchor_miss|voice_flip|address_drift|formal_register)$/.test(r));
         let severity = 'none';
         if (miss && wrong) severity = 'both';
         else if (miss) severity = 'miss';
@@ -289,7 +313,17 @@
         }
         const indexes = [];
         const byReason = {};
-        const max = Math.max(1, Math.min(500, Number(options.maxRetry) || 200));
+        const perf = String(options.perfProfile || '').trim().toLowerCase();
+        const speed = perf === 'speed' || perf === 'fast';
+        if (speed || options._skipQualityRetry === true) {
+            return { indexes: [], byReason: {} };
+        }
+        const softAv = String(options.contentProfile || options.senseProfile || '').toLowerCase() === 'av_soft'
+            || options.softHyMt === true
+            || options.qualityRetryUnderfillOnly === true;
+        // Soft-AV / underfill-only: cap retries; invent/topic wrongs stay for next sanitize pass.
+        const defaultMax = softAv ? 48 : 200;
+        const max = Math.max(1, Math.min(500, Number(options.maxRetry) || defaultMax));
         for (let i = 0; i < srcList.length; i += 1) {
             if (indexes.length >= max) break;
             const c = srcList[i];
@@ -309,6 +343,28 @@
             } catch (_) { /* optional */ }
             const q = assessHyMtCueQuality(zh, ja, options);
             if (q.ok) continue;
+            if (softAv) {
+                const missOnly = (q.reasons || []).every((r) => /^(?:blank|blankish|under|under_long|under_lexical|echo)$/.test(r));
+                if (!missOnly && q.severity !== 'miss' && q.severity !== 'both') {
+                    // Hy-MT3: allow a narrow wrong set (SFX→酱 / 称呼漂移 / 锚点漏 / 公文腔) — still skip invent storms.
+                    let allowWrong = false;
+                    if (options.hyMt3QualityRetry === true && q.severity === 'wrong') {
+                        try {
+                            const profile = loadHyMt3Profile();
+                            allowWrong = (q.reasons || []).every((r) => (
+                                profile?.isHyMt3SoftAllowWrongReason?.(r)
+                                || /^(?:echo|topic_miss|anchor_miss|address_drift|voice_flip|formal_register)$/.test(r)
+                            ));
+                        } catch (_) {
+                            allowWrong = (q.reasons || []).every((r) => /^(?:echo|topic_miss|anchor_miss|address_drift|voice_flip|formal_register)$/.test(r));
+                        }
+                    }
+                    if (!allowWrong) continue;
+                } else if (q.severity === 'wrong' && options.hyMt3QualityRetry !== true) {
+                    // Prefer underfill (漏翻); skip pure 错翻 invent retries on soft-AV.
+                    continue;
+                }
+            }
             // Moan/SFX left as … are deleted by ellipsis policy — skip quality re-MT.
             try {
                 const ellipsisPolicy = require('./hymt-ellipsis-policy-core');
@@ -332,10 +388,27 @@
     /**
      * Extra user-line for quality re-MT (append after minimal prompt via options).
      */
+    function loadHyMt3Profile() {
+        try {
+            return (typeof module !== 'undefined' && module.exports)
+                ? require('./hymt-mt3-profile-core')
+                : (typeof globalThis !== 'undefined' && globalThis.TransubHyMt3Profile);
+        } catch (_) {
+            return null;
+        }
+    }
+
     function qualityRetryHint(options = {}) {
         const reasons = Array.isArray(options.qualityReasons) ? options.qualityReasons : [];
         // Keep short + imperative so models are less likely to echo as dialogue.
         // mt-sanitize stripPromptLeak also catches paraphrases of these lines.
+        // Hy-MT3: avoid "字面完整" (reinforces stiff fidelity); ask oral complete semantics.
+        const mt3 = options.hyMt3QualityRetry === true
+            || /^hy-?mt3/i.test(String(options.modelId || options.model || options.promptFamily || ''));
+        if (mt3) {
+            const hint = loadHyMt3Profile()?.resolveHyMt3QualityRetryHint?.(reasons);
+            if (hint) return hint;
+        }
         if (reasons.some((r) => /invent|balloon|topic|anchor|voice_flip|address/.test(r))) {
             return '【重译】按本行日语字面完整译出；禁止臆造原文没有的情节；人称/称呼与上文一致。';
         }

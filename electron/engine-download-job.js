@@ -696,6 +696,55 @@ function createEngineDownloadJob(host) {
                 };
             }
 
+            if (kind === 'mel-band-roformer') {
+                const ensureBackend = 'mel-band-roformer';
+                const label = 'Mel-Band-RoFormer';
+                emit({
+                    phase: 'progress',
+                    message: `正在安装 ${label}…`,
+                    pct: 8,
+                });
+                const res = await ensureAudioSeparateRuntimeStream(baseUrl, {
+                    force: !!payload.force,
+                    preferredPipMirror: preferredPipMirror || undefined,
+                    backend: ensureBackend,
+                }, {
+                    timeoutMs: 3600000,
+                    signal,
+                    onEvent: (ev) => {
+                        const pct = Number(ev.percent);
+                        emit({
+                            phase: ev.type === 'done' ? 'done' : (ev.type === 'error' ? 'error' : 'progress'),
+                            ok: ev.type === 'error' ? false : undefined,
+                            message: ev.detail || ev.message || ev.hint || ev.stage || '处理中…',
+                            pct: Number.isFinite(pct) ? pct : undefined,
+                            raw: ev,
+                        });
+                    },
+                });
+                if (res.cancelled || signal.aborted) {
+                    emit({ phase: 'cancelled', ok: false, message: '已取消', pct: 0 });
+                    return { ok: false, cancelled: true, error: 'cancelled' };
+                }
+                if (!res.ok) {
+                    const err = res.error || res.data?.message || `${label} 安装失败`;
+                    emit({ phase: 'error', ok: false, message: err, pct: 0 });
+                    return { ok: false, error: err, raw: res.data || null };
+                }
+                const statusRes = await getAudioSeparateRuntime(baseUrl, {
+                    timeoutMs: 20000,
+                    backend: kind,
+                });
+                const message = statusRes.data?.hint || res.data?.message || `${label} 已就绪`;
+                emit({ phase: 'done', ok: true, message, pct: 100 });
+                return {
+                    ok: true,
+                    probe: statusRes.data || res.data?.probe,
+                    message,
+                    ...(res.data || {}),
+                };
+            }
+
             if (kind === 'gpu') {
                 emit({ phase: 'progress', message: '检测 GPU 并安装 CUDA 12 运行库…', pct: 8 });
                 const res = await ensureGpuRuntimeStream(baseUrl, {

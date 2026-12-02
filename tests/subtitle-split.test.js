@@ -24,6 +24,7 @@ const {
     isEnglishLikeText,
     isBreakWordMatchAt,
     buildTextsFromTimeBoundaries,
+    buildPeerCuesMatchingParts,
     splitTextAtIndex,
     findConnectorBreak,
 } = require('../src/js/subtitle-split-core');
@@ -530,5 +531,50 @@ describe("subtitle-split", () => {
     });
     it("silence split whitespace when silence detected", () => {
         testSilenceSplitWhitespaceWhenSilenceDetected();
+    });
+    it("QC audio-ratio split cuts continuous CJK without punctuation", () => {
+        const text = '这是一段超过十五个字的中文对白内容啊真的';
+        assert.strictEqual(
+            buildCuesFromSilenceSplits(text, 0, 6000, [3000], 16, null, {
+                includePunctuation: true,
+                minDurMs: 200,
+            }),
+            null,
+            'editor path must still refuse mid-sentence continuous CJK',
+        );
+        const cues = buildCuesFromSilenceSplits(text, 0, 6000, [3000], 16, null, {
+            allowAudioRatioSplit: true,
+            maxChars: 15,
+            includePunctuation: true,
+            minDurMs: 200,
+        });
+        assert.ok(cues && cues.length >= 2);
+        assert.ok(cues.every((c) => textCharCount(c.text) >= 2));
+    });
+    it("QC audio-ratio split JA sample at punct then mid-phrase", () => {
+        const text = '今日のだって男の子であの、自立支援センターの連絡をいただきまして保護者の方とお話を、';
+        const cues = buildCuesFromSilenceSplits(text, 0, 9000, [2200, 5500], 20, null, {
+            allowAudioRatioSplit: true,
+            maxChars: 15,
+            includePunctuation: true,
+            minDurMs: 200,
+        });
+        assert.ok(cues && cues.length >= 2);
+        assert.ok(cues[0].text.includes('あの'));
+        assert.ok(cues.every((c) => textCharCount(c.text) >= 2));
+        assert.ok(!cues.some((c) => /^.\s.$/u.test(c.text)), 'must not invent spaced single-char shreds');
+    });
+    it("buildPeerCuesMatchingParts mirrors ZH spaces onto JA timings", () => {
+        const zh = '今天的也是 有个男孩 我接到了自立支持中心的联络 然后和监护人谈了谈';
+        const jaParts = [
+            { startMs: 0, endMs: 3000, text: '今日のだって男の子であの、' },
+            { startMs: 3001, endMs: 6000, text: '自立支援センターの連絡をいただ' },
+            { startMs: 6001, endMs: 9000, text: 'きまして保護者の方とお話を、' },
+        ];
+        const peer = buildPeerCuesMatchingParts(zh, jaParts, { includePunctuation: true, maxChars: 15 });
+        assert.ok(peer && peer.length === 3);
+        assert.strictEqual(peer[0].startMs, 0);
+        assert.strictEqual(peer[2].endMs, 9000);
+        assert.ok(peer.every((c) => String(c.text || '').trim()));
     });
 });

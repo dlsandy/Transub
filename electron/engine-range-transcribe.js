@@ -9,6 +9,27 @@ const os = require('os');
 const path = require('path');
 
 /**
+ * Whether to free Engine ASR VRAM after a single range clip.
+ * Nested QC / acoustic-band / second-opinion bursts keep weights warm;
+ * the burst caller releases once via releaseGpuAfterQcRetranscribeBurst.
+ *
+ * @param {{ allowDuringBatch?: boolean, payload?: object, deps?: object, options?: object }} ctx
+ * @returns {boolean}
+ */
+function shouldReleaseGpuAfterRangeClip(ctx = {}) {
+    const allowDuringBatch = !!ctx.allowDuringBatch;
+    const payload = ctx.payload || {};
+    const deps = ctx.deps || {};
+    const options = ctx.options || {};
+    if (allowDuringBatch) return false;
+    if (payload.keepAsrWarm === true || deps.keepAsrWarm === true) return false;
+    if (payload._batchMode || deps._batchMode) return false;
+    if (options.releaseGpuAfter === false) return false;
+    // Standalone editor clip: release by default (explicit true or unset).
+    return true;
+}
+
+/**
  * @param {object} host bridge bindings (mutable: batchCancelled, batchRunning, currentJobId)
  */
 function createEngineRangeTranscribe(host) {
@@ -89,12 +110,15 @@ function createEngineRangeTranscribe(host) {
 
         return computeLock.runWithComputeLockUnlessNested({
             kind: 'engine_range',
-            owner: allowDuringBatch ? '引擎低置信二意见' : '字幕编辑器',
+            owner: allowDuringBatch ? '引擎低置信二次听写' : '字幕编辑器',
             source: 'transcribeRangeWithEngine',
         }, lockPayload, async () => {
             if (!payload.skipLlmReclaim && !deps.skipLlmReclaim) {
                 try {
-                    require('./local-llm-reclaim').reclaimLocalLlmBeforeEngineJob(appendEngineLogLine);
+                    await require('./local-llm-reclaim').prepareForAsr({
+                        appendLog: appendEngineLogLine,
+                        releaseEngineGpu: false,
+                    });
                 } catch (_) { /* ignore */ }
             }
             const ensure = await ensureEngineRunning({
@@ -102,6 +126,17 @@ function createEngineRangeTranscribe(host) {
                 shouldStop: rangeStopRequested,
             });
             if (!ensure.ok) return ensure;
+            if (!payload.skipLlmReclaim && !deps.skipLlmReclaim && ensure.baseUrl) {
+                try {
+                    // Stop engine-owned LLM if a prior MT left it warm; keep ASR weights.
+                    await require('./local-llm-reclaim').prepareForAsr({
+                        appendLog: appendEngineLogLine,
+                        baseUrl: ensure.baseUrl,
+                        releaseEngineGpu: false,
+                        reason: 'prepare_for_range_asr',
+                    });
+                } catch (_) { /* ignore */ }
+            }
             if (rangeStopRequested()) {
                 return { ok: false, cancelled: true, code: 'cancelled', error: '已取消' };
             }
@@ -202,6 +237,26 @@ function createEngineRangeTranscribe(host) {
                             return v === 'speed' ? 'speed' : 'quality';
                         })(),
                         qwenAsrBatchMode: resolveQwenAsrBatchModeForJob(options),
+                        ...((() => {
+                            try {
+                                const { normalizeQwenAsrRuntime } = require('../src/js/qwen-asr-runtime-core');
+                                const runtime = normalizeQwenAsrRuntime(options.qwenAsrRuntime);
+                                if (runtime !== 'llamacpp') return { qwenAsrRuntime: 'hf' };
+                                const built = require('./engine-qwen-llama').buildQwenLlamaJobFields({
+                                    ...options,
+                                    qwenAsrRuntime: runtime,
+                                    engineAsrModel: options.engineAsrModel || options.asrModel,
+                                });
+                                if (!built.ok) return { qwenAsrRuntime: 'hf' };
+                                return {
+                                    qwenAsrRuntime: 'llamacpp',
+                                    qwenAsrFallbackHf: built.qwenAsrFallbackHf !== false,
+                                    qwenLlama: built.qwenLlama,
+                                };
+                            } catch {
+                                return { qwenAsrRuntime: 'hf' };
+                            }
+                        })()),
                         ...(options.asrTiming != null
                             && String(options.asrTiming).trim() !== ''
                             ? { asrTiming: String(options.asrTiming).trim() }
@@ -412,6 +467,24 @@ function createEngineRangeTranscribe(host) {
                     } else {
                         emptyFailStreak = 0;
                     }
+                    // Qwen empty on short / soft clips: SenseVoice rarely helps and
+                    // cross-family VRAM release forces a full Qwen reload next window.
+                    if (
+                        rangeAsrPolicy.isEmptyAsrFail(outcome)
+                        && typeof rangeAsrPolicy.shouldSkipRangeAsrFailoverAfterEmpty === 'function'
+                        && rangeAsrPolicy.shouldSkipRangeAsrFailoverAfterEmpty(asrModel, outcome, {
+                            clipStartMs,
+                            clipEndMs,
+                            contentProfile: options.contentProfile || options.senseProfile,
+                        })
+                        && i < asrCandidates.length - 1
+                    ) {
+                        appendEngineLogLine(
+                            `[engine] 局部重转写 ${asrModel} 空结果，跳过后续 ${asrCandidates.length - i - 1} 个模型（保活）`,
+                            deps.invokeSender || null,
+                        );
+                        break;
+                    }
                     if (emptyFailStreak >= 2 && i < asrCandidates.length - 1) {
                         appendEngineLogLine(
                             `[engine] 局部重转写 ${asrCandidates.slice(0, i + 1).join(' → ')} 均为空，跳过后续 ${asrCandidates.length - i - 1} 个模型`,
@@ -436,7 +509,14 @@ function createEngineRangeTranscribe(host) {
                 };
             } finally {
                 host.currentJobId = '';
-                if (options.releaseGpuAfter !== false) {
+                // Burst / nested QC+band windows keep ASR warm; caller releases once at end.
+                // Standalone editor clips still release unless options.releaseGpuAfter === false.
+                if (shouldReleaseGpuAfterRangeClip({
+                    allowDuringBatch,
+                    payload,
+                    deps,
+                    options,
+                })) {
                     try {
                         await releaseGpuMemory(ensure.baseUrl, { timeoutMs: 12000 });
                     } catch { /* ignore */ }
@@ -456,4 +536,5 @@ function createEngineRangeTranscribe(host) {
 
 module.exports = {
     createEngineRangeTranscribe,
+    shouldReleaseGpuAfterRangeClip,
 };

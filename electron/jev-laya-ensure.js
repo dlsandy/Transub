@@ -8,11 +8,14 @@ const jevCore = require('../src/js/jev-decision-core');
 
 /** @type {Promise<object>|null} */
 let inFlight = null;
-/** @type {{ ok: boolean, at: number, reachable?: boolean }|null} */
+/** @type {{ ok: boolean, at: number, reachable?: boolean, warmed?: boolean }|null} */
 let lastResult = null;
 const SUCCESS_TTL_MS = 60_000;
+const WARMUP_TTL_MS = 5 * 60_000;
 /** Soft cap so batch start never sits on "引擎启动中…" forever. */
 const ENSURE_TIMEOUT_MS = 90_000;
+/** @type {number} */
+let lastWarmupAt = 0;
 
 /**
  * @param {object} [options]
@@ -62,7 +65,19 @@ async function ensureLocalLayaForProTask(options = {}, deps = {}) {
     const now = Date.now();
     if (!deps.force && lastResult?.ok && lastResult.reachable
         && (now - lastResult.at) < SUCCESS_TTL_MS) {
-        return { ok: true, already: true, cached: true };
+        const needWarm = deps.warmup !== false
+            && (!lastResult.warmed || (now - lastWarmupAt) >= WARMUP_TTL_MS);
+        if (needWarm) {
+            try {
+                const { warmupLocalLaya } = require('./jev-decide');
+                const warm = await warmupLocalLaya(options, { onLog });
+                if (warm?.ok && warm.warmed) {
+                    lastWarmupAt = Date.now();
+                    lastResult = { ...lastResult, warmed: true, at: Date.now() };
+                }
+            } catch (_) { /* soft */ }
+        }
+        return { ok: true, already: true, cached: true, warmed: !!lastResult?.warmed };
     }
     if (inFlight) return inFlight;
 
@@ -76,8 +91,19 @@ async function ensureLocalLayaForProTask(options = {}, deps = {}) {
             // skipTorch: importing torch can take tens of seconds and looks like a hung batch.
             const status = await local.getLocalLayaStatus({ endpoint, skipTorch: true });
             if (status?.reachable) {
-                lastResult = { ok: true, at: Date.now(), reachable: true };
-                return { ok: true, already: true, reachable: true };
+                let warmed = false;
+                if (deps.warmup !== false && (Date.now() - lastWarmupAt) >= WARMUP_TTL_MS) {
+                    try {
+                        const { warmupLocalLaya } = require('./jev-decide');
+                        const warm = await warmupLocalLaya(options, { onLog });
+                        warmed = !!(warm?.ok && warm.warmed);
+                        if (warmed) lastWarmupAt = Date.now();
+                    } catch (_) { /* soft */ }
+                } else {
+                    warmed = !!lastResult?.warmed;
+                }
+                lastResult = { ok: true, at: Date.now(), reachable: true, warmed };
+                return { ok: true, already: true, reachable: true, warmed };
             }
 
             if (!status?.installed) {
@@ -90,12 +116,22 @@ async function ensureLocalLayaForProTask(options = {}, deps = {}) {
                     preferredPipMirror: options.preferredPipMirror,
                 });
                 if (installed?.ok && (installed.started || installed.already)) {
-                    lastResult = { ok: true, at: Date.now(), reachable: true };
+                    let warmed = false;
+                    if (deps.warmup !== false) {
+                        try {
+                            const { warmupLocalLaya } = require('./jev-decide');
+                            const warm = await warmupLocalLaya(options, { onLog });
+                            warmed = !!(warm?.ok && warm.warmed);
+                            if (warmed) lastWarmupAt = Date.now();
+                        } catch (_) { /* soft */ }
+                    }
+                    lastResult = { ok: true, at: Date.now(), reachable: true, warmed };
                     log(installed.message || 'Laya 已安装并启动');
                     return {
                         ok: true,
                         installed: true,
                         started: true,
+                        warmed,
                         message: installed.message,
                     };
                 }
@@ -107,8 +143,17 @@ async function ensureLocalLayaForProTask(options = {}, deps = {}) {
                         hfEndpoint: options.engineHfEndpoint || options.hfEndpoint,
                     });
                     if (started?.ok) {
-                        lastResult = { ok: true, at: Date.now(), reachable: true };
-                        return { ok: true, installed: true, started: true };
+                        let warmed = false;
+                        if (deps.warmup !== false) {
+                            try {
+                                const { warmupLocalLaya } = require('./jev-decide');
+                                const warm = await warmupLocalLaya(options, { onLog });
+                                warmed = !!(warm?.ok && warm.warmed);
+                                if (warmed) lastWarmupAt = Date.now();
+                            } catch (_) { /* soft */ }
+                        }
+                        lastResult = { ok: true, at: Date.now(), reachable: true, warmed };
+                        return { ok: true, installed: true, started: true, warmed };
                     }
                     lastResult = { ok: false, at: Date.now(), reachable: false };
                     return {
@@ -133,8 +178,17 @@ async function ensureLocalLayaForProTask(options = {}, deps = {}) {
                 hfEndpoint: options.engineHfEndpoint || options.hfEndpoint,
             });
             if (started?.ok) {
-                lastResult = { ok: true, at: Date.now(), reachable: true };
-                return { ok: true, started: true, already: !!started.already };
+                let warmed = false;
+                if (deps.warmup !== false) {
+                    try {
+                        const { warmupLocalLaya } = require('./jev-decide');
+                        const warm = await warmupLocalLaya(options, { onLog });
+                        warmed = !!(warm?.ok && warm.warmed);
+                        if (warmed) lastWarmupAt = Date.now();
+                    } catch (_) { /* soft */ }
+                }
+                lastResult = { ok: true, at: Date.now(), reachable: true, warmed };
+                return { ok: true, started: true, already: !!started.already, warmed };
             }
             lastResult = { ok: false, at: Date.now(), reachable: false };
             return {
@@ -180,6 +234,7 @@ async function ensureLocalLayaForProTask(options = {}, deps = {}) {
 function resetLocalLayaEnsureMemo() {
     inFlight = null;
     lastResult = null;
+    lastWarmupAt = 0;
 }
 
 module.exports = {

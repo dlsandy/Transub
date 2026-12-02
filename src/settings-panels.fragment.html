@@ -286,7 +286,7 @@
                         </div>
                     </div>
 
-                    <div class="params-tab-panel" data-tab-panel="process" data-settings-search="任务处理 字幕处理 译文风格 启用 禁用 风格预设 忠实语气 口语 旁白 新闻 网感 学术 自定义 外部传入 命令行 资源 GPU 显存 内存 空闲 繁忙 CPU 回退 降噪 QC CPS 拆句 杂音 叠词 语气词 拟声词 精简 标点 观影 清除 轻度 素材 修复QC 一键修复 静音分割 字数 低置信 二意见 ASR 字幕预设 预设组 质量管线 分流 门闸 闭环 红窗 硬件 性能 设备 档位 重转写 加速">
+                    <div class="params-tab-panel" data-tab-panel="process" data-settings-search="任务处理 字幕处理 译文风格 启用 禁用 风格预设 忠实语气 口语 旁白 新闻 网感 学术 自定义 外部传入 命令行 资源 GPU 显存 内存 空闲 繁忙 CPU 回退 降噪 QC CPS 拆句 杂音 叠词 语气词 拟声词 精简 标点 观影 清除 轻度 素材 修复QC 一键修复 静音分割 字数 低置信 二次听写 ASR 字幕预设 预设组 质量管线 分流 门闸 闭环 红窗 硬件 性能 设备 档位 重转写 加速">
                         <fieldset class="settings-section">
                             <legend class="settings-section-title">传入与处理</legend>
                             <div class="settings-fields-grid">
@@ -371,8 +371,8 @@
                                         </span>
                                     </label>
                                     <label class="block text-sm mt-2">
-                                        <span class="settings-label text-gray-700 font-medium">超长句静音分割字数<span class="settings-tip tip-end"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">字数超过此值则按静音分割。需关联视频；默认 15，填 0 关闭。</span></span></span>
-                                        <input type="number" id="qcSilenceSplitCharsInput" class="w-full border rounded-lg px-3 py-2 mt-1 text-sm" min="0" max="500" step="1" value="15">
+                                        <span class="settings-label text-gray-700 font-medium">超长句静音分割字数<span class="settings-tip tip-end"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">字数超过此值则按静音分割。需关联视频；默认 22，填 0 关闭。</span></span></span>
+                                        <input type="number" id="qcSilenceSplitCharsInput" class="w-full border rounded-lg px-3 py-2 mt-1 text-sm" min="0" max="500" step="1" value="22">
                                     </label>
                                 </div>
                                 <div>
@@ -433,13 +433,22 @@
                                 </label>
                                 <label class="block text-sm">
                                     <span class="settings-label text-gray-700 font-medium">
-                                        ASR 二意见
-                                        <span class="settings-tip tip-end"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">听写后对低置信等可疑段局部重转并择优。转写偏好为「速度」时自动档会跳过；「始终开启」仍执行。</span></span>
+                                        二次听写
+                                        <span class="settings-tip tip-end"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">听写后对低置信等可疑段用兄弟 ASR 局部重转并择优（禁止同模）。转写偏好为「速度」时自动档会跳过；「始终开启」仍执行。</span></span>
                                     </span>
-                                    <select id="asrSecondOpinionSelect" class="w-full border rounded-lg px-3 py-2 mt-1 text-sm" aria-label="ASR 二意见">
+                                    <select id="asrSecondOpinionSelect" class="w-full border rounded-lg px-3 py-2 mt-1 text-sm" aria-label="二次听写" data-settings-search="二次听写 ASR 二意见 低置信 兄弟 重听">
                                         <option value="auto" selected>自动</option>
                                         <option value="on">始终开启</option>
                                         <option value="off">关闭</option>
+                                    </select>
+                                </label>
+                                <label class="block text-sm" id="asrSecondOpinionModelWrap">
+                                    <span class="settings-label text-gray-700 font-medium">
+                                        二次听写 ASR 模型
+                                        <span class="settings-tip tip-end"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">二次听写开启（自动/始终）时可指定兄弟听写模型；选「自动」按安全排序挑一个。指定具体模型后只使用该模型，失败不换兄弟；与主 ASR 相同或未安装则跳过二次听写。</span></span>
+                                    </span>
+                                    <select id="asrSecondOpinionModelSelect" class="w-full border rounded-lg px-3 py-2 mt-1 text-sm" aria-label="二次听写 ASR 模型" data-settings-search="二次听写 ASR 模型 兄弟 重听 SenseVoice Whisper">
+                                        <option value="auto" selected>自动（按安全排序）</option>
                                     </select>
                                 </label>
                                 <label class="block text-sm">
@@ -520,14 +529,23 @@
                                     </select>
                                 </label>
                                 <label class="block text-sm">
-                                    <span class="settings-label text-gray-700 font-medium">转写偏好<span class="settings-tip"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">速度更快、质量更准；与上方「性能档位」独立。选「速度」时自动档的二意见与语义校正会跳过。</span></span></span>
+                                    <span class="settings-label text-gray-700 font-medium">转写偏好<span class="settings-tip"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">速度更快、质量更准；与上方「性能档位」独立。选「速度」时自动档的二次听写与语义校正会跳过。</span></span></span>
                                     <select id="perfProfileSelect" class="mt-1 w-full border rounded-lg px-3 py-2 text-sm">
                                         <option value="quality" selected>质量（默认）</option>
                                         <option value="speed">速度</option>
                                     </select>
                                 </label>
+                                <label class="block text-sm" data-settings-search="Qwen3 ASR 运行时 HF Transformers llama.cpp GGUF mtmd">
+                                    <span class="settings-label text-gray-700 font-medium">Qwen3 推理后端<span class="settings-tip"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">仅 Qwen3-ASR。HF（默认）走引擎 Transformers，质量与组批最成熟。llama.cpp 需先下载对应 Q8+mmproj GGUF，人声岛编排共用；ForcedAligner 词级对齐请仍用 HF。</span></span></span>
+                                    <select id="qwenAsrRuntimeSelect" class="mt-1 w-full border rounded-lg px-3 py-2 text-sm">
+                                        <option value="hf" selected>HuggingFace Transformers（默认）</option>
+                                        <option value="llamacpp">llama.cpp（实验 / 需 GGUF）</option>
+                                    </select>
+                                    <button type="button" id="qwenAsrGgufDownloadBtn" class="mt-1 text-[11px] text-violet-700 hover:underline">下载 llama.cpp Q8+mmproj 权重</button>
+                                    <p id="qwenAsrRuntimeHint" class="mt-1 text-[11px] text-gray-500 hidden" role="status"></p>
+                                </label>
                                 <label class="block text-sm">
-                                    <span class="settings-label text-gray-700 font-medium">Qwen3 批大小<span class="settings-tip"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">仅 Qwen3-ASR 人声帧路径。自动按显存调批；OOM 会自动拆批。</span></span></span>
+                                    <span class="settings-label text-gray-700 font-medium">Qwen3 批大小<span class="settings-tip"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">仅 Qwen3-ASR 人声帧路径。保守约 10 段/批、激进约 12 段/批（1.7B）；显存不足自动回退；OOM 会拆批。llama.cpp 后端会自动限制更小批。</span></span></span>
                                     <select id="qwenAsrBatchModeSelect" class="mt-1 w-full border rounded-lg px-3 py-2 text-sm">
                                         <option value="auto" selected>自动（推荐）</option>
                                         <option value="conservative">保守</option>
@@ -1113,13 +1131,15 @@
                                 <label class="block text-sm">
                                     <span class="settings-label font-medium text-gray-700">
                                         许可密钥
-                                        <span class="settings-tip"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">限 1 台设备；换机冷却 30 天；每 30 天需联网复核。</span></span>
+                                        <span class="settings-tip"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">限 1 台设备；换机冷却 7 天；每 30 天需联网复核。重装/改路径优先「本机重装恢复」（每年有限次数）。</span></span>
                                     </span>
                                     <input type="text" id="advancedLicenseKeyInput" class="w-full border rounded-lg px-3 py-2 mt-1 text-sm font-mono" placeholder="TSUB1.…" autocomplete="off" spellcheck="false">
                                 </label>
                                 <div class="flex flex-wrap gap-2">
                                     <button type="button" id="advancedActivateBtn" class="px-3 py-1.5 bg-violet-600 hover:bg-violet-700 text-white rounded-lg text-sm">激活</button>
-                                    <button type="button" id="advancedTransferBtn" class="px-3 py-1.5 border rounded-lg text-sm hover:bg-white bg-white/60" title="每 30 天最多成功换机 1 次">换机到本机</button>
+                                    <button type="button" id="advancedTransferBtn" class="px-3 py-1.5 border rounded-lg text-sm hover:bg-white bg-white/60" title="两次成功换机至少间隔 7 天">换机到本机</button>
+                                    <button type="button" id="advancedRecoverBtn" class="px-3 py-1.5 border rounded-lg text-sm hover:bg-white bg-white/60" title="绕过换机冷却；每个自然年最多 2 次">本机重装恢复</button>
+                                    <button type="button" id="advancedCopySupportBtn" class="px-3 py-1.5 border rounded-lg text-sm hover:bg-white bg-white/60" title="复制 licenseId / deviceId 等诊断信息">复制激活诊断</button>
                                 </div>
                             </div>
                             <div id="advancedLicenseManageBlock" class="flex flex-wrap gap-2">
@@ -1133,11 +1153,23 @@
                             <p id="advancedModuleStatus" class="text-xs text-gray-600 leading-relaxed">检测中…</p>
                             <button type="button" id="advancedReloadModuleBtn" class="px-3 py-1.5 border rounded-lg text-sm hover:bg-white bg-white/60">重新检测模块</button>
                         </fieldset>
-                        <fieldset class="settings-section" data-settings-search="语言优化包 领域数据 TDP 更新">
+                        <fieldset class="settings-section" data-settings-search="语言优化包 领域数据 TDP 更新 词库 自动检查">
                             <legend class="settings-section-title"><span class="settings-adv-mark" aria-hidden="true">◆</span>语言优化包</legend>
-                            <p class="text-xs text-gray-600 leading-relaxed mb-2">更新包含过滤、清理、翻译优化规则等内容，及时更新有助于字幕输出质量</p>
+                            <p class="text-xs text-gray-600 leading-relaxed mb-2">更新包含过滤、清理、翻译优化规则等内容；首次启动会应用安装包内置词库，并可自动检查在线更新（无需 Pro）</p>
                             <p id="tdpStatusLine" class="text-sm text-gray-700 min-h-[1.25rem]">检测中…</p>
                             <p id="tdpMetaLine" class="text-xs text-gray-500 leading-relaxed mb-2"></p>
+                            <label class="block text-sm mb-2 max-w-xs">
+                                <span class="settings-label text-gray-700 font-medium">
+                                    自动检查词库更新
+                                    <span class="settings-tip"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">按所选频率在后台检查语言优化包；有更新则静默下载并在空闲时应用。改后点「保存设置」生效。</span></span>
+                                </span>
+                                <select id="tdpAutoCheckIntervalSelect" class="w-full border rounded-lg px-3 py-2 mt-1 text-sm">
+                                    <option value="off">不检查</option>
+                                    <option value="daily">每天检查一次</option>
+                                    <option value="weekly" selected>每周检查一次</option>
+                                    <option value="monthly">每月检查一次</option>
+                                </select>
+                            </label>
                             <div class="flex flex-wrap gap-2">
                                 <button type="button" id="tdpCheckBtn" class="px-3 py-1.5 border rounded-lg text-sm hover:bg-white bg-white/60">检查更新</button>
                                 <button type="button" id="tdpUpdateBtn" class="px-3 py-1.5 bg-violet-600 hover:bg-violet-700 text-white rounded-lg text-sm">立即更新</button>
@@ -1268,7 +1300,7 @@
                                 <label class="block text-sm" id="hyMtWindowLinesWrap">
                                     <span class="settings-label text-gray-700 font-medium">
                                         Hy-MT 多句窗
-                                        <span class="settings-tip tip-end"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">Hy-MT 一次翻译的相邻句数（编号打包）。自动：质量档 3、术语高压 2、速度档 1。错位时会回退为逐句。有助跨句称呼/指代一致。</span></span>
+                                        <span class="settings-tip tip-end"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">Hy-MT 一次翻译的相邻句数（编号打包）。自动：Hy-MT2 / Hy-MT3-30B 质量档均为 3、术语高压 2、速度档 1（Hy-MT3 上限 3）。错位时先降为逐句再必要时精简提示重译。有助跨句称呼/指代一致。</span></span>
                                     </span>
                                     <select id="hyMtWindowLinesSelect" class="w-full border rounded-lg px-3 py-2 mt-1 text-sm" aria-label="Hy-MT 多句窗" data-settings-search="Hy-MT 多句 窗口 上下文 一致 编号">
                                         <option value="auto" selected>自动（推荐）</option>
@@ -1324,7 +1356,7 @@
                         </fieldset>
                     </div>
 
-                    <div class="params-tab-panel" data-tab-panel="pro-decision-assist" data-settings-search="Pro 决策辅助 Laya System One 决策 置信度 API Key 二票 语义校正 门控 OpenDecider 39283">
+                    <div class="params-tab-panel" data-tab-panel="pro-decision-assist" data-settings-search="Pro 决策辅助 Laya System One 决策 置信度 预设 楔子 平衡 Score 并发 API Key 二票 语义校正 门控 OpenDecider 39283">
                         <fieldset class="settings-section">
                             <legend class="settings-section-title"><span class="settings-adv-mark" aria-hidden="true">◆</span>Laya 决策辅助</legend>
                             <p class="text-xs text-gray-600 leading-relaxed mb-2">
@@ -1345,9 +1377,32 @@
                                 <input type="text" id="jevDecisionEndpointInput" class="w-full border rounded-lg px-3 py-2 mt-1 text-sm font-mono" placeholder="local 或 http://127.0.0.1:39283/v1/systemone" value="local">
                                 <p id="jevDecisionEndpointResolved" class="text-xs text-gray-500 mt-1 font-mono"></p>
                             </label>
+                            <label class="block text-sm mt-2" id="jevDecisionWedgeProfileWrap">
+                                <span class="settings-label text-gray-700 font-medium">楔子档位<span class="settings-tip tip-end"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">完整：全部决策楔子。平衡：只保留高杠杆门控（忠实/二票/语义/润色/Hy-MT/QC/译前），跳过边缘楔子以提速。</span></span></span>
+                                <select id="jevDecisionWedgeProfileSelect" class="w-full border rounded-lg px-3 py-2 mt-1 text-sm" aria-label="Laya 楔子档位">
+                                    <option value="full">完整（全部楔子）</option>
+                                    <option value="balanced">平衡（高杠杆优先）</option>
+                                </select>
+                            </label>
+                            <label class="block text-sm mt-2" id="jevDecisionConfPresetWrap">
+                                <span class="settings-label text-gray-700 font-medium">置信度预设<span class="settings-tip tip-end"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">宽松 0.50 / 平衡 0.55（推荐 nano）/ 严格 0.65。选「自定义」后以下方数字为准。</span></span></span>
+                                <select id="jevDecisionConfPresetSelect" class="w-full border rounded-lg px-3 py-2 mt-1 text-sm" aria-label="Laya 置信度预设">
+                                    <option value="lenient">宽松（0.50）</option>
+                                    <option value="balanced" selected>平衡（0.55）</option>
+                                    <option value="strict">严格（0.65）</option>
+                                    <option value="custom">自定义</option>
+                                </select>
+                            </label>
                             <label class="block text-sm mt-2" id="jevDecisionMinConfidenceWrap">
-                                <span class="settings-label text-gray-700 font-medium">Laya 最低置信度<span class="settings-tip tip-end"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">仅当 Choice 置信度 ≥ 此值时自动采纳（复核、语义校正门控）；默认 0.55。</span></span></span>
+                                <span class="settings-label text-gray-700 font-medium">Laya 最低置信度<span class="settings-tip tip-end"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">仅当 Choice 置信度 ≥ 此值时自动采纳（复核、语义校正门控）；默认 0.55（适配 OpenDecider nano）。</span></span></span>
                                 <input type="number" id="jevDecisionMinConfidenceInput" class="w-full border rounded-lg px-3 py-2 mt-1 text-sm" min="0.48" max="0.99" step="0.01" value="0.55">
+                            </label>
+                            <label class="block text-sm mt-2" id="jevScoreConcurrencyWrap">
+                                <span class="settings-label text-gray-700 font-medium">Score 并发<span class="settings-tip tip-end"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">QC/波形等 Score 排序时最多 2 路并行。默认 1（更稳）；本机空闲可开 2 略提速。</span></span></span>
+                                <select id="jevScoreConcurrencySelect" class="w-full border rounded-lg px-3 py-2 mt-1 text-sm" aria-label="Laya Score 并发">
+                                    <option value="1" selected>1（默认）</option>
+                                    <option value="2">2（可选）</option>
+                                </select>
                             </label>
                             <div class="mt-2 space-y-2" id="jevApiKeyWrap">
                                 <label class="block text-sm">
@@ -1367,22 +1422,33 @@
                         </fieldset>
                     </div>
 
-                    <div class="params-tab-panel" data-tab-panel="pro-film-audio" data-settings-search="Pro 影视音频 增强 Demucs 人声分离 影视 VAD BGM 配乐 阈值 静音 幻觉 人声仅用于VAD enhance for vad 长片 切分 块长 内存 auto split chunk">
+                    <div class="params-tab-panel" data-tab-panel="pro-film-audio" data-settings-search="Pro 影视音频 增强 Demucs Mel-Band RoFormer 人声分离 影视 VAD BGM 配乐 阈值 静音 幻觉 人声仅用于VAD enhance for vad 长片 切分 块长 内存 auto split chunk">
                         <fieldset class="settings-section">
                             <legend class="settings-section-title"><span class="settings-adv-mark" aria-hidden="true">◆</span>启用方式</legend>
                             <div class="settings-checks-grid">
-                            <label class="settings-row text-sm" id="filmAudioEnhanceWrap">
-                                <input type="checkbox" id="filmAudioEnhanceCheck" class="rounded">
+                            <label class="block text-sm" id="filmAudioEnhanceWrap">
                                 <span class="settings-label font-medium text-gray-700">
-                                    <span class="settings-adv-mark" aria-hidden="true">◆</span>影视音频增强
-                                    <span class="settings-tip tip-end"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">用 Demucs 去 BGM，并套用影视 VAD。请先下载 Demucs。推荐勾选下方「人声仅用于 VAD」。</span></span>
+                                    <span class="settings-adv-mark" aria-hidden="true">◆</span>人声分离 / 影视音频增强
+                                    <span class="settings-tip tip-end"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">关闭 / 开启 / 自动。自动：ASR 前多窗探测语音清晰度（代理 SNR），偏低才开人声分离。请先在模型库下载对应分离器。与主窗口芯片同步。</span></span>
                                 </span>
+                                <select id="filmAudioEnhanceModeSelect" class="w-full border rounded-lg px-3 py-2 mt-1 text-sm" aria-label="人声分离模式" data-settings-search="人声分离 影视音频增强 Demucs 自动 SNR">
+                                    <option value="off" selected>关闭</option>
+                                    <option value="on">开启 ◆Pro</option>
+                                    <option value="auto">自动 ◆Pro</option>
+                                </select>
+                            </label>
+                            <label class="block text-sm pl-6" id="filmSeparatorBackendWrap">
+                                <span class="settings-label text-gray-700 font-medium">人声分离器<span class="settings-tip tip-end"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">Demucs 为默认；Mel-Band-RoFormer 为推荐。请先在模型库下载对应分离器。长片切分对二者均生效。</span></span></span>
+                                <select id="filmSeparatorBackendSelect" class="w-full border rounded-lg px-3 py-2 mt-1 text-sm" data-settings-search="人声分离器 Mel-Band RoFormer Demucs separator">
+                                    <option value="demucs">Demucs（默认）</option>
+                                    <option value="mel-band-roformer">Mel-Band-RoFormer（推荐）</option>
+                                </select>
                             </label>
                             <label class="settings-row text-sm pl-6" id="enhanceForVadOnlyWrap">
                                 <input type="checkbox" id="enhanceForVadOnlyCheck" class="rounded" checked>
                                 <span class="settings-label font-medium text-gray-700">
                                     人声仅用于 VAD（ASR 用原音）
-                                    <span class="settings-tip tip-end"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">Demucs 人声只喂 VAD/切段；ASR 仍听未分离原音。利于 Qwen / TEN / WhisperSeg 切段更准且少伤识别。需先开「影视音频增强」。</span></span>
+                                    <span class="settings-tip tip-end"><button type="button" class="settings-tip-btn" title="">?</button><span class="settings-tip-bubble" role="tooltip">分离后人声只喂 VAD/切段；ASR 仍听未分离原音。利于 Qwen / TEN / WhisperSeg 切段更准且少伤识别。需先开「影视音频增强」。</span></span>
                                 </span>
                             </label>
                             <label class="settings-row text-sm" id="filmVadPresetWrap">
@@ -1438,7 +1504,7 @@
                         </fieldset>
                     </div>
 
-                    <div class="params-tab-panel" data-tab-panel="pro-qc-smart" data-settings-search="Pro 智能修复 转录语义校正 QC 一键修复 断句 重转写 润色 语义审阅 怪句 通顺度 强度 低置信 二意见 ASR">
+                    <div class="params-tab-panel" data-tab-panel="pro-qc-smart" data-settings-search="Pro 智能修复 转录语义校正 QC 一键修复 断句 重转写 润色 语义审阅 怪句 通顺度 强度 低置信 二次听写 ASR">
                         <fieldset class="settings-section">
                             <legend class="settings-section-title"><span class="settings-adv-mark" aria-hidden="true">◆</span>转录语义校正</legend>
                             <label class="block text-sm">
@@ -1453,7 +1519,7 @@
                                 </select>
                             </label>
                             <p class="text-xs text-gray-500 mt-3 leading-relaxed">
-                                ASR 二意见在
+                                二次听写在
                                 <button type="button" id="proQcGotoProcessAsrBtn" class="settings-guide-link">任务处理</button>。
                             </p>
                         </fieldset>

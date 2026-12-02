@@ -213,7 +213,7 @@ describe('resolveFileMtPlan intl', () => {
         const plan = resolveFileMtPlan({
             task: 'translate',
             subtitleTargetLang: 'en',
-            engineMtModel: 'qwen25-7b',
+            engineMtModel: 'qwen3-4b-abliterated',
             smartTranslate: false,
             translateMode: 'llm',
         }, {
@@ -224,7 +224,7 @@ describe('resolveFileMtPlan intl', () => {
         assert.strictEqual(plan.blockedNativeOpus, false);
         assert.strictEqual(plan.intlMtError, '');
         assert.strictEqual(plan.useSakuraMt, true);
-        assert.strictEqual(plan.fileMerged.engineMtModel, 'qwen25-7b');
+        assert.strictEqual(plan.fileMerged.engineMtModel, 'qwen3-4b-abliterated');
     });
 
     it('blocks sakura family for english even if marked llm', () => {
@@ -306,12 +306,12 @@ describe('recommendFormMtModel intl', () => {
             translateMode: 'engine',
             language: 'ja',
             subtitleTargetLang: 'en',
-            installedModels: [{ id: 'qwen25-7b', installed: true }],
+            installedModels: [{ id: 'qwen3-4b-abliterated', installed: true }],
         });
         assert.strictEqual(rec.mode, 'llm');
         assert.ok(!/opus/i.test(rec.preferId || ''));
         assert.strictEqual(rec.allowSakuraModels, false);
-        assert.strictEqual(rec.id, 'qwen25-7b');
+        assert.strictEqual(rec.id, 'qwen3-4b-abliterated');
     });
 
     it('recommends llm for ko target', () => {
@@ -319,7 +319,7 @@ describe('recommendFormMtModel intl', () => {
             translateMode: 'engine',
             language: 'ja',
             subtitleTargetLang: 'ko',
-            installedModels: [{ id: 'qwen25-7b', installed: true }],
+            installedModels: [{ id: 'qwen3-4b-abliterated', installed: true }],
         });
         assert.strictEqual(rec.mode, 'llm');
         assert.ok(!/opus/i.test(rec.preferId || ''));
@@ -332,11 +332,11 @@ describe('recommendFormMtModel intl', () => {
             subtitleTargetLang: 'en',
             installedModels: [
                 { id: 'sakura-1.5b', installed: true },
-                { id: 'qwen25-7b', installed: true },
+                { id: 'qwen3-4b-abliterated', installed: true },
             ],
         });
         assert.ok(!/sakura|galtransl|hy-?mt/i.test(rec.id || ''));
-        assert.strictEqual(rec.id, 'qwen25-7b');
+        assert.strictEqual(rec.id, 'qwen3-4b-abliterated');
     });
 });
 
@@ -353,7 +353,7 @@ describe('resolveMtCapability + lastMt + validate', () => {
             subtitleTargetLang: 'en',
             language: 'ja',
         }), false);
-        assert.strictEqual(route.isMtModelAllowedForTarget('qwen25-7b', {
+        assert.strictEqual(route.isMtModelAllowedForTarget('qwen3-4b-abliterated', {
             subtitleTargetLang: 'en',
         }), true);
         assert.strictEqual(route.isMtModelAllowedForTarget('translategemma-4b', {
@@ -363,7 +363,7 @@ describe('resolveMtCapability + lastMt + validate', () => {
             subtitleTargetLang: 'en',
             language: 'ja',
         }));
-        assert.strictEqual(route.mtModelBlockReasonForTarget('qwen25-7b', {
+        assert.strictEqual(route.mtModelBlockReasonForTarget('qwen3-4b-abliterated', {
             subtitleTargetLang: 'en',
         }), '');
         assert.strictEqual(route.allowSmartHybridForTarget({
@@ -382,7 +382,8 @@ describe('resolveMtCapability + lastMt + validate', () => {
         assert.strictEqual(route.isMtModelAllowedForTarget('hy-mt2-7b', opts), false);
         assert.strictEqual(route.isMtModelAllowedForTarget('translategemma-4b', opts), true);
         assert.strictEqual(route.isMtModelAllowedForTarget('translategemma-4-sub-e4b', opts), true);
-        assert.strictEqual(route.isMtModelAllowedForTarget('hunyuan-mt-chimera-7b-abliterated', opts), true);
+        assert.strictEqual(route.isMtModelAllowedForTarget('hy-mt2-7b-abliterated', opts), false);
+        assert.strictEqual(route.isMtModelAllowedForTarget('index-translate-9b', opts), true);
         assert.ok(route.mtModelBlockReasonForTarget('sakura-1.5b', opts));
     });
 
@@ -405,9 +406,9 @@ describe('resolveMtCapability + lastMt + validate', () => {
     it('remembers and recalls lastMtByTarget buckets', () => {
         let map = route.normalizeLastMtByTarget({});
         map = route.rememberLastMtForTarget(map, 'zh-Hans', 'sakura-1.5b');
-        map = route.rememberLastMtForTarget(map, 'en', 'qwen25-7b');
+        map = route.rememberLastMtForTarget(map, 'en', 'qwen3-4b-abliterated');
         assert.strictEqual(route.recallLastMtForTarget(map, 'zh-Hant'), 'sakura-1.5b');
-        assert.strictEqual(route.recallLastMtForTarget(map, 'en'), 'qwen25-7b');
+        assert.strictEqual(route.recallLastMtForTarget(map, 'en'), 'qwen3-4b-abliterated');
     });
 
     it('validate strips Sakura for en but keeps hybrid on', () => {
@@ -419,7 +420,7 @@ describe('resolveMtCapability + lastMt + validate', () => {
             smartTranslateHybridMt: true,
             task: 'translate',
         }, {
-            installedIds: ['sakura-1.5b', 'qwen25-7b', 'translategemma-4b'],
+            installedIds: ['sakura-1.5b', 'qwen3-4b-abliterated', 'translategemma-4b'],
         });
         assert.ok(!Object.prototype.hasOwnProperty.call(gate.fixes, 'smartTranslateHybridMt')
             || gate.fixes.smartTranslateHybridMt !== false);
@@ -441,7 +442,7 @@ describe('mt-target-form-sync', () => {
             lastMtByTarget: { zh: 'sakura-1.5b', en: '', ja: '', ko: '' },
             hybridOn: true,
             translateMode: 'llm',
-            installedIds: ['sakura-1.5b', 'qwen25-7b', 'translategemma-4b'],
+            installedIds: ['sakura-1.5b', 'qwen3-4b-abliterated', 'translategemma-4b'],
             recommendId: 'translategemma-4b',
         });
         assert.strictEqual(r.forceHybridOff, false);
@@ -457,11 +458,11 @@ describe('mt-target-form-sync', () => {
             nextTargetLang: 'en',
             language: 'ja',
             currentModelId: 'sakura-7b',
-            lastMtByTarget: { zh: 'sakura-7b', en: 'qwen25-7b', ja: '', ko: '' },
+            lastMtByTarget: { zh: 'sakura-7b', en: 'qwen3-4b-abliterated', ja: '', ko: '' },
             hybridOn: true,
-            installedIds: ['sakura-7b', 'qwen25-7b'],
+            installedIds: ['sakura-7b', 'qwen3-4b-abliterated'],
         });
-        assert.strictEqual(r.engineLlmMtModel, 'qwen25-7b');
+        assert.strictEqual(r.engineLlmMtModel, 'qwen3-4b-abliterated');
         assert.ok(r.modelChanged);
     });
 
@@ -471,13 +472,13 @@ describe('mt-target-form-sync', () => {
             () => true,
         );
         assert.strictEqual(filter({ id: 'sakura-1.5b' }), true);
-        assert.strictEqual(filter({ id: 'qwen25-7b' }), true);
+        assert.strictEqual(filter({ id: 'qwen3-4b-abliterated' }), true);
         const disable = sync.buildLlmMtModelDisableReason({
             subtitleTargetLang: 'ko',
             language: 'ja',
         });
         assert.ok(disable({ id: 'sakura-1.5b' }));
-        assert.strictEqual(disable({ id: 'qwen25-7b' }), '');
+        assert.strictEqual(disable({ id: 'qwen3-4b-abliterated' }), '');
         assert.strictEqual(disable({ id: 'translategemma-4b' }), '');
     });
 });

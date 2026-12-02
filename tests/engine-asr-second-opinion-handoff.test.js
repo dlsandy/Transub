@@ -65,20 +65,38 @@ describe('engine-asr-second-opinion-handoff', () => {
             { asrSecondOpinion: 'on', engineAsrModel: 'qwen3-asr-1.7b-ja' },
             'dual',
         );
-        assert.strictEqual(qwenPlan.reusePrimary, true);
-        const held = soHandoff.applyPreMtTranscribeGpuHold(
+        assert.strictEqual(qwenPlan.reusePrimary, false);
+        const heldLegacy = soHandoff.applyPreMtTranscribeGpuHold(
             { task: 'transcribe', releaseGpuAfter: true },
             qwenPlan,
         );
-        assert.strictEqual(held.releaseGpuAfter, false);
+        // Sibling-only: do not hold primary ASR VRAM across second opinion alone.
+        assert.strictEqual(heldLegacy.releaseGpuAfter, true);
         assert.strictEqual(soHandoff.shouldReleaseAsrGpuAfterSkippedSecondOpinion(
             qwenPlan,
             { secondOpinion: { skipped: true, reason: 'few_cues' } },
-        ), true);
-        assert.strictEqual(soHandoff.shouldReleaseAsrGpuAfterSkippedSecondOpinion(
-            qwenPlan,
-            { secondOpinion: { attempted: 3 } },
         ), false);
+        // Acoustic band re-listen reuses primary weights → hold across phase-1.
+        const acousticHold = soHandoff.planPreMtPrimaryAsrGpuHold(
+            {
+                asrSecondOpinion: 'on',
+                engineAsrModel: 'qwen3-asr-1.7b-ja',
+                acousticBandAdapt: 'on',
+                perfProfile: 'quality',
+            },
+            'translate_mt',
+            {},
+            qwenPlan,
+        );
+        assert.strictEqual(acousticHold.holdPrimaryAsr, true);
+        assert.strictEqual(acousticHold.reason, 'acoustic_band_relisten');
+        const heldForBands = soHandoff.applyPreMtTranscribeGpuHold(
+            { task: 'transcribe', releaseGpuAfter: true },
+            qwenPlan,
+            acousticHold,
+        );
+        assert.strictEqual(heldForBands.releaseGpuAfter, false);
+        assert.strictEqual(heldForBands.holdPrimaryAsrForPostPass, true);
         const animePlan = soHandoff.planAsrSecondOpinionBatch(
             { asrSecondOpinion: 'on', engineAsrModel: 'anime-whisper' },
             'dual',
@@ -89,6 +107,17 @@ describe('engine-asr-second-opinion-handoff', () => {
             animePlan,
         );
         assert.strictEqual(notHeld.releaseGpuAfter, true);
+        const noBandHold = soHandoff.planPreMtPrimaryAsrGpuHold(
+            {
+                asrSecondOpinion: 'on',
+                engineAsrModel: 'anime-whisper',
+                acousticBandAdapt: 'off',
+            },
+            'dual',
+            {},
+            animePlan,
+        );
+        assert.strictEqual(noBandHold.holdPrimaryAsr, false);
     });
 
     it('holds GPU across second-opinion range jobs', () => {

@@ -1,13 +1,15 @@
 {
   "id": "en-smart-bal",
-  "version": 2,
+  "version": 3,
   "group": "western",
   "name": "欧美剧 · 混合 · 均衡",
-  "description": "欧美剧：SenseVoice 听写+ 混合翻译（TranslateGemma 4B 句级翻译，Qwen3 8B 剧情贴合润色）硬件档：均衡 · 8–12GB 显存。需 Pro。",
+  "description": "欧美剧：SenseVoice 听写+ 混合翻译（TranslateGemma 4B 句级翻译，Huihui Qwen3 8B 剧情贴合润色）硬件档：均衡 · 8–12GB 显存。需 Pro。",
   "language": "en",
   "subtitleTargetLang": "zh-Hans",
   "translateMode": "smart",
   "requiresPro": true,
+  "official": false,
+  "featured": false,
   "hardware": {
     "tier": "balanced",
     "preferCuda": true,
@@ -19,7 +21,7 @@
     "sensevoice-small",
     "silero-vad",
     "translategemma-4b",
-    "qwen3-8b"
+    "qwen3-8b-abliterated"
   ],
   "options": {
     "language": "en",
@@ -35,6 +37,6 @@
     "vadEnabled": true,
     "audioLightDenoise": true,
     "beamSize": 5,
-    "smartTranslateModelId": "qwen3-8b"
+    "smartTranslateModelId": "qwen3-8b-abliterated"
   }
 }

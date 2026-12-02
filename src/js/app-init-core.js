@@ -53,7 +53,6 @@
         const warnMissingRendererCores = d.warnMissingRendererCores || (() => {});
         const setLoading = d.setLoading || (() => {});
         const applyOptionsToForm = d.applyOptionsToForm || (async () => {});
-        const buildSavedOptionsFromForm = d.buildSavedOptionsFromForm || (() => ({}));
         const setSavedOptionsSnapshot = d.setSavedOptionsSnapshot || (() => {});
         const updateParamsSummary = d.updateParamsSummary || (() => {});
         const syncResourceUsageMonitor = d.syncResourceUsageMonitor || (() => {});
@@ -254,14 +253,12 @@
                 try {
                     const optsRes = await electron?.transWithAiGetOptions?.();
                     if (optsRes?.options) {
-                        // Stash loaded options first so lazy settings controls (not in DOM yet)
-                        // do not wipe persist keys like timingAlignModel when rebuilding form.
+                        // Disk is source of truth. Do NOT merge buildSavedOptionsFromForm() here:
+                        // lazy settings DOM is often still pending, and hard defaults would wipe
+                        // HF/mirrors/ASR/VAD/viewing modes in the in-memory snapshot.
                         setSavedOptionsSnapshot(optsRes.options);
                         await applyOptionsToForm(optsRes.options);
-                        setSavedOptionsSnapshot({
-                            ...optsRes.options,
-                            ...buildSavedOptionsFromForm(),
-                        });
+                        setSavedOptionsSnapshot(optsRes.options);
                         updateParamsSummary();
                         syncResourceUsageMonitor();
                     } else {

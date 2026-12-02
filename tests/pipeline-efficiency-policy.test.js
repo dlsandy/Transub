@@ -11,13 +11,15 @@ describe('blank-mt-retry-policy slot filter + weak yield', () => {
             blankPolicy.classifyBlankSlotForLlm('まだ何も答えられない', '…'),
             'llm',
         );
+        // Det-fillable やめやめ → det_only (no LLM); bare-ha without fill still LLM
         assert.strictEqual(
             blankPolicy.classifyBlankSlotForLlm('はぁ やめやめ', '哈'),
-            'llm',
+            'det_only',
         );
+        // Under-lick with det gloss → det_only (舔薯片) instead of LLM
         assert.strictEqual(
             blankPolicy.classifyBlankSlotForLlm('ポテチ舐めて?', '舔'),
-            'llm',
+            'det_only',
         );
         // SNOS-299: vocative stub on lexical JA must LLM-retry (not det_only)
         assert.strictEqual(
@@ -50,6 +52,32 @@ describe('blank-mt-retry-policy slot filter + weak yield', () => {
             }),
             'det_only',
         );
+        // lexical without stock fill must still LLM (not det_only forever-…)
+        assert.strictEqual(
+            blankPolicy.classifyBlankSlotForLlm('ちゃんと洗えてますか?', '…'),
+            'llm',
+        );
+        // Stock det-fill must be det_only — underfill ellipsis_recover must not force LLM.
+        assert.strictEqual(
+            blankPolicy.classifyBlankSlotForLlm('へー', '…'),
+            'det_only',
+        );
+        assert.strictEqual(
+            blankPolicy.classifyBlankSlotForLlm('たい', '…'),
+            'det_only',
+        );
+        assert.strictEqual(
+            blankPolicy.shouldDeferBlankEllipsisToBlankMt({}),
+            true,
+        );
+        assert.strictEqual(
+            blankPolicy.shouldDeferBlankEllipsisToBlankMt({ postBatchBlankRetranslate: false }),
+            false,
+        );
+        assert.strictEqual(
+            blankPolicy.shouldDeferBlankEllipsisToBlankMt({ qcSmartBlankEllipsis: true }),
+            false,
+        );
     });
 
     it('おい call-out is not pure-moan delete', () => {
@@ -74,10 +102,10 @@ describe('blank-mt-retry-policy slot filter + weak yield', () => {
         assert.ok(llmPairs.some((p) => Number(p.index) === 1));
     });
 
-    it('recoverAllEllipsis sends moan leftover … to LLM like the editor', () => {
+    it('recoverAllEllipsis skips pure-moan delete class (no LLM burn)', () => {
         assert.strictEqual(
             blankPolicy.classifyBlankSlotForLlm('はぁはぁ', '…', { recoverAllEllipsis: true }),
-            'llm',
+            'skip',
         );
         const { llmPairs, skippedPairs } = blankPolicy.filterBlankPairsForLlm(
             [
@@ -86,8 +114,43 @@ describe('blank-mt-retry-policy slot filter + weak yield', () => {
             ],
             { recoverAllEllipsis: true },
         );
-        assert.strictEqual(skippedPairs.length, 0);
-        assert.strictEqual(llmPairs.length, 2);
+        assert.ok(skippedPairs.some((p) => Number(p.index) === 0));
+        assert.ok(llmPairs.some((p) => Number(p.index) === 1));
+        assert.strictEqual(llmPairs.length, 1);
+    });
+
+    it('recoverAllEllipsis also LLM-retries JA-echo / short stubs (not det_only forever)', () => {
+        // Was: only bare「…」got recoverAll→llm; JA-echo and truncated ZH stayed det_only.
+        assert.strictEqual(
+            blankPolicy.classifyBlankSlotForLlm('悠さんって', '悠さんって…', { recoverAllEllipsis: true }),
+            'llm',
+        );
+        assert.strictEqual(
+            blankPolicy.classifyBlankSlotForLlm('私、ちょっ…', '我 有点', { recoverAllEllipsis: true }),
+            'llm',
+        );
+        // Long gloss-less lexical on recoverAll/final → skip (no invent burn)
+        assert.strictEqual(
+            blankPolicy.classifyBlankSlotForLlm('社長の胸が、腕に当たってるからもう離してくれよ', '…', {
+                recoverAllEllipsis: true,
+            }),
+            'skip',
+        );
+        assert.strictEqual(
+            blankPolicy.classifyBlankSlotForLlm('ちゃんと洗えてますか?', '…', {
+                blankMtFinalPass: true,
+            }),
+            'llm',
+        );
+        // Stock det-fill still det_only under recoverAll
+        assert.strictEqual(
+            blankPolicy.classifyBlankSlotForLlm('へー', '…', { recoverAllEllipsis: true }),
+            'det_only',
+        );
+        assert.strictEqual(
+            blankPolicy.classifyBlankSlotForLlm('なんかさ', '…', { recoverAllEllipsis: true }),
+            'det_only',
+        );
     });
 
     it('inference / hybrid GalTransl skips post-batch blank retry (direct ellipsis later)', () => {
@@ -115,6 +178,21 @@ describe('blank-mt-retry-policy slot filter + weak yield', () => {
             blankPolicy.isInferenceBlankDirectFinalize({ translateMode: 'dialog' }),
             false,
         );
+    });
+
+    it('final blank pass keeps exhausted skip lists by default', () => {
+        const budget = blankPolicy.resolveBlankMtRetryBudget({
+            options: { blankMtFinalPass: true, perfProfile: 'quality' },
+            isZhTarget: true,
+        });
+        assert.strictEqual(budget.ignoreExhaustedIndexes, false);
+        const skipped = blankPolicy.resolveSkipLlmBlankIndexes({
+            blankMtFinalPass: true,
+            blankExhaustedIndexes: [3, 7],
+            blankMtSkipLlmIndexes: [7],
+        });
+        assert.ok(skipped.includes(3));
+        assert.ok(skipped.includes(7));
     });
 
     it('weak yield fuses after soft limit', () => {

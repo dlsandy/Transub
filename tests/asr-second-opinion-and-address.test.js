@@ -73,7 +73,7 @@ describe('asr-second-opinion-core', () => {
         });
         assert.deepStrictEqual(kotobaLast[0], 'qwen3-asr-0.6b');
         assert.ok(kotobaLast.indexOf('kotoba-whisper-v2.0-faster') > 0);
-        assert.strictEqual(asr.shouldReusePrimaryAsrForSecondOpinion('qwen3-asr-1.7b-ja-anime-galgame'), true);
+        assert.strictEqual(asr.shouldReusePrimaryAsrForSecondOpinion('qwen3-asr-1.7b-ja-anime-galgame'), false);
         assert.strictEqual(asr.shouldReusePrimaryAsrForSecondOpinion('anime-whisper'), false);
         assert.strictEqual(asr.shouldRunAsrDialogueGapFill({
             primaryAsr: 'qwen3-asr-1.7b-ja-anime-galgame',
@@ -99,20 +99,63 @@ describe('asr-second-opinion-core', () => {
             'qwen3-asr-1.7b-ja-anime-galgame',
             ['qwen3-asr-1.7b-ja-anime-galgame', 'sensevoice-small', 'whisper-large-v2'],
         ), 'whisper-large-v2');
-        const qwenSame = asr.pickSecondOpinionAsrModel('qwen3-asr-1.7b-ja-anime-galgame', {
+        const qwenSibling = asr.pickSecondOpinionAsrModel('qwen3-asr-1.7b-ja-anime-galgame', {
             candidates: [
                 'qwen3-asr-1.7b-ja-anime-galgame',
                 'sensevoice-small',
                 'whisper-tiny',
             ],
         });
-        assert.strictEqual(qwenSame, 'qwen3-asr-1.7b-ja-anime-galgame');
+        assert.strictEqual(qwenSibling, 'sensevoice-small');
         const qwenOnly = asr.listSecondOpinionAsrModels('qwen3-asr-1.7b-ja', {
             candidates: ['qwen3-asr-1.7b-ja', 'sensevoice-small'],
             installedIds: ['qwen3-asr-1.7b-ja'],
         });
-        assert.deepStrictEqual(qwenOnly, ['qwen3-asr-1.7b-ja']);
-        assert.strictEqual(asr.shouldReusePrimaryAsrForSecondOpinion('sensevoice-small'), true);
+        assert.deepStrictEqual(qwenOnly, []);
+        assert.strictEqual(asr.shouldReusePrimaryAsrForSecondOpinion('sensevoice-small'), false);
+        assert.strictEqual(asr.pickSecondOpinionAsrModelForRange(
+            { source: 'hallucination' },
+            'qwen3-asr-1.7b-ja-anime-galgame',
+            ['qwen3-asr-1.7b-ja-anime-galgame', 'sensevoice-small'],
+        ), 'sensevoice-small');
+        const preferred = asr.listSecondOpinionAsrModels('anime-whisper', {
+            candidates: [
+                'anime-whisper',
+                'kotoba-whisper-v2.0-faster',
+                'qwen3-asr-0.6b',
+                'sensevoice-small',
+            ],
+            installedIds: [
+                'anime-whisper',
+                'kotoba-whisper-v2.0-faster',
+                'qwen3-asr-0.6b',
+                'sensevoice-small',
+            ],
+            asrSecondOpinionModel: 'kotoba-whisper-v2.0-faster',
+        });
+        // Pinned: only that model — no sibling fallback tail.
+        assert.deepStrictEqual(preferred, ['kotoba-whisper-v2.0-faster']);
+        assert.strictEqual(
+            asr.pickSecondOpinionAsrModelForRange(
+                { source: 'dialogue_gap', allowEmpty: true },
+                'anime-whisper',
+                preferred,
+                { asrSecondOpinionModel: 'kotoba-whisper-v2.0-faster', installedIds: preferred },
+            ),
+            'kotoba-whisper-v2.0-faster',
+        );
+        const sameAsPrimary = asr.listSecondOpinionAsrModels('anime-whisper', {
+            candidates: ['anime-whisper', 'sensevoice-small', 'qwen3-asr-0.6b'],
+            installedIds: ['anime-whisper', 'sensevoice-small', 'qwen3-asr-0.6b'],
+            asrSecondOpinionModel: 'anime-whisper',
+        });
+        assert.deepStrictEqual(sameAsPrimary, []);
+        const missingPin = asr.listSecondOpinionAsrModels('anime-whisper', {
+            candidates: ['anime-whisper', 'sensevoice-small', 'qwen3-asr-0.6b'],
+            installedIds: ['anime-whisper', 'sensevoice-small', 'qwen3-asr-0.6b'],
+            asrSecondOpinionModel: 'whisper-large-v2',
+        });
+        assert.deepStrictEqual(missingPin, []);
         assert.strictEqual(asr.isFragileCt2AsrForSecondOpinion('kotoba-whisper-v2.0-faster'), true);
         const win = asr.chooseSecondOpinionWinner(
             [{ text: 'あ' }],
@@ -188,6 +231,42 @@ describe('asr-second-opinion-core', () => {
         assert.ok(idxs.includes(1));
         assert.ok(idxs.includes(2));
         assert.ok(!idxs.includes(0));
+        // Lexical JA flagged hallucish but not loop/dupe → skip SO (sibling rarely wins).
+        const lexicalFlagged = asr.findHallucinationRiskIndexes(
+            [{ startMs: 0, endMs: 2000, text: '出身は東京ですよ' }],
+            [{ confidence: 0.9, low: false, flags: ['hallucination'] }],
+        );
+        assert.deepStrictEqual(lexicalFlagged, []);
+        const loopKept = asr.findHallucinationRiskIndexes(
+            [{ startMs: 0, endMs: 2000, text: '出身は東京ですよ' }],
+            [{ confidence: 0.9, low: false, flags: ['repetition'] }],
+        );
+        assert.deepStrictEqual(loopKept, [0]);
+        const qwenRank = asr.listSecondOpinionAsrModels('qwen3-asr-1.7b-ja-anime-galgame', {
+            candidates: [
+                'qwen3-asr-1.7b-ja-anime-galgame',
+                'whisper-large-v2',
+                'sensevoice-small',
+                'whisper-ja',
+            ],
+            installedIds: [
+                'qwen3-asr-1.7b-ja-anime-galgame',
+                'whisper-large-v2',
+                'sensevoice-small',
+                'whisper-ja',
+            ],
+        });
+        assert.strictEqual(qwenRank[0], 'sensevoice-small');
+        assert.ok(qwenRank.indexOf('sensevoice-small') < qwenRank.indexOf('whisper-large-v2'));
+        assert.strictEqual(
+            asr.rankSecondOpinionAsrSafety('sensevoice-small', {
+                primaryAsr: 'qwen3-asr-1.7b',
+            })
+                < asr.rankSecondOpinionAsrSafety('whisper-large-v2', {
+                    primaryAsr: 'qwen3-asr-1.7b',
+                }),
+            true,
+        );
         const planned = asr.planAsrSecondOpinion(cues, [], {
             minLowCues: 2,
             maxRanges: 3,

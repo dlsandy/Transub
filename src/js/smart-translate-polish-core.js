@@ -758,6 +758,38 @@
         return [...pickMap.values()].sort((a, b) => a.index - b.index);
     }
 
+    /**
+     * After specialized sentence MT (Hy-MT / Sakura), skip loading a dialogue
+     * polish LLM when residual need is low — avoids a full 27B swap that often
+     * returns「无需修改」.
+     *
+     * @param {Array<{ score?: number, neighborBleedScore?: number, multiSpeakerScore?: number }>} pairs
+     * @param {{ sentenceMtModel?: string, hyMtSentence?: boolean, sentenceMtSpecialized?: boolean }} [options]
+     * @returns {{ skip: boolean, reason?: string, limit?: number }}
+     */
+    function shouldSkipPlotPolishAfterSpecializedMt(pairs, options = {}) {
+        const model = String(options.sentenceMtModel || options.engineLlmMtModel || '').trim();
+        const specialized = options.sentenceMtSpecialized === true
+            || options.hyMtSentence === true
+            || /hy-?mt/i.test(model)
+            || /sakura|galtransl/i.test(model);
+        if (!specialized) return { skip: false };
+        const list = Array.isArray(pairs) ? pairs : [];
+        if (!list.length) return { skip: true, reason: 'few_candidates' };
+        const forced = list.filter((p) => (Number(p.neighborBleedScore) || 0) >= 5
+            || (Number(p.multiSpeakerScore) || 0) >= 5);
+        const hot = list.filter((p) => (Number(p.score) || 0) >= 10);
+        // Clear bleed / invent signal still warrants polish; mild score noise does not.
+        if (forced.length < 2 && hot.length < 3) {
+            return { skip: true, reason: 'hymt_low_need' };
+        }
+        const keep = Math.min(
+            list.length,
+            Math.max(16, forced.length + hot.length + 4),
+        );
+        return { skip: false, limit: keep };
+    }
+
     function formatNamesBlock(filmBrief, glossaryTerms) {
         const lines = [];
         const seen = new Set();
@@ -1407,6 +1439,7 @@
         suggestPolishSampleLimit,
         scoreCueForPlotPolish,
         selectCuesForPlotPolish,
+        shouldSkipPlotPolishAfterSpecializedMt,
         buildPlotPolishMessages,
         draftOverlapRatio,
         filterPlotPolishUpdates,

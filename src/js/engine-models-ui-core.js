@@ -111,7 +111,10 @@
         if (kind === 'mt') return 'MT';
         if (kind === 'vad') return 'VAD';
         if (kind === 'decision') return '决策';
-        if (kind === 'demucs' || kind === 'separate') return '人声分离';
+        if (kind === 'demucs' || kind === 'separate'
+            || kind === 'mel-band-roformer') {
+            return '人声分离';
+        }
         return String(kind || '').toUpperCase() || '模型';
     }
 
@@ -913,11 +916,59 @@
         return resolveDemucsProbeStatus(probe) === 'ready';
     }
 
+    function buildRoFormerPickItem(id, name, backendProbe = {}, extra = {}) {
+        const status = String(backendProbe?.status || '').trim();
+        const hint = String(backendProbe?.hint || '').trim();
+        const fullyReady = status === 'ready';
+        const cpuUsable = status === 'partial'
+            || status === 'need_torch_cuda'
+            || status === 'need_torch_rocm'
+            || status === 'need_torch_xpu';
+        const installed = fullyReady || cpuUsable || backendProbe?.installed === true;
+        const incomplete = cpuUsable;
+        let note = '开启「影视音频增强」并选择对应分离器前请先下载。';
+        if (extra.note) note = String(extra.note);
+        else if (hint) note = hint;
+        else if (status === 'need_install') note = '未安装，点击下载';
+        else if (fullyReady) note = '已就绪';
+        return {
+            id,
+            name,
+            kind: id,
+            group: 'separate',
+            installed,
+            incomplete,
+            selected: false,
+            recommended: !!extra.recommended,
+            sizeHint: extra.sizeHint
+                || (id === 'mel-band-roformer' ? 'pip · Mel-Band' : ''),
+            ramHint: '建议 ≥4 GB 显存 / 内存',
+            note,
+            chipLabel: extra.chipLabel || '',
+            hubId: extra.hubId || '',
+        };
+    }
+
     function mergeDemucsPickItem(items, probe = {}, demucsModelId = 'demucs') {
         const list = Array.isArray(items) ? items.slice() : [];
         list.push(buildDemucsPickItem(probe, demucsModelId));
+        const backends = probe?.backends && typeof probe.backends === 'object' ? probe.backends : {};
+        list.push(buildRoFormerPickItem(
+            'mel-band-roformer',
+            'Mel-Band-RoFormer（人声分离）',
+            backends['mel-band-roformer'] || {},
+            {
+                note: '推荐',
+                recommended: true,
+            },
+        ));
         return list;
     }
+
+    const SEPARATOR_PIP_IDS = new Set([
+        'demucs',
+        'mel-band-roformer',
+    ]);
 
     /**
      * Whether the model library card should show a delete button.
@@ -927,7 +978,7 @@
     function canShowDeleteButtonForPickItem(item = {}, deps = {}) {
         const id = String(item.id || '').trim();
         const demucsId = String(deps.demucsModelId || 'demucs');
-        if (!id || id === demucsId) return false;
+        if (!id || id === demucsId || SEPARATOR_PIP_IDS.has(id)) return false;
         if (item.shipped) return false;
         if (!item.installed && !item.incomplete) return false;
         return true;
@@ -942,6 +993,7 @@
         const demucsId = String(deps.demucsModelId || 'demucs');
         if (!id) return '未知模型';
         if (id === demucsId) return 'Demucs 为 pip 组件，不能在此删除';
+        if (id === 'mel-band-roformer') return 'Mel-Band-RoFormer 为 pip 组件，不能在此删除';
         if (item.shipped) return '内置模型不可删除';
         if (!item.installed && !item.incomplete) return '模型未下载';
         return '';

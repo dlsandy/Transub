@@ -205,16 +205,23 @@ async function resolveSmartChatLlm(input, doc, hybrid, priorChoice = null) {
         }
     }
     const smartModelId = smartChoice.modelId;
+    const afterAsr = input.afterAsr === true;
     let llm = await resolveAdvancedLlmConfig(doc, {
         activeModelId: smartModelId || undefined,
         requireSmartTranslateCapable: true,
         parallelPurpose: 'smart',
+        afterAsr,
+        onProgress: typeof input.onProgress === 'function' ? input.onProgress : undefined,
+        signal: input.signal,
     });
     if (!llm.ok && llm.code === 'byok_missing' && smartModelId) {
         llm = await resolveAdvancedLlmConfig({ ...doc, llmSource: 'managed' }, {
             activeModelId: smartModelId,
             requireSmartTranslateCapable: true,
             parallelPurpose: 'smart',
+            afterAsr,
+            onProgress: typeof input.onProgress === 'function' ? input.onProgress : undefined,
+            signal: input.signal,
         });
         if (llm.ok && !smartChoice.missingFallbackFrom) {
             smartChoice.missingFallbackFrom = 'byok';
@@ -318,6 +325,9 @@ function createAdvancedSmartTranslateJob(host = {}) {
                 }
                 if (input.perfProfile == null && opts.perfProfile != null) {
                     input.perfProfile = opts.perfProfile;
+                }
+                if (input.hyMtWindowLines == null && opts.hyMtWindowLines != null) {
+                    input.hyMtWindowLines = opts.hyMtWindowLines;
                 }
                 if (!input.subtitleTargetLang && !input.targetLang) {
                     if (opts.subtitleTargetLang) input.subtitleTargetLang = opts.subtitleTargetLang;

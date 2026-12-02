@@ -1664,19 +1664,26 @@ function checkLlamaServerRuntime(gpuInfo = null) {
                 recommendInstall: true,
             };
         }
-        // Older than pin: soft tip only — do not block version gate / env doctor.
+        // Older than pin: warn so 3.3.2+ version gate / env doctor nudges one-click update.
         // Newer than pin is never outdated (getRuntimeStatus).
         if (st.outdated) {
+            let stableNote = '';
+            try {
+                const semver = String(catalog.LLAMA_CPP_STABLE_SEMVER || '').trim();
+                if (semver) stableNote = `，llama.cpp ${semver} 稳定`;
+            } catch (_) { /* ignore */ }
             return {
                 id: 'llamaServerRuntime',
                 label: 'llama-server 运行时',
-                status: 'ok',
-                detail: `已安装 ${installedTag || '当前版'}（建议版 ${catalogTag}，可在设置中更新）${packageId ? ` · ${packageId}` : ''}`,
+                status: 'warn',
+                detail: `已安装 ${installedTag || '当前版'}，建议更新至 ${catalogTag}${stableNote} 以获得更好推理性能${packageId ? ` · ${packageId}` : ''}`,
                 blocking: false,
                 installedTag,
                 catalogTag,
                 outdated: true,
                 preferredPackageId: preferredId,
+                recommendRuntimeId: recommendedId || preferredId,
+                recommendInstall: true,
                 updateAvailable: true,
             };
         }
@@ -2479,12 +2486,16 @@ function planEnvFixes(items, opts = {}) {
         recommendRuntimeLabel = pkg?.label || recommendRuntimeId;
     } catch (_) { /* ignore */ }
     if (statusOf('llamaServerRuntime') === 'warn'
-        && (llamaItem.mismatch || llamaItem.recommendInstall
-            || /未安装|后端不一致|请重新安装|建议安装/i.test(detailOf('llamaServerRuntime')))) {
-        // Optional version bumps (outdated alone → status ok) do not auto-fix / block.
+        && (llamaItem.mismatch || llamaItem.recommendInstall || llamaItem.outdated || llamaItem.updateAvailable
+            || /未安装|后端不一致|请重新安装|建议安装|建议更新/i.test(detailOf('llamaServerRuntime')))) {
         ensureLlamaRuntime = true;
         let stepLabel = '更新 AI 运行时';
-        if (llamaItem.recommendInstall && !llamaItem.installedTag && !llamaItem.outdated) {
+        if (llamaItem.outdated || llamaItem.updateAvailable) {
+            const tag = String(llamaItem.catalogTag || '').trim();
+            stepLabel = tag
+                ? `更新 AI 运行时（建议版 ${tag}）`
+                : '更新 AI 运行时（建议版）';
+        } else if (llamaItem.recommendInstall && !llamaItem.installedTag) {
             stepLabel = recommendRuntimeLabel
                 ? `安装 AI 运行时（${recommendRuntimeLabel}）`
                 : '安装 AI 运行时（按本机显卡匹配）';

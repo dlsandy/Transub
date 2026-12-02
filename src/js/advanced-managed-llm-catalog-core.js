@@ -12,8 +12,13 @@
     }
 }(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this, function advancedManagedLlmCatalogFactory() {
     const DEFAULT_SERVER_PORT = 39281;
-    /** Pinned llama.cpp build (nightly zip). Semver tags like v0.7.0 have no llama-*-bin-* zips. */
-    const LLAMA_CPP_TAG = 'b12032';
+    /**
+     * Pinned llama.cpp build (binary zips use b#### tags).
+     * Matches stable semver llama.cpp v1.0.0 (nightly asset tag b12359).
+     */
+    const LLAMA_CPP_TAG = 'b12359';
+    /** Human-facing stable semver for the pinned binary (UI copy). */
+    const LLAMA_CPP_STABLE_SEMVER = 'v1.0.0';
     const DEFAULT_OLLAMA_BASE_URL = 'http://127.0.0.1:11434/v1';
     const OLLAMA_DOWNLOAD_URL = 'https://ollama.com/download';
     /** 未解锁 Pro 时目录可见的轻量模型上限（十亿）；智能翻译仍需 Pro */
@@ -161,8 +166,8 @@
         id: 'win-cuda13-x64',
         label: 'Windows x64 · CUDA 13（NVIDIA）',
         backend: 'cuda',
-        url: `https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_CPP_TAG}/llama-${LLAMA_CPP_TAG}-bin-win-cuda-13.4-x64.zip`,
-        companionUrl: `https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_CPP_TAG}/cudart-llama-bin-win-cuda-13.4-x64.zip`,
+        url: `https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_CPP_TAG}/llama-${LLAMA_CPP_TAG}-bin-win-cuda-13.5-x64.zip`,
+        companionUrl: `https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_CPP_TAG}/cudart-llama-bin-win-cuda-13.5-x64.zip`,
         archive: 'zip',
         exeName: 'llama-server.exe',
         sizeHint: '约 540 MB（含 CUDA 运行库）',
@@ -279,159 +284,7 @@
      * @type {ReadonlyArray<object>}
      */
     const CATALOG = Object.freeze([
-        {
-            id: 'qwen25-1.5b',
-            name: 'Qwen2.5 1.5B Instruct',
-            family: 'qwen',
-            familyLabel: 'Qwen',
-            fileName: 'Qwen2.5-1.5B-Instruct-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf',
-            sizeHint: '约 1.0 GB',
-            sizeBytes: 986048768,
-            ramHint: '建议 ≥4 GB 内存',
-            note: '极轻量中文；轻量 ≤7B，可浏览下载；智能翻译需 Pro；低配机器首选，质量弱于 3B/7B',
-            paramBillion: 1.5,
-            freePipelineTranslate: true,
-            ollamaTag: 'qwen2.5:1.5b',
-        },
-        {
-            id: 'qwen25-3b',
-            name: 'Qwen2.5 3B Instruct',
-            family: 'qwen',
-            familyLabel: 'Qwen',
-            fileName: 'Qwen2.5-3B-Instruct-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/Qwen2.5-3B-Instruct-GGUF/resolve/main/Qwen2.5-3B-Instruct-Q4_K_M.gguf',
-            sizeHint: '约 1.9 GB',
-            sizeBytes: 1932735283,
-            ramHint: '建议 ≥6 GB 内存',
-            note: '轻量中文；轻量 ≤7B，可浏览下载；智能翻译需 Pro；低配机器可用，质量弱于 7B',
-            paramBillion: 3,
-            freePipelineTranslate: true,
-            ollamaTag: 'qwen2.5:3b',
-        },
-        {
-            id: 'qwen25-7b',
-            name: 'Qwen2.5 7B Instruct',
-            family: 'qwen',
-            familyLabel: 'Qwen',
-            fileName: 'Qwen2.5-7B-Instruct-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/main/Qwen2.5-7B-Instruct-Q4_K_M.gguf',
-            sizeHint: '约 4.7 GB',
-            sizeBytes: 4683075488,
-            ramHint: '建议 ≥8 GB 内存',
-            note: '中文首选；轻量 ≤7B，可浏览下载；智能翻译需 Pro；速度与质量均衡',
-            paramBillion: 7,
-            freePipelineTranslate: true,
-            recommended: true,
-            draftModelId: 'qwen25-1.5b',
-            ollamaTag: 'qwen2.5:7b',
-        },
-        {
-            id: 'qwen25-14b',
-            name: 'Qwen2.5 14B Instruct',
-            family: 'qwen',
-            familyLabel: 'Qwen',
-            fileName: 'Qwen2.5-14B-Instruct-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/Qwen2.5-14B-Instruct-GGUF/resolve/main/Qwen2.5-14B-Instruct-Q4_K_M.gguf',
-            sizeHint: '约 9 GB',
-            sizeBytes: 8984584192,
-            ramHint: '建议 ≥16 GB 内存',
-            note: '质量更好，适合影片理解重构（需 Pro）',
-            paramBillion: 14,
-            draftModelId: 'qwen25-1.5b',
-            ollamaTag: 'qwen2.5:14b',
-        },
-        {
-            id: 'qwen25-32b',
-            name: 'Qwen2.5 32B Instruct',
-            family: 'qwen',
-            familyLabel: 'Qwen',
-            fileName: 'Qwen2.5-32B-Instruct-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/Qwen2.5-32B-Instruct-GGUF/resolve/main/Qwen2.5-32B-Instruct-Q4_K_M.gguf',
-            sizeHint: '约 20 GB',
-            sizeBytes: 19864223744,
-            ramHint: '建议 ≥32 GB 内存 / 大显存',
-            note: '高质量中文；需较强硬件与 Pro',
-            paramBillion: 32,
-            draftModelId: 'qwen25-3b',
-            ollamaTag: 'qwen2.5:32b',
-        },
-        {
-            id: 'qwen3-1.7b',
-            name: 'Qwen3 1.7B',
-            family: 'qwen',
-            familyLabel: 'Qwen',
-            fileName: 'Qwen_Qwen3-1.7B-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF/resolve/main/Qwen_Qwen3-1.7B-Q4_K_M.gguf',
-            sizeHint: '约 1.3 GB',
-            sizeBytes: 1282439584,
-            ramHint: '建议 ≥4 GB 内存',
-            note: 'Qwen3 极轻量；轻量 ≤7B，可浏览下载；智能翻译需 Pro；支持思考模式，翻译时可关闭 thinking',
-            paramBillion: 1.7,
-            freePipelineTranslate: true,
-            ollamaTag: 'qwen3:1.7b',
-        },
-        {
-            id: 'qwen3-4b',
-            name: 'Qwen3 4B Instruct 2507',
-            family: 'qwen',
-            familyLabel: 'Qwen',
-            fileName: 'Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf',
-            sizeHint: '约 2.5 GB',
-            sizeBytes: 2497280736,
-            ramHint: '建议 ≥6 GB 内存',
-            note: 'Qwen3 Instruct；轻量 ≤7B，可浏览下载；智能翻译需 Pro；中文与指令跟随优于同体量 2.5',
-            paramBillion: 4,
-            freePipelineTranslate: true,
-            ollamaTag: 'qwen3:4b',
-        },
-        {
-            id: 'qwen3-4b-thinking',
-            name: 'Qwen3 4B Thinking 2507',
-            family: 'qwen',
-            familyLabel: 'Qwen',
-            fileName: 'Qwen_Qwen3-4B-Thinking-2507-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/Qwen_Qwen3-4B-Thinking-2507-GGUF/resolve/main/Qwen_Qwen3-4B-Thinking-2507-Q4_K_M.gguf',
-            sizeHint: '约 2.5 GB',
-            sizeBytes: 2497280736,
-            ramHint: '建议 ≥6 GB 内存',
-            note: '偏推理思考；改写可能较啰嗦（需 Pro（非轻量档））',
-            paramBillion: 4,
-            freePipelineTranslate: false,
-            ollamaTag: 'qwen3:4b-thinking',
-        },
-        {
-            id: 'qwen3-8b',
-            name: 'Qwen3 8B',
-            family: 'qwen',
-            familyLabel: 'Qwen',
-            fileName: 'Qwen_Qwen3-8B-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/Qwen_Qwen3-8B-GGUF/resolve/main/Qwen_Qwen3-8B-Q4_K_M.gguf',
-            sizeHint: '约 5.0 GB',
-            sizeBytes: 5027784224,
-            ramHint: '建议 ≥10 GB 内存',
-            note: 'Qwen3 中文与推理更强；适合翻译与影片理解（需 Pro）',
-            paramBillion: 8,
-            draftModelId: 'qwen3-1.7b',
-            ollamaTag: 'qwen3:8b',
-        },
-        {
-            id: 'qwen3-14b',
-            name: 'Qwen3 14B',
-            family: 'qwen',
-            familyLabel: 'Qwen',
-            fileName: 'Qwen_Qwen3-14B-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/Qwen_Qwen3-14B-GGUF/resolve/main/Qwen_Qwen3-14B-Q4_K_M.gguf',
-            sizeHint: '约 9.0 GB',
-            sizeBytes: 9001753632,
-            ramHint: '建议 ≥16 GB 内存 · 约 10 GB 显存可近全载',
-            note: 'Pro 推荐；约 10GB 显存甜点；智能翻译 / 训练台 / 语境重构高质量首选',
-            paramBillion: 14,
-            recommended: true,
-            draftModelId: 'qwen3-1.7b',
-            ollamaTag: 'qwen3:14b',
-        },
+        ...buildSakuraManagedEntries(),
         {
             id: 'qwen3-4b-abliterated',
             name: 'Huihui Qwen3 4B Abliterated',
@@ -468,7 +321,7 @@
             ramHint: '建议 ≥10 GB 内存 · 约 8GB 显存可近全载',
             note: 'Huihui 消融拒答；Q4 省显存；更高通顺可换同系列 Q5；语意优先、通顺为辅；建议开润色与忠实复核；关思考（需 Pro）',
             paramBillion: 8,
-            draftModelId: 'qwen3-1.7b',
+            draftModelId: 'qwen35-2b-abliterated',
             chatDefaults: {
                 disableThinking: true,
                 temperature: 0.15,
@@ -492,7 +345,7 @@
             note: 'Huihui 消融拒答；Q5_K_M 推荐；语意优先、通顺为辅；建议开剧情贴合润色（默认 72 / 上限 96）与忠实复核；关思考（需 Pro）',
             paramBillion: 8,
             recommended: true,
-            draftModelId: 'qwen3-1.7b',
+            draftModelId: 'qwen35-2b-abliterated',
             chatDefaults: {
                 disableThinking: true,
                 temperature: 0.15,
@@ -515,7 +368,7 @@
             ramHint: '建议 ≥16 GB 内存 · 约 10GB 显存可近全载',
             note: 'Huihui 消融拒答；更高质量智能翻译 / 润色；语意优先、通顺为辅；建议开润色与忠实复核；关思考（需 Pro）',
             paramBillion: 14,
-            draftModelId: 'qwen3-1.7b',
+            draftModelId: 'qwen35-2b-abliterated',
             chatDefaults: {
                 disableThinking: true,
                 temperature: 0.16,
@@ -538,29 +391,6 @@
             note: 'Huihui 消融拒答；极轻量草稿 / 低显存；智能翻译需 Pro；语意优先；关思考。需较新 llama-server（Qwen3.5）',
             paramBillion: 2,
             freePipelineTranslate: true,
-            chatDefaults: {
-                disableThinking: true,
-                temperature: 0.14,
-                polishTemperature: 0.22,
-                topP: 0.8,
-                repeatPenalty: 1.08,
-                frequencyPenalty: 0.12,
-            },
-        },
-        {
-            id: 'qwen35-4b-abliterated',
-            name: 'Huihui Qwen3.5 4B Abliterated',
-            family: 'qwen',
-            familyLabel: 'Qwen',
-            fileName: 'Huihui-Qwen3.5-4B-abliterated.Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF/resolve/main/Huihui-Qwen3.5-4B-abliterated.Q4_K_M.gguf',
-            sizeHint: '约 2.5 GB',
-            sizeBytes: 2707514688,
-            ramHint: '建议 ≥6 GB 内存',
-            note: 'Huihui 消融拒答；Qwen3.5 轻量 ≤7B，可浏览下载；智能翻译需 Pro；语意优先、通顺为辅；建议开润色与忠实复核；关思考。需较新 llama-server（Qwen3.5）',
-            paramBillion: 4,
-            freePipelineTranslate: true,
-            draftModelId: 'qwen35-2b-abliterated',
             chatDefaults: {
                 disableThinking: true,
                 temperature: 0.14,
@@ -688,7 +518,7 @@
             sizeBytes: 16464440224,
             weightGiB: 15.3,
             ramHint: '建议 ≥32 GB 内存；16GB 显存可用 --n-cpu-ffn 混合；24GB 更易近全载',
-            note: '稠密 27B 视觉语言模型（文本 GGUF）；智能翻译 / 润色需 Pro；关思考。显存不足时用 --n-cpu-ffn（需 llama-server ≥ b10645；目录目标 b12032）',
+            note: '稠密 27B 视觉语言模型（文本 GGUF）；智能翻译 / 润色需 Pro；关思考。显存不足时用 --n-cpu-ffn（需 llama-server ≥ b10645；目录目标 b12359）',
             paramBillion: 27,
             freePipelineTranslate: false,
             draftModelId: 'qwen35-2b-abliterated',
@@ -719,7 +549,7 @@
             sizeBytes: 14252845984,
             weightGiB: 13.3,
             ramHint: '建议 ≥24 GB 内存；10–16GB 显存用 --n-cpu-ffn 混合',
-            note: '稠密 27B · Unsloth IQ4_XS；智能翻译需 Pro；关思考。比 Q4_K_M 更易塞进中端显存（目录目标 b12032）',
+            note: '稠密 27B · Unsloth IQ4_XS；智能翻译需 Pro；关思考。比 Q4_K_M 更易塞进中端显存（目录目标 b12359）',
             paramBillion: 27,
             freePipelineTranslate: false,
             draftModelId: 'qwen35-2b-abliterated',
@@ -739,44 +569,90 @@
             },
         },
         {
-            id: 'qwen35-4b',
-            name: 'Qwen3.5 4B',
+            id: 'qwen38-27b-abliterated',
+            name: 'Huihui Qwen3.8 27B Abliterated',
             family: 'qwen',
             familyLabel: 'Qwen',
-            fileName: 'Qwen_Qwen3.5-4B-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF/resolve/main/Qwen_Qwen3.5-4B-Q4_K_M.gguf',
-            sizeHint: '约 2.8 GB',
-            sizeBytes: 3013027808,
-            ramHint: '建议 ≥6 GB 内存',
-            note: 'Qwen3.5 混合注意力；轻量 ≤7B，可浏览下载；智能翻译需 Pro；字幕任务关思考。需较新 llama-server（目录目标 b12032+）',
-            paramBillion: 4,
-            freePipelineTranslate: true,
+            fileName: 'Huihui-Qwen3.8-27B-abliterated.Q4_K_M.gguf',
+            ggufUrl: 'https://huggingface.co/mradermacher/Huihui-Qwen3.8-27B-abliterated-GGUF/resolve/main/Huihui-Qwen3.8-27B-abliterated.Q4_K_M.gguf',
+            sizeHint: '约 15.7 GB',
+            sizeBytes: 16810715296,
+            weightGiB: 15.7,
+            ramHint: '建议 ≥32 GB 内存；16GB 显存可用 --n-cpu-ffn 混合；24GB 更易近全载',
+            note: 'Huihui 消融拒答；稠密 Qwen3.8 27B Q4_K_M；智能翻译 / 润色少拒答（需 Pro）；关思考。显存不足时用 --n-cpu-ffn（需 llama-server ≥ b10645；目录目标 b12359）',
+            paramBillion: 27,
+            freePipelineTranslate: false,
+            draftModelId: 'qwen35-2b-abliterated',
+            llamaServer: {
+                flashAttn: true,
+                reasoning: 'off',
+                nCpuFfn: 12,
+                nGpuLayers: 99,
+            },
             chatDefaults: {
                 disableThinking: true,
-                temperature: 0.14,
-                polishTemperature: 0.22,
+                temperature: 0.16,
+                polishTemperature: 0.24,
                 topP: 0.8,
                 repeatPenalty: 1.08,
                 frequencyPenalty: 0.12,
             },
         },
         {
-            id: 'qwen35-4b-uncensored-aggressive',
-            name: 'Qwen3.5 4B Uncensored Aggressive',
+            id: 'qwen38-27b-abliterated-iq4xs',
+            name: 'Huihui Qwen3.8 27B Abliterated IQ4_XS',
             family: 'qwen',
             familyLabel: 'Qwen',
-            fileName: 'Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive/resolve/main/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf',
-            sizeHint: '约 2.5 GB',
-            sizeBytes: 2707513696,
-            ramHint: '建议 ≥6 GB 内存',
-            note: 'HauhauCS Aggressive 去拒答；轻量 ≤7B，可浏览下载；智能翻译需 Pro；成人向少拒答；关思考。需较新 llama-server（Qwen3.5）',
-            paramBillion: 4,
-            freePipelineTranslate: true,
+            fileName: 'Huihui-Qwen3.8-27B-abliterated.IQ4_XS.gguf',
+            ggufUrl: 'https://huggingface.co/mradermacher/Huihui-Qwen3.8-27B-abliterated-GGUF/resolve/main/Huihui-Qwen3.8-27B-abliterated.IQ4_XS.gguf',
+            sizeHint: '约 14.4 GB',
+            sizeBytes: 15420450976,
+            weightGiB: 14.4,
+            ramHint: '建议 ≥28 GB 内存；10–16GB 显存用 --n-cpu-ffn 混合',
+            note: 'Huihui 消融拒答；IQ4_XS 比 Q4 更易塞进中端显存；智能翻译需 Pro；关思考（目录目标 b12359）',
+            paramBillion: 27,
+            freePipelineTranslate: false,
+            draftModelId: 'qwen35-2b-abliterated',
+            llamaServer: {
+                flashAttn: true,
+                reasoning: 'off',
+                nCpuFfn: 10,
+                nGpuLayers: 99,
+            },
             chatDefaults: {
                 disableThinking: true,
-                temperature: 0.14,
-                polishTemperature: 0.22,
+                temperature: 0.16,
+                polishTemperature: 0.24,
+                topP: 0.8,
+                repeatPenalty: 1.08,
+                frequencyPenalty: 0.12,
+            },
+        },
+        {
+            id: 'qwen38-27b-abliterated-iq3xxs',
+            name: 'Huihui Qwen3.8 27B Abliterated UD-IQ3_XXS',
+            family: 'qwen',
+            familyLabel: 'Qwen',
+            fileName: 'Huihui-Qwen3.8-27B-abliterated-UD-IQ3_XXS.gguf',
+            ggufUrl: 'https://huggingface.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF/resolve/main/Huihui-Qwen3.8-27B-abliterated-UD-IQ3_XXS.gguf',
+            sizeHint: '约 10.3 GB',
+            sizeBytes: 11021122464,
+            weightGiB: 10.3,
+            ramHint: '建议 ≥24 GB 内存；约 10GB 显存需 --n-cpu-ffn 混合（质量低于 Q4）',
+            note: 'Huihui 消融拒答；UD-IQ3_XXS 低显存档；智能翻译需 Pro；关思考。适合 10GB 级显存混跑（目录目标 b12359）',
+            paramBillion: 27,
+            freePipelineTranslate: false,
+            draftModelId: 'qwen35-2b-abliterated',
+            llamaServer: {
+                flashAttn: true,
+                reasoning: 'off',
+                nCpuFfn: 16,
+                nGpuLayers: 99,
+            },
+            chatDefaults: {
+                disableThinking: true,
+                temperature: 0.16,
+                polishTemperature: 0.24,
                 topP: 0.8,
                 repeatPenalty: 1.08,
                 frequencyPenalty: 0.12,
@@ -795,7 +671,7 @@
             ramHint: '建议 ≥10 GB 内存 · 约 8GB 显存可近全载',
             note: 'HauhauCS Aggressive 去拒答；质量优于 4B；成人向少拒答；关思考（需 Pro）。需较新 llama-server（Qwen3.5）',
             paramBillion: 9,
-            draftModelId: 'qwen35-4b-uncensored-aggressive',
+            draftModelId: 'qwen35-2b-abliterated',
             chatDefaults: {
                 disableThinking: true,
                 temperature: 0.15,
@@ -820,7 +696,7 @@
             paramBillion: 30,
             activeParamBillion: 3,
             moe: true,
-            draftModelId: 'qwen35-4b',
+            draftModelId: 'qwen35-2b-abliterated',
             llamaServer: {
                 flashAttn: true,
                 reasoning: 'off',
@@ -836,21 +712,6 @@
             },
         },
         {
-            id: 'qwen3-30b-a3b',
-            name: 'Qwen3 30B-A3B Instruct 2507',
-            family: 'qwen',
-            familyLabel: 'Qwen',
-            fileName: 'Qwen_Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/Qwen_Qwen3-30B-A3B-Instruct-2507-GGUF/resolve/main/Qwen_Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf',
-            sizeHint: '约 19 GB',
-            sizeBytes: 18632183808,
-            ramHint: '建议 ≥24 GB 内存；10GB 显存需部分卸内存',
-            note: 'MoE：总参 30B、激活约 3B；比稠密 32B 更适中端显存抬高质量（需 Pro）',
-            paramBillion: 30,
-            draftModelId: 'qwen3-1.7b',
-            ollamaTag: 'qwen3:30b-a3b',
-        },
-        {
             id: 'spark-x25-1.7b',
             name: 'Spark X2.5 1.7B',
             family: 'spark',
@@ -860,7 +721,7 @@
             sizeHint: '约 1.0 GB',
             sizeBytes: 1107457600,
             ramHint: '建议 ≥4 GB 内存',
-            note: '词元星火端侧；混合注意力、原生长上下文；轻量 ≤7B，可浏览下载；智能翻译需 Pro；字幕任务自动关思考。需 llama.cpp ≥ b10828（spark2_5；目录目标 b12032）',
+            note: '词元星火端侧；混合注意力、原生长上下文；轻量 ≤7B，可浏览下载；智能翻译需 Pro；字幕任务自动关思考。需 llama.cpp ≥ b10828（spark2_5；目录目标 b12359）',
             paramBillion: 1.7,
             freePipelineTranslate: true,
             ollamaTag: 'SparkLLM/Spark-X2.5-1.7B',
@@ -878,7 +739,7 @@
             sizeHint: '约 2.4 GB',
             sizeBytes: 2600224096,
             ramHint: '建议 ≥6 GB 内存',
-            note: '词元星火端侧；中文/多语与指令跟随强；轻量 ≤7B，可浏览下载；智能翻译需 Pro；字幕任务自动关思考。需 llama.cpp ≥ b10828（spark2_5；目录目标 b12032）',
+            note: '词元星火端侧；中文/多语与指令跟随强；轻量 ≤7B，可浏览下载；智能翻译需 Pro；字幕任务自动关思考。需 llama.cpp ≥ b10828（spark2_5；目录目标 b12359）',
             paramBillion: 4,
             freePipelineTranslate: true,
             draftModelId: 'spark-x25-1.7b',
@@ -1186,50 +1047,6 @@
             ollamaTag: 'llama3.1:8b',
         },
         {
-            id: 'gemma2-2b',
-            name: 'Gemma 2 2B Instruct',
-            family: 'gemma',
-            familyLabel: 'Gemma',
-            fileName: 'gemma-2-2b-it-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/gemma-2-2b-it-GGUF/resolve/main/gemma-2-2b-it-Q4_K_M.gguf',
-            sizeHint: '约 1.7 GB',
-            sizeBytes: 1708582752,
-            ramHint: '建议 ≥4 GB 内存',
-            note: '轻量英文；轻量 ≤7B，可浏览下载；智能翻译需 Pro；中文一般',
-            paramBillion: 2,
-            freePipelineTranslate: true,
-            ollamaTag: 'gemma2:2b',
-        },
-        {
-            id: 'gemma2-9b',
-            name: 'Gemma 2 9B Instruct',
-            family: 'gemma',
-            familyLabel: 'Gemma',
-            fileName: 'gemma-2-9b-it-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/gemma-2-9b-it-GGUF/resolve/main/gemma-2-9b-it-Q4_K_M.gguf',
-            sizeHint: '约 5.8 GB',
-            sizeBytes: 5767168000,
-            ramHint: '建议 ≥12 GB 内存',
-            note: '英文指令跟随好；中文一般（需 Pro）',
-            paramBillion: 9,
-            ollamaTag: 'gemma2:9b',
-        },
-        {
-            id: 'gemma3-4b',
-            name: 'Gemma 3 4B Instruct',
-            family: 'gemma',
-            familyLabel: 'Gemma',
-            fileName: 'google_gemma-3-4b-it-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/google_gemma-3-4b-it-GGUF/resolve/main/google_gemma-3-4b-it-Q4_K_M.gguf',
-            sizeHint: '约 2.5 GB',
-            sizeBytes: 2489758112,
-            ramHint: '建议 ≥6 GB 内存',
-            note: 'Gemma3 轻量；轻量 ≤7B，可浏览下载；智能翻译需 Pro；多语优于 Gemma2',
-            paramBillion: 4,
-            freePipelineTranslate: true,
-            ollamaTag: 'gemma3:4b',
-        },
-        {
             id: 'gemma4-e2b-abliterated',
             name: 'Huihui Gemma 4 E2B Abliterated',
             family: 'gemma',
@@ -1239,7 +1056,7 @@
             sizeHint: '约 3.2 GB',
             sizeBytes: 3427874272,
             ramHint: '建议 ≥6 GB 内存',
-            note: 'Huihui 消融拒答；Gemma 4 边缘档（有效约 2B）；文本 GGUF（勿绑 mmproj）；智能翻译需 Pro；多语/英文优于日→中软声。需 llama-server ≥ b8637（目录目标 b12032）',
+            note: 'Huihui 消融拒答；Gemma 4 边缘档（有效约 2B）；文本 GGUF（勿绑 mmproj）；智能翻译需 Pro；多语/英文优于日→中软声。需 llama-server ≥ b8637（目录目标 b12359）',
             paramBillion: 2,
             freePipelineTranslate: true,
             chatDefaults: {
@@ -1262,7 +1079,7 @@
             sizeBytes: 5335286272,
             weightGiB: 5.0,
             ramHint: '建议 ≥10 GB 内存 · 约 8GB 显存可近全载',
-            note: 'Huihui 消融拒答；Gemma 4 边缘档（有效约 4B）；文本 GGUF（勿绑 mmproj）；智能翻译需 Pro；少拒答通用对话。需 llama-server ≥ b8637（目录目标 b12032）',
+            note: 'Huihui 消融拒答；Gemma 4 边缘档（有效约 4B）；文本 GGUF（勿绑 mmproj）；智能翻译需 Pro；少拒答通用对话。需 llama-server ≥ b8637（目录目标 b12359）',
             paramBillion: 4,
             freePipelineTranslate: true,
             draftModelId: 'gemma4-e2b-abliterated',
@@ -1286,7 +1103,7 @@
             sizeBytes: 7381382720,
             weightGiB: 6.9,
             ramHint: '建议 ≥14 GB 内存 · 约 10GB 显存可近全载',
-            note: 'Huihui 消融拒答；Gemma 4 12B 文本 GGUF（勿绑 mmproj）；智能翻译 / 润色少拒答（需 Pro）；多语强于日→中软声。需 llama-server ≥ b8637（目录目标 b12032）',
+            note: 'Huihui 消融拒答；Gemma 4 12B 文本 GGUF（勿绑 mmproj）；智能翻译 / 润色少拒答（需 Pro）；多语强于日→中软声。需 llama-server ≥ b8637（目录目标 b12359）',
             paramBillion: 12,
             draftModelId: 'gemma4-e2b-abliterated',
             chatDefaults: {
@@ -1309,7 +1126,7 @@
             sizeBytes: 16796011680,
             weightGiB: 15.6,
             ramHint: '建议 ≥24 GB 内存；10GB 显存需部分卸内存 / --n-cpu-moe',
-            note: 'Huihui 消融拒答；Gemma 4 MoE（总参 26B、激活约 4B）；文本 GGUF（勿绑 mmproj）；智能翻译少拒答（需 Pro）。需 llama-server ≥ b8637（目录目标 b12032）',
+            note: 'Huihui 消融拒答；Gemma 4 MoE（总参 26B、激活约 4B）；文本 GGUF（勿绑 mmproj）；智能翻译少拒答（需 Pro）。需 llama-server ≥ b8637（目录目标 b12359）',
             paramBillion: 26,
             activeParamBillion: 4,
             moe: true,
@@ -1327,20 +1144,6 @@
                 repeatPenalty: 1.08,
                 frequencyPenalty: 0.12,
             },
-        },
-        {
-            id: 'gemma3-12b',
-            name: 'Gemma 3 12B Instruct',
-            family: 'gemma',
-            familyLabel: 'Gemma',
-            fileName: 'google_gemma-3-12b-it-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/google_gemma-3-12b-it-GGUF/resolve/main/google_gemma-3-12b-it-Q4_K_M.gguf',
-            sizeHint: '约 7.3 GB',
-            sizeBytes: 7300575264,
-            ramHint: '建议 ≥16 GB 内存',
-            note: 'Gemma3 中等体量；英文与多语较强（需 Pro）',
-            paramBillion: 12,
-            ollamaTag: 'gemma3:12b',
         },
         {
             id: 'phi35-mini',
@@ -1446,21 +1249,6 @@
             ollamaTag: 'deepseek-r1:32b',
         },
         {
-            id: 'qwen25-coder-7b',
-            name: 'Qwen2.5 Coder 7B Instruct',
-            family: 'qwen',
-            familyLabel: 'Qwen',
-            fileName: 'Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf',
-            sizeHint: '约 4.7 GB',
-            sizeBytes: 4683075488,
-            ramHint: '建议 ≥8 GB 内存',
-            note: '偏代码；需 Pro（非轻量档）；一般字幕请优先选 Instruct 版',
-            paramBillion: 7,
-            freePipelineTranslate: false,
-            ollamaTag: 'qwen2.5-coder:7b',
-        },
-        {
             id: 'mistral-small-24b',
             name: 'Mistral Small 24B Instruct 2501',
             family: 'mistral',
@@ -1474,53 +1262,6 @@
             paramBillion: 24,
             freePipelineTranslate: false,
             ollamaTag: 'mistral-small:24b',
-        },
-        {
-            id: 'gemma3-27b',
-            name: 'Gemma 3 27B Instruct',
-            family: 'gemma',
-            familyLabel: 'Gemma',
-            fileName: 'google_gemma-3-27b-it-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/google_gemma-3-27b-it-GGUF/resolve/main/google_gemma-3-27b-it-Q4_K_M.gguf',
-            sizeHint: '约 17 GB',
-            sizeBytes: 16546404992,
-            ramHint: '建议 ≥24 GB 内存',
-            note: 'Pro 大型；Gemma3 多语更强；需较强硬件',
-            paramBillion: 27,
-            freePipelineTranslate: false,
-            ollamaTag: 'gemma3:27b',
-        },
-        {
-            id: 'qwen3-32b',
-            name: 'Qwen3 32B',
-            family: 'qwen',
-            familyLabel: 'Qwen',
-            fileName: 'Qwen_Qwen3-32B-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/Qwen_Qwen3-32B-GGUF/resolve/main/Qwen_Qwen3-32B-Q4_K_M.gguf',
-            sizeHint: '约 20 GB',
-            sizeBytes: 19762149696,
-            ramHint: '建议 ≥32 GB 内存 / 大显存',
-            note: 'Pro 大型；Qwen3 高质量中文与推理；适合复杂重构',
-            paramBillion: 32,
-            freePipelineTranslate: false,
-            draftModelId: 'qwen3-4b',
-            ollamaTag: 'qwen3:32b',
-        },
-        {
-            id: 'qwen25-72b',
-            name: 'Qwen2.5 72B Instruct',
-            family: 'qwen',
-            familyLabel: 'Qwen',
-            fileName: 'Qwen2.5-72B-Instruct-Q4_K_M.gguf',
-            ggufUrl: 'https://huggingface.co/bartowski/Qwen2.5-72B-Instruct-GGUF/resolve/main/Qwen2.5-72B-Instruct-Q4_K_M.gguf',
-            sizeHint: '约 47 GB',
-            sizeBytes: 47415715488,
-            ramHint: '建议 ≥64 GB 内存 / 大显存',
-            note: 'Pro 旗舰体量；中文质量顶尖；仅高配机器',
-            paramBillion: 72,
-            freePipelineTranslate: false,
-            draftModelId: 'qwen25-3b',
-            ollamaTag: 'qwen2.5:72b',
         },
         {
             id: 'llama33-70b',
@@ -1537,7 +1278,6 @@
             freePipelineTranslate: false,
             ollamaTag: 'llama3.3:70b',
         },
-        ...buildSakuraManagedEntries(),
     ]);
 
     function detectPlatform() {
@@ -1737,7 +1477,7 @@
     }
 
 /**
- * Normalize llama.cpp release tag used for binary downloads (e.g. "b12032").
+ * Normalize llama.cpp release tag used for binary downloads (e.g. "b12359").
  * Semver-only tags like "v0.4.1" are rejected: GitHub marks b#### builds as
  * prereleases, so /releases/latest is often a stub without llama-*-bin-* zips.
  * @param {string} tag
@@ -1960,8 +1700,31 @@ function normalizeLlamaCppTag(tag) {
         return out;
     }
 
+    /**
+     * Plain Qwen3 chat GGUFs were retired (~3.3.2) in favor of Huihui abliterated.
+     * Keep aliases so old combo-plan CDN / saved smartTranslateModelId still resolve.
+     */
+    const RETIRED_CHAT_MODEL_ALIASES = Object.freeze({
+        'qwen3-4b': 'qwen3-4b-abliterated',
+        'qwen3-8b': 'qwen3-8b-abliterated',
+        'qwen3-14b': 'qwen3-14b-abliterated',
+    });
+
+    /**
+     * @param {string} modelId
+     * @returns {string}
+     */
+    function remapRetiredChatModelId(modelId) {
+        const id = String(modelId || '').trim();
+        if (!id) return '';
+        const mapped = RETIRED_CHAT_MODEL_ALIASES[id.toLowerCase()];
+        return mapped || id;
+    }
+
     function findBuiltinCatalogEntry(modelIdOrTag) {
-        const want = String(modelIdOrTag || '').trim().toLowerCase();
+        const raw = String(modelIdOrTag || '').trim();
+        if (!raw) return null;
+        const want = remapRetiredChatModelId(raw).toLowerCase();
         if (!want) return null;
         return CATALOG.find((m) => (
             m.id.toLowerCase() === want
@@ -2169,7 +1932,9 @@ function normalizeLlamaCppTag(tag) {
         const port = Number(raw.serverPort);
         const nGpu = Number(raw.nGpuLayers);
         const ctx = Number(raw.contextSize);
-        let smartTranslateModelId = String(raw.smartTranslateModelId || '').trim().slice(0, 64);
+        let smartTranslateModelId = remapRetiredChatModelId(
+            String(raw.smartTranslateModelId || '').trim().slice(0, 64),
+        );
         // Retired Transub-JA test GGUFs — never keep as dialog/polish id.
         if (/^transub-ja/i.test(smartTranslateModelId)) {
             smartTranslateModelId = '';
@@ -2178,7 +1943,9 @@ function normalizeLlamaCppTag(tag) {
         if (smartTranslateModelId && isTranslateOnlyModel(smartTranslateModelId)) {
             smartTranslateModelId = '';
         }
-        let activeModelId = String(raw.activeModelId || '').trim().slice(0, 64);
+        let activeModelId = remapRetiredChatModelId(
+            String(raw.activeModelId || '').trim().slice(0, 64),
+        );
         if (/^transub-ja/i.test(activeModelId)) {
             activeModelId = 'sakura-1.5b';
         }
@@ -2488,6 +2255,7 @@ function normalizeLlamaCppTag(tag) {
     return {
         DEFAULT_SERVER_PORT,
         LLAMA_CPP_TAG,
+        LLAMA_CPP_STABLE_SEMVER,
         DEFAULT_OLLAMA_BASE_URL,
         OLLAMA_DOWNLOAD_URL,
         FREE_PIPELINE_TRANSLATE_MAX_B,
@@ -2500,6 +2268,7 @@ function normalizeLlamaCppTag(tag) {
         getDefaultRuntimeId,
         pickInstallRuntimeId,
         isInstalledRuntimeAcceptable,
+        runtimeAccelFamily,
         getRuntimePackage,
         listRuntimePackages,
         normalizeLlamaCppTag,
@@ -2510,6 +2279,7 @@ function normalizeLlamaCppTag(tag) {
         listFamilies,
         findCatalogEntry,
         findLabModelEntry,
+        remapRetiredChatModelId,
         fileNameFromGgufUrl,
         normalizeGgufDownloadUrl,
         slugifyLabModelId,

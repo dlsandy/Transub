@@ -2,14 +2,22 @@
  * Infer / batch stage progress math (shared with TWAI bridge mapping).
  */
 (function (global, factory) {
-    const api = factory();
+    const api = factory(global);
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = api;
     }
     if (global) {
         global.TransubInferStageProgress = api;
     }
-}(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this, function inferStageProgressFactory() {
+}(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this, function inferStageProgressFactory(global) {
+    function stageWeightsApi() {
+        try {
+            if (typeof require === 'function') {
+                return require('./stage-time-weights-core');
+            }
+        } catch { /* browser */ }
+        return (global && global.TransubStageTimeWeights) || null;
+    }
     const STAGE_LABELS = {
         starting: '启动',
         denoise: '轻度降噪',
@@ -22,7 +30,7 @@
         semantic_repair: '原文校正',
         pre_mt_qc: '译前质量门闸',
         model: '加载识别模型',
-        transcribe: '原文提取',
+        transcribe: '原文听写',
         translate: '翻译中',
         qc_fix: '译文校正 · QC修复',
         qc_loop: 'QC 闭环',
@@ -62,7 +70,7 @@
     function scrubProgressDetail(detail) {
         return String(detail || '')
             .trim()
-            .replace(/^(转写\s*\/\s*翻译中|转写中|提取原文中|原文提取中|翻译中|转写|提取原文|原文提取|翻译|识别中)\s*[·•]?\s*/u, '')
+            .replace(/^(转写\s*\/\s*翻译中|转写中|提取原文中|原文提取中|原文听写中|听写进度|翻译进度|翻译中|转写|提取原文|原文提取|原文听写|翻译|识别中)\s*[·•]?\s*/u, '')
             .trim();
     }
 
@@ -77,21 +85,42 @@
         return { done: Math.max(0, done), total };
     }
 
-    function capTranslateProgressByWork(mapped, detail, videoProgress = 0) {
+    function resolveInferBands(ctx = {}) {
+        const sw = stageWeightsApi();
+        if (ctx.bands && Number.isFinite(Number(ctx.bands.asrHi))) return ctx.bands;
+        if (ctx.progressBands && sw?.bandsFromPayload) {
+            return sw.bandsFromPayload(ctx.progressBands, ctx.task || 'dual');
+        }
+        if (ctx.stageWeights?.bands) return ctx.stageWeights.bands;
+        if (sw?.CLASSIC_DUAL_BANDS) {
+            const hasMt = ctx.hasMt != null
+                ? !!ctx.hasMt
+                : (sw.taskHasMt ? sw.taskHasMt(ctx.task || 'dual') : true);
+            return hasMt ? { ...sw.CLASSIC_DUAL_BANDS } : { ...sw.CLASSIC_ASR_ONLY_BANDS };
+        }
+        return {
+            prepHi: 5, asrLo: 5, asrHi: 65, sourceCleanupLo: 62, sourceCleanupHi: 65,
+            mtLoadLo: 65, mtLoadHi: 70, mtWorkLo: 70, mtHi: 95,
+            polishLo: 95, polishHi: 97, saveLo: 97, saveHi: 98, qcLo: 98, qcHi: 100,
+        };
+    }
+
+    function capTranslateProgressByWork(mapped, detail, videoProgress = 0, ctx = {}) {
+        const b = resolveInferBands(ctx);
         const batch = parseTranslateWorkNumerator(detail);
         if (batch && batch.total > 0) {
             const ratioCap = batch.done <= 0
-                ? 65
-                : Math.round(70 + (batch.done / batch.total) * 25);
+                ? b.mtLoadLo
+                : Math.round(b.mtWorkLo + (batch.done / batch.total) * (b.mtHi - b.mtWorkLo));
             const headroom = batch.done <= 0 ? 5 : 2;
             if (mapped > ratioCap + headroom) {
-                return Math.max(65, Math.min(mapped, ratioCap + headroom));
+                return Math.max(b.mtLoadLo, Math.min(mapped, ratioCap + headroom));
             }
             return mapped;
         }
         if (Number.isFinite(mapped) && mapped > videoProgress + 25
-            && videoProgress < 72 && mapped >= 88) {
-            return Math.min(mapped, Math.max(videoProgress + 6, 65));
+            && videoProgress < (b.mtWorkLo + 2) && mapped >= (b.mtHi - 7)) {
+            return Math.min(mapped, Math.max(videoProgress + 6, b.mtLoadLo));
         }
         return mapped;
     }
@@ -102,35 +131,36 @@
     }
 
     /** Align with transwithai-bridge / engine remap_job_progress (renderer fallback). */
-    function mapStageProgress(stage, rawPct = 0, videoCurrentSec = 0, videoTotalSec = 0) {
+    function mapStageProgress(stage, rawPct = 0, videoCurrentSec = 0, videoTotalSec = 0, ctx = {}) {
         const local = Math.max(0, Math.min(100, Number(rawPct) || 0));
         const mediaSec = Number(videoTotalSec) || 0;
         const currentSec = Number(videoCurrentSec) || 0;
+        const b = resolveInferBands(ctx);
         switch (stage) {
             case 'starting':
             case 'vad':
             case 'model':
-                return Math.min(5, scaleBand(Math.max(local, 5), 1, 5));
+                return Math.min(b.prepHi, scaleBand(Math.max(local, 5), 1, b.prepHi));
             case 'cleanup':
-                return scaleBand(local, 95, 97);
+                return scaleBand(local, b.polishLo, b.polishHi);
             case 'source_cleanup':
             case 'semantic_repair':
             case 'pre_mt_qc':
-                return scaleBand(local, 62, 65);
+                return scaleBand(local, b.sourceCleanupLo, b.sourceCleanupHi);
             case 'transcribe': {
                 const timelinePct = mediaSec >= 60
                     ? Math.min(100, Math.round((currentSec / mediaSec) * 100))
                     : local;
-                return Math.min(65, Math.round(5 + (timelinePct / 100) * 60));
+                return Math.min(b.asrHi, Math.round(b.asrLo + (timelinePct / 100) * (b.asrHi - b.asrLo)));
             }
             case 'translate': {
-                if (local <= 8) return scaleBand((local / 8) * 100, 65, 70);
-                return scaleBand(((local - 8) / 92) * 100, 70, 95);
+                if (local <= 8) return scaleBand((local / 8) * 100, b.mtLoadLo, b.mtLoadHi);
+                return scaleBand(((local - 8) / 92) * 100, b.mtWorkLo, b.mtHi);
             }
             case 'qc_fix':
             case 'qc_loop':
-                return scaleBand(local, 98, 100);
-            case 'save': return scaleBand(local, 97, 98);
+                return scaleBand(local, b.qcLo, b.qcHi);
+            case 'save': return scaleBand(local, b.saveLo, b.saveHi);
             case 'done': return 100;
             default:
                 return stageRank(stage) >= stageRank('transcribe')
@@ -183,16 +213,28 @@
                 }
                 return { itemDualPhase, itemStage, videoProgress, videoTotalSec, videoCurrentSec };
             }
+            const bandCtx = {
+                bands: payload.progressBands || state.progressBands,
+                task: payload.task || state.task,
+                stageWeights: payload.stageWeights || state.stageWeights,
+            };
             const mappedPrep = mapStageProgress(
                 itemStage,
                 Number(payload.itemProgress) || 0,
                 Number(payload.videoCurrentSec) || 0,
                 Number(payload.videoTotalSec) || 0,
+                bandCtx,
             );
             videoProgress = bumpProgress(videoProgress, mappedPrep);
             return { itemDualPhase, itemStage, videoProgress, videoTotalSec, videoCurrentSec };
         }
 
+        const bandCtx = {
+            bands: payload.progressBands || state.progressBands,
+            task: payload.task || state.task,
+            stageWeights: payload.stageWeights || state.stageWeights,
+        };
+        const b = resolveInferBands(bandCtx);
         const mapped = Number.isFinite(Number(payload.itemProgress))
             ? Number(payload.itemProgress)
             : mapStageProgress(
@@ -200,13 +242,15 @@
                 Number(payload.itemProgress) || 0,
                 Number(payload.videoCurrentSec) || 0,
                 Number(payload.videoTotalSec) || 0,
+                bandCtx,
             );
         const progressDetail = payload.itemDetail || payload.detail || '';
         let nextMapped = stage === 'translate'
-            ? capTranslateProgressByWork(mapped, progressDetail, videoProgress)
+            ? capTranslateProgressByWork(mapped, progressDetail, videoProgress, bandCtx)
             : mapped;
-        // Drop premature save/done hold (~97%) when real translate ticks arrive.
-        if (stage === 'translate' && videoProgress >= 96 && nextMapped < videoProgress && nextMapped <= 95) {
+        // Drop premature save/done hold when real translate ticks arrive.
+        if (stage === 'translate' && videoProgress >= (b.mtHi + 1)
+            && nextMapped < videoProgress && nextMapped <= b.mtHi) {
             videoProgress = Math.max(0, Math.min(99, nextMapped));
         } else {
             videoProgress = bumpProgress(videoProgress, nextMapped);

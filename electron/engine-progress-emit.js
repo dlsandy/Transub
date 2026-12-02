@@ -7,11 +7,21 @@ const {
     engineStageZh,
     clearTranslateProgressSessions,
     getTranslateProgressSession,
+    getProgressWeights,
     isPreTranslateProgressStage,
+    observeBatchStageWall,
     resetTranslateProgressSession,
     softenTranslateProgressFields,
 } = require('./engine-job-progress');
 const { sanitizeBatchEngineSseProgress } = require('./engine-batch-item');
+const {
+    createRtfxTracker,
+    formatEngineProgressLogLine,
+    isProgressHeartbeatDetail,
+    isQcProgressHeartbeat,
+    isTranslateProgressHeartbeat,
+    scrubTranslateProgressDetail,
+} = require('./engine-progress-log-format');
 
 /** Factory batch SSE requestId (Desktop/C# D1); empty when idle. */
 let factoryBatchRequestId = '';
@@ -60,6 +70,8 @@ const PROGRESS_UI_PASSTHROUGH = [
     'primaryAsr',
     'asrAttempts',
     'asrFailedOver',
+    'rtfx',
+    'filmAudioEnhance',
     'error',
     'errorCode',
     'recovery',
@@ -98,6 +110,7 @@ function createProgressEmitter(deps) {
     let lastEngineUiLogKey = '';
     /** @type {Map<string, number>} */
     const lastRunningPctByFile = new Map();
+    const rtfxTracker = createRtfxTracker();
     const nowFn = typeof deps.now === 'function' ? deps.now : () => Date.now();
     const coalesceMs = Math.max(0, Number(
         deps.progressCoalesceMs != null ? deps.progressCoalesceMs : 120,
@@ -244,6 +257,10 @@ function createProgressEmitter(deps) {
             }
         }
 
+        try {
+            observeBatchStageWall(normalized.stage || normalized.itemStage);
+        } catch { /* ignore */ }
+
         const ui = buildUiProgress({
             file: normalized.file || normalized.fullPath || '',
             index1: Number(normalized.index1) || ((Number(normalized.index) || 0) + 1),
@@ -266,24 +283,29 @@ function createProgressEmitter(deps) {
             primaryAsr: normalized.primaryAsr,
             asrAttempts: normalized.asrAttempts,
             asrFailedOver: normalized.asrFailedOver,
+            rtfx: normalized.rtfx,
+            filmAudioEnhance: normalized.filmAudioEnhance,
         });
 
         const uiFileKey = String(ui.fullPath || '').replace(/\//g, '\\').toLowerCase();
+        const lockedBands = getProgressWeights()?.bands || null;
+        const saveHoldPct = Number(lockedBands?.saveLo) || 97;
+        const mtHiPct = Number(lockedBands?.mtHi) || 95;
         if (!explicitDone && ui.phase === 'done') {
             ui.phase = 'running';
             ui.itemStage = normalized.itemStage || normalized.stage || 'save';
-            ui.itemProgress = Math.min(97, Number(ui.itemProgress) || 97);
+            ui.itemProgress = Math.min(saveHoldPct, Number(ui.itemProgress) || saveHoldPct);
         }
         if (ui.phase === 'running' && uiFileKey) {
             const last = lastRunningPctByFile.get(uiFileKey) || 0;
             const cur = Number(ui.itemProgress);
             const stage = String(ui.itemStage || normalized.stage || '').toLowerCase();
             if (Number.isFinite(cur) && cur > 0) {
-                // Premature ASR-done hold (save@97) must not lock out the translate band.
+                // Premature ASR-done hold (save band) must not lock out the translate band.
                 const recoverTranslate = (stage === 'translate' || stage === 'mt')
-                    && last >= 96
+                    && last >= (mtHiPct + 1)
                     && cur < last
-                    && cur <= 95;
+                    && cur <= mtHiPct;
                 ui.itemProgress = recoverTranslate ? cur : Math.max(last, cur);
                 lastRunningPctByFile.set(uiFileKey, ui.itemProgress);
             }
@@ -295,13 +317,37 @@ function createProgressEmitter(deps) {
         queueUiEmit(invokeSender, ui, normalized);
         const detail = String(ui.itemDetail || payload.detail || '').trim();
         if (!detail) return ui;
+        const now = nowFn();
+        const rtfx = rtfxTracker.observe({
+            file: ui.fullPath || normalized.file,
+            detail,
+            processedSec: normalized.processedSec ?? normalized.videoCurrentSec ?? ui.videoCurrentSec,
+            asrThroughput: normalized.asrThroughput || payload.asrThroughput,
+            rtfx: normalized.rtfx ?? payload.rtfx,
+        }, now);
+        if (Number.isFinite(Number(rtfx)) && Number(rtfx) > 0) {
+            ui.rtfx = Number(rtfx);
+        }
         const name = ui.fullPath ? path.basename(ui.fullPath) : '';
         const stageZh = engineStageZh(ui.itemStage);
-        const line = `[engine] #${ui.index}/${ui.total} ${stageZh}${name ? ` ${name}` : ''} · ${detail}`;
-        const isHeartbeat = /提取原文|转写中|转写重试|分片转写|首次加载|Transcribing|翻译\s+\d+\/\d+|TEN\s+\d+[–-]\d+/i.test(detail);
-        const now = nowFn();
-        const key = buildProgressLogKey(ui.itemStage, detail);
-        const throttleMs = /翻译/.test(detail) ? 8000 : 12000;
+        const line = formatEngineProgressLogLine({
+            index: ui.index,
+            total: ui.total,
+            stage: ui.itemStage,
+            stageZh,
+            fileName: name,
+            detail,
+            rtfx,
+        });
+        const isHeartbeat = isProgressHeartbeatDetail(detail)
+            || /首次加载|转写重试|分片转写/i.test(detail);
+        const keyDetail = (isTranslateProgressHeartbeat(detail) || isQcProgressHeartbeat(detail))
+            ? scrubTranslateProgressDetail(detail)
+            : detail;
+        const key = buildProgressLogKey(ui.itemStage, keyDetail);
+        const throttleMs = /翻译|分块|加载模型|校正|QC|静音分割|空白重译|省略号/.test(detail)
+            ? 8000
+            : 12000;
         if (isHeartbeat && key === lastEngineUiLogKey && now - lastEngineUiLogAt < throttleMs) {
             return ui;
         }
@@ -315,6 +361,7 @@ function createProgressEmitter(deps) {
         lastEngineUiLogAt = 0;
         lastEngineUiLogKey = '';
         lastRunningPctByFile.clear();
+        rtfxTracker.reset();
         clearTranslateProgressSessions();
         if (coalesceTimer) {
             clearTimeout(coalesceTimer);

@@ -424,7 +424,9 @@ async function releaseGpuMemory(baseUrl, options = {}) {
 }
 
 async function getAudioSeparateRuntime(baseUrl, options = {}) {
-    return engineFetch(baseUrl, '/v1/runtime/audio-separate', {
+    const backend = String(options.backend || options.separatorBackend || '').trim();
+    const q = backend ? `?backend=${encodeURIComponent(backend)}` : '';
+    return engineFetch(baseUrl, `/v1/runtime/audio-separate${q}`, {
         ...options,
         method: 'GET',
         timeoutMs: options.timeoutMs || 15000,
@@ -544,6 +546,8 @@ async function waitJobViaEvents(baseUrl, jobId, {
                         percent: ev?.percent,
                         processedSec: ev?.processedSec,
                         mediaDurationSec: ev?.mediaDurationSec ?? ev?.audioDurationSec,
+                        asrThroughput: ev?.asrThroughput,
+                        rtfx: ev?.rtfx ?? ev?.asrThroughput?.rtfx,
                     },
                 });
             }

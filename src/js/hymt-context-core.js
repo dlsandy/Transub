@@ -79,13 +79,32 @@
 
     /**
      * Compact previous block for Hy-MT user prompts (must stay short).
+     * Hy-MT2/3: official 【背景信息】 protocol when hyMtBackgroundProtocol / modelId says so.
+     * Optional `filmSettingHint` (1-line film brief) prepended inside the same block.
+     * Legacy「上文参考」only when protocol is off (e.g. missing modelId).
      */
     function formatHyMtPreviousBlock(options = {}) {
         const prevSrc = String(options.previousSourceText || options.prevSourceText || '').trim();
         const prevTgt = String(options.previousTranslationText || options.prevTranslationText || '').trim();
-        if (!prevSrc) return '';
-        if (prevTgt) return `上文参考（勿翻译）：\n${prevSrc}\n${prevTgt}`;
-        return `上文参考（勿翻译）：\n${prevSrc}`;
+        const setting = String(options.filmSettingHint || options.hyMtFilmSettingHint || '').trim();
+        if (!prevSrc && !setting) return '';
+        const mode = String(options.hyMtContextFormat || options.previousContextFormat || '').trim().toLowerCase();
+        const useBackground = options.hyMtBackgroundProtocol === true
+            || mode === 'background'
+            || mode === 'bg'
+            || mode === '官方'
+            || /^hy-?mt3/i.test(String(options.modelId || options.model || options.promptFamily || ''));
+        const chunks = [];
+        if (setting) chunks.push(setting);
+        if (prevSrc) {
+            chunks.push(prevTgt ? `${prevSrc}\n${prevTgt}` : prevSrc);
+        }
+        const body = chunks.join('\n');
+        if (useBackground) {
+            return `【背景信息】\n${body}`;
+        }
+        if (setting && !prevSrc) return setting;
+        return `上文参考（勿翻译）：\n${body}`;
     }
 
     const ADDRESS_PAIRS = Object.freeze([
@@ -186,7 +205,47 @@
     }
 
     /**
-     * Prefer a larger installed Hy-MT2 when VRAM allows (soft quality).
+     * Prefer a smaller installed Hy-MT sibling when the card cannot host the GGUF well.
+     * Mix-16G on ≤12–20GB cards often loads at ngl≈20 and times out; Mix-12G fits better.
+     * Escape: preferSmallerHyMt === false.
+     */
+    function maybeDowngradeHyMtModelId(preferredId, installedIds, options = {}) {
+        const id = String(preferredId || '').trim();
+        if (!id) return id;
+        if (options.preferSmallerHyMt === false) return id;
+        const lower = id.toLowerCase();
+        if (!/hy-?mt[23]|hy.?mt.?[23]/.test(lower) || /hunyuan|chimera|hy-?mt1/.test(lower)) {
+            return id;
+        }
+        const installed = (Array.isArray(installedIds) ? installedIds : [])
+            .map((x) => String(x || '').trim())
+            .filter(Boolean);
+        const byLower = new Map(installed.map((x) => [x.toLowerCase(), x]));
+        const has = (cand) => byLower.get(String(cand).toLowerCase()) || '';
+        const vram = Number(options.vramGb);
+        if (!Number.isFinite(vram) || vram <= 0) return id;
+
+        // Hy-MT3 Mix-16 → Mix-12 when under ~20GB (10–16GB cards).
+        const isMt3Full = (/hy-?mt3.*abliterat/i.test(lower) || /hy-?mt3-30b-a3b-abliterated$/i.test(lower))
+            && !/mini|mix-?12/i.test(lower);
+        if (isMt3Full && vram < 20) {
+            const mini = has('hy-mt3-30b-a3b-abliterated-mini');
+            if (mini) return mini;
+        }
+        // Hy-MT2 Heretic Quality / full → Mini when under ~22GB.
+        if (/heretic-quality/i.test(lower) && vram < 22) {
+            const mini = has('hy-mt2-30b-a3b-heretic-mini');
+            if (mini) return mini;
+        }
+        if (/heretic/i.test(lower) && !/mini|compact/i.test(lower) && vram < 18) {
+            const mini = has('hy-mt2-30b-a3b-heretic-mini');
+            if (mini) return mini;
+        }
+        return id;
+    }
+
+    /**
+     * Prefer a larger installed Hy-MT2/3 when VRAM allows (soft quality).
      * Never changes non-Hy-MT ids. Escape: preferLargerHyMt === false.
      */
     function maybeUpgradeHyMtModelId(preferredId, installedIds, options = {}) {
@@ -200,7 +259,7 @@
         const allow = soft || options.preferLargerHyMt === true;
         if (!allow) return id;
         const lower = id.toLowerCase();
-        if (!/hy-?mt2|hy.?mt.?2/.test(lower) || /hunyuan|chimera|hy-?mt1/.test(lower)) {
+        if (!/hy-?mt[23]|hy.?mt.?[23]/.test(lower) || /hunyuan|chimera|hy-?mt1/.test(lower)) {
             return id;
         }
         const installed = (Array.isArray(installedIds) ? installedIds : [])
@@ -211,21 +270,28 @@
         const vram = Number(options.vramGb);
         const vramOk = (min) => !Number.isFinite(vram) || vram >= min;
         const ladder = [
+            { id: 'hy-mt3-30b-a3b-abliterated', minVram: 24 },
             { id: 'hy-mt2-30b-a3b-heretic-quality', minVram: 28 },
             { id: 'hy-mt2-30b-a3b-heretic', minVram: 24 },
+            { id: 'hy-mt3-30b-a3b-abliterated-mini', minVram: 16 },
             { id: 'hy-mt2-30b-a3b-heretic-mini', minVram: 20 },
+            { id: 'hy-mt2-7b-abliterated', minVram: 6 },
             { id: 'hy-mt2-7b', minVram: 6 },
             { id: 'hy-mt2-1.8b', minVram: 3 },
         ];
         let rank = -1;
-        if (/heretic-quality/.test(lower)) rank = 0;
-        else if (/heretic-mini/.test(lower)) rank = 2;
-        else if (/30b/.test(lower)) rank = 1;
-        else if (/7b/.test(lower)) rank = 3;
-        else if (/1\.8b|1_8b/.test(lower)) rank = 4;
+        if (/hy-?mt3.*abliterat(?!.*mini)|hy-?mt3-30b-a3b-abliterated$/i.test(lower)
+            && !/mini|mix-?12/i.test(lower)) rank = 0;
+        else if (/heretic-quality/.test(lower)) rank = 1;
+        else if (/heretic-mini/.test(lower)) rank = 4;
+        else if (/hy-?mt3.*mini|hy-?mt3.*mix-?12|abliterated-mini/i.test(lower)) rank = 3;
+        else if (/30b/.test(lower)) rank = 2;
+        else if (/7b.*abliterat|abliterat.*7b/.test(lower)) rank = 5;
+        else if (/7b/.test(lower)) rank = 6;
+        else if (/1\.8b|1_8b/.test(lower)) rank = 7;
         if (rank < 0) return id;
         // Soft may climb to 30B; non-soft only climb within ≤7B when explicitly enabled.
-        const minRank = soft ? 0 : 3;
+        const minRank = soft ? 0 : 5;
         for (let i = minRank; i < rank; i += 1) {
             const row = ladder[i];
             if (!vramOk(row.minVram)) continue;
@@ -245,6 +311,7 @@
         formatHyMtStateHint,
         looksLikeAddressDrift,
         maybeUpgradeHyMtModelId,
+        maybeDowngradeHyMtModelId,
         ADDRESS_PAIRS,
     };
 }));

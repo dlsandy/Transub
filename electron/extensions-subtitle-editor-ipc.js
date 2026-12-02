@@ -122,7 +122,7 @@ function registerExtensionsSubtitleEditorIpc(register, deps = {}) {
             }
             const qcSilenceSplit = require('./qc-silence-split');
             const settings = loadSettings(getAppRoot).options || {};
-            const applied = await qcSilenceSplit.runQcSilenceSplitOnCues(cues, {
+            const commonOpts = {
                 mediaPath,
                 maxChars: payload.maxChars ?? payload.qcSilenceSplitChars ?? settings.qcSilenceSplitChars,
                 ffmpegPath: asString(payload.ffmpegPath, 4096).trim() || String(settings.ffmpegPath || '').trim(),
@@ -130,7 +130,35 @@ function registerExtensionsSubtitleEditorIpc(register, deps = {}) {
                 silenceDur: payload.silenceDur,
                 gapMs: payload.gapMs,
                 fixOverlap: payload.fixOverlap !== false,
-            });
+            };
+            const pairPath = asString(
+                payload.pairPath || payload.sourcePath || payload.sourceSubtitlePath,
+                4096,
+            ).trim();
+            let applied;
+            let pairDoc = null;
+            if (
+                pairPath
+                && pairPath !== filePath
+                && typeof qcSilenceSplit.runQcSilenceSplitOnPairedCues === 'function'
+            ) {
+                try {
+                    pairDoc = readSubtitleDocument(pairPath);
+                } catch { pairDoc = null; }
+            }
+            if (
+                pairDoc?.ok
+                && Array.isArray(pairDoc.cues)
+                && pairDoc.cues.length === cues.length
+            ) {
+                applied = await qcSilenceSplit.runQcSilenceSplitOnPairedCues(
+                    cues,
+                    pairDoc.cues,
+                    commonOpts,
+                );
+            } else {
+                applied = await qcSilenceSplit.runQcSilenceSplitOnCues(cues, commonOpts);
+            }
             const summary = qcSilenceSplit.summarizeQcSilenceSplit(applied.stats);
             if (applied.stats?.skipped || !(applied.stats?.splitCount > 0)) {
                 return {
@@ -149,6 +177,16 @@ function registerExtensionsSubtitleEditorIpc(register, deps = {}) {
                 backupMode: payload.backupMode || 'off',
             });
             if (!written.ok) return written;
+            if (Array.isArray(applied.pairCues) && pairDoc?.ok && pairPath) {
+                try {
+                    writeSubtitleDocument(pairPath, {
+                        cues: applied.pairCues,
+                        format: pairDoc.format,
+                        header: pairDoc.header,
+                        backupMode: payload.backupMode || 'off',
+                    });
+                } catch { /* pair write optional */ }
+            }
             return {
                 ok: true,
                 written: true,

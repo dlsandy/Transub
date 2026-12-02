@@ -292,6 +292,32 @@ function isEmptyAsrFail(res) {
         || /未识别到有效字幕|重转写结果为空|结果为空/i.test(msg);
 }
 
+/**
+ * After Qwen returns ASR_EMPTY on a short / soft-AV range clip, skip SenseVoice
+ * failover. Cross-family VRAM release would unload Qwen and force a cold reload
+ * on the next QC window — usually for another empty result.
+ *
+ * @param {string} asrModel just-failed model id
+ * @param {object} outcome
+ * @param {{ clipStartMs?: number, clipEndMs?: number, contentProfile?: string }} [meta]
+ * @returns {boolean}
+ */
+function shouldSkipRangeAsrFailoverAfterEmpty(asrModel, outcome, meta = {}) {
+    if (!isEmptyAsrFail(outcome)) return false;
+    if (!_isQwenAsrId(asrModel)) return false;
+    const start = Math.max(0, Math.round(Number(meta.clipStartMs) || 0));
+    const end = Math.max(start, Math.round(Number(meta.clipEndMs) || 0));
+    const durMs = Math.max(0, end - start);
+    const profile = String(meta.contentProfile || meta.senseProfile || '').toLowerCase();
+    const softAv = /av[_\s-]?soft|soft[_\s-]?av|av_soft/.test(profile);
+    // Short clips (≤12s) or soft-AV: SenseVoice almost never recovers Qwen-empty windows.
+    if (durMs > 0 && durMs <= 12000) return true;
+    if (softAv && durMs > 0 && durMs <= 45000) return true;
+    // Unknown duration: still skip SenseVoice after Qwen empty (keep warm).
+    if (!(durMs > 0)) return true;
+    return false;
+}
+
 function isRetryableAsrFail(res) {
     if (isEmptyAsrFail(res)) return true;
     const msg = String(res?.error || '');
@@ -330,5 +356,6 @@ module.exports = {
     buildRangeAsrCandidates,
     isEmptyAsrFail,
     isRetryableAsrFail,
+    shouldSkipRangeAsrFailoverAfterEmpty,
     remapClipCuesToTimeline,
 };

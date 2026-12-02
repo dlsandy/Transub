@@ -2,13 +2,22 @@ const assert = require('assert');
 const {
     mergeFilledCues,
     filterSubstantiveLexicalTodo,
+    mapEllipsisQuickDirectNestedPct,
     EXTRA_SUBSTANTIVE_ROUNDS,
 } = require('../electron/engine-ellipsis-quick-direct');
 const policy = require('../src/js/hymt-ellipsis-policy-core');
 
 describe('engine-ellipsis-quick-direct', () => {
-    it('keeps one extra substantive ellipsis round for neighbor-fill recovery', () => {
-        assert.strictEqual(EXTRA_SUBSTANTIVE_ROUNDS, 1);
+    it('defaults to one quick-direct pass (blank-MT final owns extra recovery)', () => {
+        // EXTRA>0 serial rounds burned hours then blank-MT re-hit the same slots.
+        assert.strictEqual(EXTRA_SUBSTANTIVE_ROUNDS, 0);
+    });
+
+    it('maps nested Sakura pct into late cleanup band (no 97→10 regression)', () => {
+        assert.strictEqual(mapEllipsisQuickDirectNestedPct(undefined), 97);
+        assert.strictEqual(mapEllipsisQuickDirectNestedPct(10), 96);
+        assert.strictEqual(mapEllipsisQuickDirectNestedPct(50), 98);
+        assert.strictEqual(mapEllipsisQuickDirectNestedPct(100), 99);
     });
 
     it('merges only non-ellipsis fills by index', () => {

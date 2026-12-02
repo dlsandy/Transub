@@ -315,10 +315,25 @@
             }
         }
 
+        function readFilmAudioEnhanceModeFromForm() {
+            const live = (typeof document !== 'undefined'
+                ? document.getElementById('filmAudioEnhanceModeSelect')
+                : null)
+                || els.filmAudioEnhanceModeSelect
+                || null;
+            const raw = live?.value
+                ?? getSavedOptionsSnapshot()?.filmAudioEnhanceMode
+                ?? '';
+            const mode = String(raw || '').trim().toLowerCase();
+            if (mode === 'on' || mode === 'off' || mode === 'auto') return mode;
+            return getSavedOptionsSnapshot()?.filmAudioEnhance ? 'on' : 'off';
+        }
+
         function buildListRowSharedCtx() {
             const translateMode = readTranslateModeFromForm();
             const task = readTaskFromForm();
             const savedOptionsSnapshot = getSavedOptionsSnapshot();
+            const filmAudioEnhanceMode = readFilmAudioEnhanceModeFromForm();
             return {
                 esc,
                 basename,
@@ -339,6 +354,8 @@
                 translateMode,
                 task,
                 profileApi: getContentProfileApi(),
+                filmAudioEnhanceMode,
+                filmAudioEnhance: filmAudioEnhanceMode === 'on',
             };
         }
 
@@ -792,6 +809,8 @@
                 canStop,
                 statusMetaFn: taskListRowApi.statusMeta,
                 styleBadgeHtml,
+                filmAudioEnhanceMode: ctx.filmAudioEnhanceMode,
+                filmAudioEnhance: ctx.filmAudioEnhance,
             });
         }
 

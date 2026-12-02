@@ -229,6 +229,17 @@ async function unbindLicenseDevice({ licenseKey, deviceId }, opts = {}) {
     });
 }
 
+async function recoverLicenseDevice({ licenseKey, deviceId, label = '' }, opts = {}) {
+    const key = String(licenseKey || '').trim();
+    const id = String(deviceId || '').trim();
+    if (!key) return { ok: false, error: '缺少许可密钥', code: 'bad_request' };
+    if (!id) return { ok: false, error: '缺少设备标识', code: 'bad_request' };
+    return postFulfill('/license/recover', { licenseKey: key, deviceId: id, label }, {
+        ...opts,
+        actionLabel: '本机重装恢复',
+    });
+}
+
 module.exports = {
     DEFAULT_AFDIAN_FULFILL_URL,
     FALLBACK_AFDIAN_FULFILL_URLS,
@@ -242,4 +253,5 @@ module.exports = {
     transferLicenseDevice,
     revalidateLicenseDevice,
     unbindLicenseDevice,
+    recoverLicenseDevice,
 };

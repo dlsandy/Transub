@@ -1,13 +1,15 @@
 {
   "id": "ko-dialog-qual",
-  "version": 1,
+  "version": 3,
   "group": "ko",
   "name": "韩剧 · 智能 · 质量",
-  "description": "韩剧：Whisper turbo 听写+ 智能翻译（对话模型按行）硬件档：质量 · >12GB 显存。需 Pro。",
+  "description": "韩剧：Whisper turbo 听写+ 智能翻译（Huihui Qwen3 14B 对话模型按行）硬件档：质量 · >12GB 显存。需 Pro。",
   "language": "ko",
   "subtitleTargetLang": "zh-Hans",
   "translateMode": "dialog",
   "requiresPro": true,
+  "official": false,
+  "featured": false,
   "hardware": {
     "tier": "quality",
     "preferCuda": true,
@@ -17,7 +19,8 @@
   },
   "models": [
     "whisper-large-v3-turbo",
-    "silero-vad"
+    "silero-vad",
+    "qwen3-14b-abliterated"
   ],
   "options": {
     "language": "ko",
@@ -32,6 +35,7 @@
     "activePresetId": "ko-vad-only",
     "vadEnabled": true,
     "filmVadPreset": true,
-    "audioLightDenoise": false
+    "audioLightDenoise": false,
+    "smartTranslateModelId": "qwen3-14b-abliterated"
   }
 }

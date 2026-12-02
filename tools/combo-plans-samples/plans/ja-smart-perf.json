@@ -1,13 +1,15 @@
 {
   "id": "ja-smart-perf",
-  "version": 2,
+  "version": 3,
   "group": "ja",
   "name": "软对白 · 混合 · 性能",
-  "description": "软对白：Whisper JA 1.5B 听写+ 混合翻译（Sakura 1.5B 句级翻译，Qwen3 4B 剧情贴合润色）硬件档：性能 · <8GB 显存。需 Pro。",
+  "description": "软对白：Whisper JA 1.5B 听写+ 混合翻译（Sakura 1.5B 句级翻译，Huihui Qwen3 4B 剧情贴合润色）硬件档：性能 · <8GB 显存。需 Pro。",
   "language": "ja",
   "subtitleTargetLang": "zh-Hans",
   "translateMode": "smart",
   "requiresPro": true,
+  "official": false,
+  "featured": false,
   "hardware": {
     "tier": "low",
     "preferCuda": true,
@@ -19,7 +21,7 @@
     "whisper-ja-1.5b",
     "silero-vad",
     "sakura-1.5b",
-    "qwen3-4b"
+    "qwen3-4b-abliterated"
   ],
   "options": {
     "language": "ja",
@@ -33,6 +35,6 @@
     "engineProfile": "speed",
     "activePresetId": "ja-av-soft-translate",
     "vadEnabled": true,
-    "smartTranslateModelId": "qwen3-4b"
+    "smartTranslateModelId": "qwen3-4b-abliterated"
   }
 }

@@ -1,16 +1,16 @@
 /**
- * Build block-only update-manifest.json + per-block zips from dist/win-unpacked.
- * Also refreshes the full win.zip so it embeds resources/update-manifest.json.
+ * Build update-manifest.json + full win.zip from dist/win-unpacked.
  *
- * Manifest contains only block digests (shell / app / engine / other) — no file list.
+ * Default (--mode=full): only ship Transub-{ver}-win.zip + update-manifest.
+ *   Block digests are computed from the unpacked file tree (no per-block zips).
+ *   Auto-update falls back to the full zip when block archives are absent.
  *
- * Optional changed-files delta zip (no file list published):
- *   --prev-unpacked=path/to/previous/win-unpacked
+ * Optional (--mode=blocks): also build per-block / delta zips for incremental CDN.
  *
  * Usage:
  *   node tools/generate-update-manifest.js
  *   node tools/generate-update-manifest.js --unpacked=dist/win-unpacked --out=dist
- *   node tools/generate-update-manifest.js --prev-unpacked=../prev/win-unpacked
+ *   node tools/generate-update-manifest.js --mode=blocks --prev-unpacked=../prev/win-unpacked
  *
  * PREV_UNPACKED / PREV_MANIFEST env also accepted (PREV_MANIFEST only used for deltaFromVersion label).
  */
@@ -19,6 +19,7 @@ const fs = require('fs');
 const path = require('path');
 const {
     BLOCK_NAMES,
+    buildManifestFromDir,
     buildBlockManifestSkeleton,
     collectBlockFileLists,
     defaultIgnoreRel,
@@ -42,13 +43,20 @@ function parseArgs(argv) {
     const out = {
         unpacked: path.join(ROOT, 'dist', 'win-unpacked'),
         outDir: path.join(ROOT, 'dist'),
+        mode: 'full',
         prevUnpacked: String(process.env.PREV_UNPACKED || '').trim(),
         prevManifest: String(process.env.PREV_MANIFEST || '').trim(),
     };
     for (const arg of argv) {
         if (arg.startsWith('--unpacked=')) out.unpacked = path.resolve(ROOT, arg.slice(11));
         else if (arg.startsWith('--out=')) out.outDir = path.resolve(ROOT, arg.slice(6));
-        else if (arg.startsWith('--prev-unpacked=')) {
+        else if (arg.startsWith('--mode=')) {
+            const m = String(arg.slice(7) || '').trim().toLowerCase();
+            if (m === 'full' || m === 'blocks') out.mode = m;
+            else throw new Error(`Invalid --mode=${m} (use full|blocks)`);
+        } else if (arg === '--with-block-zips') {
+            out.mode = 'blocks';
+        } else if (arg.startsWith('--prev-unpacked=')) {
             out.prevUnpacked = path.resolve(ROOT, arg.slice(16));
         } else if (arg.startsWith('--prev-manifest=')) {
             // Kept for labeling / CI convenience; file digests are not published.
@@ -150,22 +158,33 @@ function buildDeltaRelPaths(prevUnpacked, currUnpacked) {
     return changed;
 }
 
-function main() {
-    const args = parseArgs(process.argv.slice(2));
-    ensureTar();
-    if (!fs.existsSync(path.join(args.unpacked, 'transub.exe'))) {
-        throw new Error(`Missing transub.exe under ${args.unpacked}`);
+/** Drop leftover block / delta / legacy full zips so dist only keeps the canonical full zip. */
+function removeStaleZipArtifacts(outDir, keepFullZipName, mode) {
+    if (!fs.existsSync(outDir)) return;
+    const keep = new Set([String(keepFullZipName || '').toLowerCase()]);
+    const blockRe = /^transub-.*-win-(shell|app|engine|other|electron|internal|misc|delta)\.zip$/i;
+    const legacyFullRe = /^transub-.*-win-标准版\.zip$/i;
+    for (const name of fs.readdirSync(outDir)) {
+        if (!/\.zip$/i.test(name)) continue;
+        const lower = name.toLowerCase();
+        if (keep.has(lower)) continue;
+        const drop = mode === 'full'
+            ? (blockRe.test(name) || legacyFullRe.test(name) || /(?:^|-)win\.zip$/i.test(name))
+            : (legacyFullRe.test(name) || (
+                /(?:^|-)win\.zip$/i.test(name) && lower !== String(keepFullZipName || '').toLowerCase()
+            ));
+        if (!drop) continue;
+        try {
+            fs.unlinkSync(path.join(outDir, name));
+            console.log(`[update-manifest] removed stale ${name}`);
+        } catch (err) {
+            console.warn(`[update-manifest] could not remove ${name}: ${err.message || err}`);
+        }
     }
-    fs.mkdirSync(args.outDir, { recursive: true });
+}
 
-    const fullZipName = standardZipName(VERSION);
-    const existingFull = path.join(args.outDir, fullZipName);
-    const priorChinese = path.join(args.outDir, legacyStandardZipName(VERSION));
-    const priorBytes = fs.existsSync(existingFull)
-        ? fs.statSync(existingFull).size
-        : (fs.existsSync(priorChinese) ? fs.statSync(priorChinese).size : 0);
-
-    const editionPath = path.join(args.unpacked, 'resources', 'transub-edition.json');
+function writeEditionMarker(unpackedDir, fullZipName) {
+    const editionPath = path.join(unpackedDir, 'resources', 'transub-edition.json');
     fs.mkdirSync(path.dirname(editionPath), { recursive: true });
     fs.writeFileSync(
         editionPath,
@@ -175,11 +194,13 @@ function main() {
             role: 'first-install',
             label: '标准版',
             autoUpdateUses: fullZipName,
-            note: 'Automatic updates compare block digests (shell/app/engine/other), then download dirty block zips or a delta zip; local ASR/GPU libs are preserved.',
+            note: 'Automatic updates compare block digests (shell/app/engine/other), then download the full win.zip (block/delta archives optional).',
         }, null, 2)}\n`,
         'utf8',
     );
+}
 
+function buildBlocksModeManifest(args, fullZipName, priorBytes) {
     console.log(`[update-manifest] scanning blocks in ${args.unpacked}`);
     const { byBlock } = collectBlockFileLists(args.unpacked);
     const manifest = buildBlockManifestSkeleton({
@@ -207,7 +228,6 @@ function main() {
     }
     finalizeManifestBlocks(manifest, blockZipPaths);
 
-    // Optional delta from previous unpacked tree (digests stay local; not published as file list).
     let prevLabel = '';
     if (args.prevManifest && fs.existsSync(args.prevManifest)) {
         try {
@@ -235,6 +255,48 @@ function main() {
         console.log('[update-manifest] no --prev-unpacked / PREV_UNPACKED; skip delta zip');
     }
 
+    return { manifest, written };
+}
+
+function buildFullModeManifest(args, fullZipName, priorBytes) {
+    console.log(`[update-manifest] computing block digests from files (no block zips)`);
+    const manifest = buildManifestFromDir(args.unpacked, {
+        version: VERSION,
+        fullZipName,
+        fullZipBytes: priorBytes,
+    });
+    // Block zip names stay in the schema for updaters; bytes here are content sizes, not archives.
+    manifest.deltaZip = '';
+    manifest.deltaZipBytes = 0;
+    manifest.deltaSha256 = '';
+    manifest.deltaFromVersion = '';
+    return { manifest, written: [] };
+}
+
+function main() {
+    const args = parseArgs(process.argv.slice(2));
+    ensureTar();
+    if (!fs.existsSync(path.join(args.unpacked, 'transub.exe'))) {
+        throw new Error(`Missing transub.exe under ${args.unpacked}`);
+    }
+    fs.mkdirSync(args.outDir, { recursive: true });
+
+    const fullZipName = standardZipName(VERSION);
+    const existingFull = path.join(args.outDir, fullZipName);
+    const priorChinese = path.join(args.outDir, legacyStandardZipName(VERSION));
+    const priorBytes = fs.existsSync(existingFull)
+        ? fs.statSync(existingFull).size
+        : (fs.existsSync(priorChinese) ? fs.statSync(priorChinese).size : 0);
+
+    removeStaleZipArtifacts(args.outDir, fullZipName, args.mode);
+    writeEditionMarker(args.unpacked, fullZipName);
+
+    const built = args.mode === 'blocks'
+        ? buildBlocksModeManifest(args, fullZipName, priorBytes)
+        : buildFullModeManifest(args, fullZipName, priorBytes);
+    const { manifest } = built;
+    const written = built.written.slice();
+
     const manifestName = manifestAssetName(VERSION);
     const manifestPath = path.join(args.outDir, manifestName);
     const manifestAlso = path.join(args.outDir, 'update-manifest.json');
@@ -243,20 +305,20 @@ function main() {
 
     const embedText = `${JSON.stringify(manifest, null, 2)}\n`;
     fs.writeFileSync(embedded, embedText, 'utf8');
-    console.log(`[update-manifest] rewriting full zip ${fullZipName}`);
+    console.log(`[update-manifest] writing full zip ${fullZipName} (single pass)`);
     if (!fs.existsSync(existingFull) && fs.existsSync(priorChinese)) {
         fs.renameSync(priorChinese, existingFull);
     }
     recreateFullZip(existingFull, args.unpacked);
     manifest.fullZipBytes = fs.statSync(existingFull).size;
-    // Re-embed after fullZipBytes update (still no file list).
+    // Re-write dist/embedded JSON after fullZipBytes is known (zip already sealed; bytes in-zip may lag by one build).
     const finalText = `${JSON.stringify(manifest, null, 2)}\n`;
     fs.writeFileSync(manifestPath, finalText, 'utf8');
     fs.writeFileSync(manifestAlso, finalText, 'utf8');
     fs.writeFileSync(embedded, finalText, 'utf8');
     written.push(manifestName, 'update-manifest.json', fullZipName);
 
-    console.log(`[update-manifest] done · v${VERSION} · format ${manifest.format} (block digests only)`);
+    console.log(`[update-manifest] done · v${VERSION} · mode=${args.mode} · format ${manifest.format}`);
     for (const name of written) {
         const abs = path.join(args.outDir, name);
         if (!fs.existsSync(abs)) continue;

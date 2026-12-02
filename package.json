@@ -1,6 +1,6 @@
 {
   "name": "transub",
-  "version": "3.3.0",
+  "version": "3.3.5",
   "description": "Windows 桌面字幕工具：基于 TransWithAI 的批量转写/翻译，以及 SRT/VTT/LRC 结构化字幕编辑与音视频同步预览",
   "main": "electron/main.js",
   "author": "Transub",
@@ -36,17 +36,19 @@
     "build:advanced": "node tools/build-advanced-module.js",
     "check:release": "node tools/check-release-ready.js",
     "check:proprietary": "node tools/check-proprietary-boundary.js",
+    "check:adult-plaintext": "node tools/check-adult-plaintext.js",
     "check:agent-rules": "node tools/check-agent-rules-consistency.js",
     "verify:packaging": "node tools/verify-packaging.js",
     "smoke:preflight": "node tools/smoke-preflight.js",
     "ensure:bundled-models": "node tools/ensure-bundled-models.js",
     "ensure:bundled-wheels": "node tools/ensure-bundled-wheels.js",
-    "ensure:bundled-tdp": "node tools/encode-tdp-pack.js",
+    "ensure:bundled-tdp": "node tools/encode-tdp-pack.js --version=bump --sign-if-key --stage-dist",
     "ensure:packaging": "npm run ensure:bundled-wheels && npm run ensure:bundled-models && npm run ensure:bundled-tdp",
     "generate:update-manifest": "node tools/generate-update-manifest.js",
     "pack:website-update": "node tools/pack-website-update.js",
     "pack": "powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Target dir -SkipTests",
     "dist": "powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Target zip -SkipTests",
+    "dist:blocks": "powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Target zip -SkipTests -BlockZips -WebsiteUpdate",
     "build": "powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Target zip",
     "build:dir": "powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Target dir",
     "build:zip": "powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Target zip -SkipTests",
@@ -69,8 +71,8 @@
     "i18n:merge-ko": "node tools/merge-i18n-phrase-maps.js --locale=ko",
     "fetch:av-makers": "node tools/fetch-av-makers.js",
     "build:av-glossary": "node tools/build-av-glossary.js",
-    "encode:tdp": "node tools/encode-tdp-pack.js",
-    "encode:tdp:sign": "node tools/encode-tdp-pack.js --sign",
+    "encode:tdp": "node tools/encode-tdp-pack.js --version=bump",
+    "encode:tdp:sign": "node tools/encode-tdp-pack.js --version=bump --sign",
     "report:mt-conflicts": "node tools/mt-sanitize-conflict-report.js",
     "asr:anilist-glossary": "node tools/asr-vocab/anilist-to-glossary.js",
     "asr:import-hotword": "node tools/asr-vocab/import-hotword.js",
@@ -87,16 +89,16 @@
     "icons": "node tools/generate-icons.js"
   },
   "dependencies": {
-    "jassub": "^2.5.14",
+    "jassub": "^2.5.35",
     "json5": "^2.2.3",
     "opencc-js": "^1.4.1",
-    "undici": "^8.9.0"
+    "undici": "^8.12.4"
   },
   "devDependencies": {
     "@eslint/js": "^9.28.0",
     "@vitest/coverage-v8": "^3.2.4",
     "autoprefixer": "^10.4.21",
-    "electron": "^44.1.1",
+    "electron": "^44.10.2",
     "electron-builder": "^26.0.12",
     "esbuild": "^0.25.5",
     "eslint": "^9.28.0",
@@ -157,6 +159,8 @@
       "!src/js/hy-mt2-30b-heretic-catalog-core.js",
       "src/js/i18n-catalogs.js",
       "src/js/mt-opaque-strings.js",
+      "src/js/mt-opaque-strings.impl.js",
+      "src/js/mt-opaque-stub.js",
       "src/js/mt-sanitize-lexicon.js",
       "src/js/subtitle-editor/silence-split-plan.js",
       "src/vendor/opencc-js/**/*",
@@ -300,6 +304,7 @@
           "models/asr/whisper-tiny/**",
           "models/vad/fsmn-vad/**",
           "models/vad/firered-vad/**",
+          "**/site-packages/faster_whisper/assets/silero_vad_v6.onnx",
           "!models/**/.cache/**"
         ]
       }
@@ -317,6 +322,7 @@
         "repo": "Transub"
       }
     ],
+    "compression": "normal",
     "win": {
       "icon": "app.ico",
       "signExecutable": false,
@@ -324,12 +330,6 @@
       "forceCodeSigning": false,
       "verifyUpdateCodeSignature": false,
       "target": [
-        {
-          "target": "zip",
-          "arch": [
-            "x64"
-          ]
-        },
         {
           "target": "dir",
           "arch": [

@@ -73,6 +73,34 @@ describe('tdp-pack-core', () => {
             assert.ok(fromSet.has(p.from), `missing shared ASR in D01: ${p.from}`);
         }
     });
+
+    it('bundled tpack embeds O01 when opaque impl is present', () => {
+        const impl = path.join(__dirname, '..', 'src', 'js', 'mt-opaque-strings.impl.js');
+        if (!fs.existsSync(impl)) return;
+        const bundled = path.join(__dirname, '..', 'shared', 'tdp', 'tdp-bundled.tpack');
+        assert.ok(fs.existsSync(bundled), 'run npm run ensure:bundled-tdp');
+        const parsed = tdpPack.parsePack(fs.readFileSync(bundled));
+        const o01 = tdpPack.getSection(parsed, 'O01');
+        assert.ok(o01 && o01.length > 1024, 'O01 missing — re-run ensure:bundled-tdp after impl exists');
+    });
+});
+
+describe('tdp-version-bump', () => {
+    const bump = require('../tools/tdp-version-bump');
+
+    it('bumps patch and resolves from known versions', () => {
+        assert.strictEqual(bump.bumpPatch('1.0.130'), '1.0.131');
+        assert.strictEqual(bump.shouldBumpVersion('bump'), true);
+        assert.strictEqual(bump.shouldBumpVersion('1.2.3'), false);
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tdp-bump-'));
+        try {
+            fs.writeFileSync(path.join(dir, 'tdp-1.0.5.tpack'), Buffer.from('x'));
+            fs.writeFileSync(path.join(dir, 'bundled-version.json'), JSON.stringify({ version: '1.0.7' }));
+            assert.strictEqual(bump.resolveBumpedVersion(dir), '1.0.8');
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
 });
 
 describe('tdp-crypto-core', () => {
@@ -190,6 +218,45 @@ describe('tdp-runtime applyPackBuffer', () => {
             if (beforeToneLen > 0) {
                 assert.ok(tone.NSFW_LEXICON_ENTRIES.length > 0);
             }
+        } finally {
+            tdpFs.__setTdpRootForTests(null);
+            fs.rmSync(tmp, { recursive: true, force: true });
+        }
+    });
+
+    it('seeds O01 from bundled before sanitize when current pack lacks O01', () => {
+        const impl = path.join(__dirname, '..', 'src', 'js', 'mt-opaque-strings.impl.js');
+        const bundledPath = path.join(__dirname, '..', 'shared', 'tdp', 'tdp-bundled.tpack');
+        if (!fs.existsSync(impl) || !fs.existsSync(bundledPath)) return;
+
+        const tdpFs = require('../electron/tdp-fs');
+        const tdpRuntime = require('../electron/tdp-runtime');
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tdp-o01-'));
+        tdpFs.__setTdpRootForTests(tmp);
+        try {
+            const bundled = fs.readFileSync(bundledPath);
+            const parsed = tdpPack.parsePack(bundled);
+            const l01 = tdpPack.getSection(parsed, 'L01');
+            const d01 = tdpPack.getSection(parsed, 'D01');
+            assert.ok(l01 && d01, 'bundled pack needs L01+D01');
+            // Simulate pre-O01 CDN current.tpack (no adult opaque section).
+            const legacy = tdpPack.buildPack({
+                sections: { L01: l01, D01: d01 },
+            });
+            assert.ok(!tdpPack.getSection(tdpPack.parsePack(legacy), 'O01'));
+
+            const ok = tdpRuntime.applyPackBuffer(legacy, { requirePro: false });
+            assert.strictEqual(ok.ok, true, ok.error || 'apply failed');
+            assert.ok(ok.sections.includes('O01'), 'O01 should be seeded from bundled');
+            assert.ok(ok.sections.includes('D01'));
+            const overlay = path.join(tdpFs.getActiveDir(), 'mt-opaque-strings.impl.js');
+            assert.ok(fs.existsSync(overlay), 'active O01 overlay missing');
+            assert.ok(fs.statSync(overlay).size > 1024);
+
+            tdpRuntime.bustMtSanitizeOpaqueCache();
+            const opaque = require('../src/js/mt-opaque-strings');
+            assert.notStrictEqual(opaque.isStub, true, 'opaque must not stay on public stub after O01 seed');
+            assert.strictEqual(typeof opaque.applyAdultSemanticFixes, 'function');
         } finally {
             tdpFs.__setTdpRootForTests(null);
             fs.rmSync(tmp, { recursive: true, force: true });

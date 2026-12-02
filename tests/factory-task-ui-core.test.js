@@ -233,6 +233,61 @@ describe('factory-task-ui-core', () => {
         assert.ok(!html.includes('task-card-qc'));
     });
 
+    it('buildCardHtml shows vocal-sep icon when filmAudioEnhance is on', () => {
+        const byItem = ui.buildCardHtml({
+            path: 'a.mkv',
+            status: 'ready',
+            filmAudioEnhance: true,
+        }, 0, {
+            esc: (s) => String(s ?? ''),
+            basename: () => 'a.mkv',
+            formatDuration: () => '',
+            statusMetaFn: () => ({ label: '就绪', cls: 'row-status-ready' }),
+        });
+        assert.ok(byItem.includes('task-card-sep-icon'));
+        assert.ok(byItem.includes('已启用人声分离'));
+        assert.ok(byItem.includes('task-card-sep-voice'));
+        assert.ok(byItem.includes('task-card-name-row'));
+
+        const byMode = ui.buildCardHtml({
+            path: 'b.mkv',
+            status: 'pending',
+        }, 1, {
+            esc: (s) => String(s ?? ''),
+            basename: () => 'b.mkv',
+            formatDuration: () => '',
+            filmAudioEnhanceMode: 'on',
+            statusMetaFn: () => ({ label: '排队', cls: 'row-status-pending' }),
+        });
+        assert.ok(byMode.includes('task-card-sep-icon'));
+
+        const autoPending = ui.buildCardHtml({
+            path: 'c.mkv',
+            status: 'pending',
+        }, 2, {
+            esc: (s) => String(s ?? ''),
+            basename: () => 'c.mkv',
+            formatDuration: () => '',
+            filmAudioEnhanceMode: 'auto',
+            statusMetaFn: () => ({ label: '排队', cls: 'row-status-pending' }),
+        });
+        assert.ok(!autoPending.includes('task-card-sep-icon'));
+
+        const autoEnabled = ui.buildCardHtml({
+            path: 'd.mkv',
+            status: 'running',
+            filmAudioEnhance: true,
+            stage: 'transcribe',
+        }, 3, {
+            esc: (s) => String(s ?? ''),
+            basename: () => 'd.mkv',
+            formatDuration: () => '',
+            filmAudioEnhanceMode: 'auto',
+            statusMetaFn: () => ({ label: '进行中', cls: 'row-status-running' }),
+        });
+        assert.ok(autoEnabled.includes('task-card-sep-icon'));
+    });
+
     it('buildCardHtml shows burn action when done', () => {
         const html = ui.buildCardHtml({
             path: 'a.mkv',

@@ -650,6 +650,38 @@
         return `${videoStem}.bilingual${ext}`;
     }
 
+    /** Path key for equality (Win/POSIX separators + case). */
+    function subtitlePathKey(filePath) {
+        return String(filePath || '').trim().replace(/\\/g, '/').toLowerCase();
+    }
+
+    function sameSubtitleFilePath(a, b) {
+        const ka = subtitlePathKey(a);
+        const kb = subtitlePathKey(b);
+        return !!ka && !!kb && ka === kb;
+    }
+
+    /**
+     * After writing a merged bilingual file, drop the merged path from the
+     * "delete source tracks" list. Media-named exports often overwrite the
+     * primary track (Movie.srt); deleting that path would wipe the bilingual.
+     */
+    function filterSourcePathsForDeleteAfterMerge(sourcePaths, mergedPath) {
+        const list = Array.isArray(sourcePaths) ? sourcePaths : [sourcePaths];
+        const out = [];
+        const seen = new Set();
+        for (const raw of list) {
+            const p = String(raw || '').trim();
+            if (!p) continue;
+            if (sameSubtitleFilePath(p, mergedPath)) continue;
+            const key = subtitlePathKey(p);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            out.push(p);
+        }
+        return out;
+    }
+
     return {
         SOURCE_SUFFIXES,
         TARGET_SUFFIX_DEFAULT,
@@ -679,6 +711,8 @@
         mapDualPassProgress,
         buildMergedDualCues,
         suggestMergedExportName,
+        sameSubtitleFilePath,
+        filterSourcePathsForDeleteAfterMerge,
         summarizeBilingualChip,
         summarizeBilingualRecipe,
     };

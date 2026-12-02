@@ -6,16 +6,50 @@ describe('film audio / free audio options persistence', () => {
     it('mergeTransWithAiOptions keeps film/audio flags from input', () => {
         const merged = mergeTransWithAiOptions({
             filmAudioEnhance: true,
+            filmSeparatorBackend: 'mel-band-roformer',
             enhanceForVadOnly: true,
             vadAggressive: true,
             audioLightDenoise: true,
             smartTranslate: true,
         });
+        assert.strictEqual(merged.filmAudioEnhanceMode, 'on');
         assert.strictEqual(merged.filmAudioEnhance, true);
+        assert.strictEqual(merged.filmSeparatorBackend, 'mel-band-roformer');
         assert.strictEqual(merged.enhanceForVadOnly, true);
         assert.strictEqual(merged.vadAggressive, true);
         assert.strictEqual(merged.audioLightDenoise, true);
         assert.strictEqual(merged.smartTranslate, true);
+    });
+
+    it('merge defaults filmAudioEnhanceMode to off', () => {
+        const merged = mergeTransWithAiOptions({});
+        assert.strictEqual(merged.filmAudioEnhanceMode, 'off');
+        assert.strictEqual(merged.filmAudioEnhance, false);
+    });
+
+    it('merge keeps auto mode with enhanceForVadOnly', () => {
+        const merged = mergeTransWithAiOptions({
+            filmAudioEnhanceMode: 'auto',
+            enhanceForVadOnly: true,
+        });
+        assert.strictEqual(merged.filmAudioEnhanceMode, 'auto');
+        assert.strictEqual(merged.filmAudioEnhance, false);
+        assert.strictEqual(merged.enhanceForVadOnly, true);
+    });
+
+    it('migrates legacy mini-bs filmSeparatorBackend to demucs', () => {
+        const normalized = buildTransWithAiOptionsFromPayload({
+            filmAudioEnhance: true,
+            filmSeparatorBackend: 'mini-bs-roformer',
+            enhanceForVadOnly: true,
+            task: 'translate',
+        }, {});
+        assert.strictEqual(normalized.filmSeparatorBackend, 'demucs');
+        const audio = require('../electron/engine-audio-options').buildAudioJobOptions(normalized, { entitled: true });
+        assert.strictEqual(audio.separatorBackend, 'demucs');
+        assert.strictEqual(audio.filmSeparatorBackend, 'demucs');
+        assert.strictEqual(audio.miniBsModelId, undefined);
+        assert.strictEqual(audio.separatorModelId, undefined);
     });
 
     it('normalize/save path preserves filmAudioEnhance and free audio toggles', () => {
@@ -302,7 +336,17 @@ describe('film audio / free audio options persistence', () => {
         assert.strictEqual(defaults.smartTranslateFaithfulVerify, true);
         assert.strictEqual(defaults.smartTranslateAddressConsistency, true);
         assert.strictEqual(defaults.asrSecondOpinion, 'auto');
-        assert.strictEqual(defaults.smartTranslatePolishSampleLimit, 36);
+        assert.strictEqual(defaults.asrSecondOpinionModel, 'auto');
+        assert.strictEqual(defaults.smartTranslatePolishSampleLimit, 72);
+
+        const keptHigh = buildTransWithAiOptionsFromPayload({
+            smartTranslatePolishSampleLimit: 72,
+        }, {});
+        assert.strictEqual(keptHigh.smartTranslatePolishSampleLimit, 72);
+        const capped = buildTransWithAiOptionsFromPayload({
+            smartTranslatePolishSampleLimit: 120,
+        }, {});
+        assert.strictEqual(capped.smartTranslatePolishSampleLimit, 96);
 
         // Hybrid preference is always on; polish false still overwrites prior true.
         const off = buildTransWithAiOptionsFromPayload({
@@ -311,7 +355,7 @@ describe('film audio / free audio options persistence', () => {
         }, {
             smartTranslateHybridMt: true,
             smartTranslatePlotPolish: true,
-            smartTranslatePolishSampleLimit: 36,
+            smartTranslatePolishSampleLimit: 72,
         });
         assert.strictEqual(off.smartTranslateHybridMt, true);
         assert.strictEqual(off.smartTranslatePlotPolish, false);

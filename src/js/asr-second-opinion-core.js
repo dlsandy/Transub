@@ -12,8 +12,8 @@
     }
 }(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this, function asrSecondOpinionFactory() {
     const DEFAULT_MAX_RANGES = 6;
-    /** Quality / soft-AV: more windows for Pro perceived source fix. */
-    const QUALITY_MAX_RANGES = 10;
+    /** Quality / soft-AV: capped windows (was 10 — long soft-AV burned wall clock). */
+    const QUALITY_MAX_RANGES = 7;
     const DEFAULT_MIN_LOW_CUES = 2;
     /** Skip micro clips that rarely yield usable SenseVoice/Whisper output. */
     const DEFAULT_MIN_RANGE_MS = 1200;
@@ -115,9 +115,27 @@
         return false;
     }
 
-    function rankSecondOpinionAsrSafety(modelId) {
+    function rankSecondOpinionAsrSafety(modelId, options = {}) {
         const low = String(modelId || '').trim().toLowerCase();
         if (!low) return 999;
+        const primary = String(
+            options.primaryAsr || options.engineAsrModel || options.primary || '',
+        ).trim().toLowerCase();
+        // Qwen primary: SenseVoice / whisper-ja beat large-v2 on soft AV (MIHD-013: v2 0-adopt).
+        if (isQwenAsrId(primary)) {
+            if (low.includes('anime-whisper') || low.includes('kotoba-whisper')) return 90;
+            if (low.includes('sensevoice')) return 4;
+            if (low.includes('whisper-ja')) return 8;
+            if (low.includes('whisper-tiny')) return 12;
+            if (low.includes('whisper-large-v2') || low === 'whisper-large-v2') return 14;
+            if (low.includes('whisper-large')) return 16;
+            if (low.includes('parakeet') || low.includes('cohere') || low.includes('firered-asr2')) {
+                return 18;
+            }
+            if (low.includes('qwen3-asr')) return 40;
+            if (low.includes('reazon')) return 45;
+            return 50;
+        }
         // CT2 anime/kotoba: known ACCESS_VIOLATION after long jobs / VRAM churn — last resort.
         if (low.includes('anime-whisper') || low.includes('kotoba-whisper')) return 90;
         if (low.includes('reazon')) return 45;
@@ -140,11 +158,12 @@
         return low.includes('anime-whisper') || low.includes('kotoba-whisper');
     }
 
-    function shouldReusePrimaryAsrForSecondOpinion(modelId, options = {}) {
-        if (options.reusePrimary === false) return false;
-        const id = String(modelId || '').trim();
-        if (!id) return false;
-        return !isFragileCt2AsrForSecondOpinion(id);
+    /**
+     * Second opinion must always use a sibling model — never re-decode with primary.
+     * Kept as an API for callers/GPU-hold planning; always false.
+     */
+    function shouldReusePrimaryAsrForSecondOpinion(_modelId, _options = {}) {
+        return false;
     }
 
     function isQwenAsrId(modelId) {
@@ -177,9 +196,61 @@
         return rankSecondOpinionAsrSafety(low);
     }
 
+    function normalizePreferredSecondOpinionModel(value) {
+        const s = String(value == null ? '' : value).trim();
+        if (!s) return 'auto';
+        const low = s.toLowerCase();
+        if (low === 'auto' || low === 'default' || low === 'none') return 'auto';
+        return s.slice(0, 128);
+    }
+
+    /**
+     * Resolve a user-pinned SO model. Empty when auto / invalid / same-as-primary /
+     * not installed — caller must not fall back to other siblings.
+     */
+    function resolvePinnedSecondOpinionModel(primaryAsr, preferredId, options = {}) {
+        const pref = normalizePreferredSecondOpinionModel(
+            preferredId ?? options.asrSecondOpinionModel ?? options.preferredModel,
+        );
+        if (pref === 'auto') return '';
+        const primaryLow = String(primaryAsr || '').trim().toLowerCase();
+        const prefLow = pref.toLowerCase();
+        if (!prefLow || prefLow === primaryLow) return '';
+        if (Array.isArray(options.installedIds)) {
+            const installed = new Set(
+                options.installedIds.map((id) => String(id || '').trim().toLowerCase()).filter(Boolean),
+            );
+            if (!installed.has(prefLow)) return '';
+        }
+        return pref;
+    }
+
+    /**
+     * Auto: ranked sibling list. Pinned: exactly that one model (no sibling tail).
+     * Gap-fill ranking applies only in auto mode.
+     */
+    function preferSecondOpinionAsrModel(siblings, preferredId, primaryAsr, options = {}) {
+        const list = Array.isArray(siblings) ? siblings.slice() : [];
+        const pinned = resolvePinnedSecondOpinionModel(primaryAsr, preferredId, options);
+        if (pinned) return [pinned];
+        const pref = normalizePreferredSecondOpinionModel(
+            preferredId ?? options.asrSecondOpinionModel ?? options.preferredModel,
+        );
+        // Invalid pin (same-as-primary / missing): no auto fallback — empty list.
+        if (pref !== 'auto') return [];
+        if (options.gapFill === true) return list;
+        return list;
+    }
+
     function listSecondOpinionAsrModels(primaryAsr, options = {}) {
         const primary = String(primaryAsr || '').trim();
         if (!primary) return [];
+        const pinned = resolvePinnedSecondOpinionModel(primary, options.asrSecondOpinionModel, options);
+        if (pinned) return [pinned];
+        const pref = normalizePreferredSecondOpinionModel(options.asrSecondOpinionModel);
+        // Explicit but unusable pin → skip SO entirely (no auto fallback).
+        if (pref !== 'auto') return [];
+
         let chain = Array.isArray(options.candidates) ? options.candidates.slice() : [];
         if (!chain.length && typeof options.buildCandidates === 'function') {
             try { chain = options.buildCandidates(primary) || []; } catch (_) { chain = []; }
@@ -209,26 +280,19 @@
                 out.push(id);
             }
         }
-        out.sort((a, b) => rankSecondOpinionAsrSafety(a) - rankSecondOpinionAsrSafety(b)
+        const rankOpts = { primaryAsr: primary, ...options };
+        out.sort((a, b) => rankSecondOpinionAsrSafety(a, rankOpts) - rankSecondOpinionAsrSafety(b, rankOpts)
             || String(a).localeCompare(String(b)));
         const max = Number(options.maxModels);
         const cap = Number.isFinite(max) && max >= 1 ? Math.min(6, Math.round(max)) : 0;
         const siblings = cap > 0 ? out.slice(0, cap) : out;
-        const reusePrimary = shouldReusePrimaryAsrForSecondOpinion(primary, options);
         if (options.gapFill === true) {
             const ranked = [...siblings].sort((a, b) => rankJaDialogueGapFillAsr(a) - rankJaDialogueGapFillAsr(b)
                 || String(a).localeCompare(String(b)));
             return cap > 0 ? ranked.slice(0, cap) : ranked;
         }
-        if (reusePrimary) {
-            const plow = primary.toLowerCase();
-            if (!installed || installed.has(plow)) {
-                const rest = siblings.filter((id) => id.toLowerCase() !== plow);
-                const combined = [primary, ...rest];
-                return cap > 0 ? combined.slice(0, cap) : combined;
-            }
-        }
-        return siblings;
+        // Never prepend primary — second opinion is sibling-only.
+        return preferSecondOpinionAsrModel(siblings, options.asrSecondOpinionModel, primary, options);
     }
 
     function pickSecondOpinionAsrModel(primaryAsr, options = {}) {
@@ -238,19 +302,29 @@
 
     function pickSecondOpinionAsrModelForRange(range, primaryAsr, opinionModels, options = {}) {
         const models = Array.isArray(opinionModels) ? opinionModels : [];
-        if (!models.length) return '';
+        const primary = String(primaryAsr || '').trim().toLowerCase();
+        const siblings = models.filter((id) => String(id || '').trim().toLowerCase() !== primary);
+        if (!siblings.length) return '';
+        // Pinned / single-model list: always that model (no gap re-rank away from settings).
+        if (siblings.length === 1) return siblings[0];
+        const pinned = resolvePinnedSecondOpinionModel(
+            primaryAsr,
+            options.asrSecondOpinionModel,
+            options,
+        );
+        if (pinned) return pinned;
         const src = String(range?.source || range?.kind || '');
         const isGap = src === 'gap' || src === 'dialogue_gap' || range?.allowEmpty === true;
-        if (!isGap) return models[0] || '';
-        const primary = String(primaryAsr || '').trim().toLowerCase();
+        if (!isGap) return siblings[0] || '';
         const gapList = listSecondOpinionAsrModels(primaryAsr, {
             ...options,
             gapFill: true,
-            candidates: models,
+            candidates: siblings,
             reusePrimary: false,
+            asrSecondOpinionModel: 'auto',
         });
         const hit = gapList.find((id) => String(id || '').toLowerCase() !== primary);
-        return hit || models.find((id) => String(id || '').toLowerCase() !== primary) || models[0] || '';
+        return hit || siblings[0] || '';
     }
 
     /**
@@ -454,6 +528,7 @@
 
     /**
      * Hallucination / loop indexes — do not require sidecar low confidence.
+     * Skip cues that already look like real JA dialogue (sibling rarely beats Qwen there).
      */
     function findHallucinationRiskIndexes(cues, annotations, options = {}) {
         const list = Array.isArray(cues) ? cues : [];
@@ -463,11 +538,16 @@
             const text = list[i]?.text;
             const ann = anns[i] || {};
             const flags = Array.isArray(ann.flags) ? ann.flags.map(String) : [];
-            if (flags.some((f) => /hallucin|repetition|duplicate|stutter/i.test(f))) {
-                out.push(i);
+            const strongLoop = flags.some((f) => /repetition|duplicate/i.test(f));
+            const hallucish = strongLoop
+                || flags.some((f) => /hallucin|stutter/i.test(f))
+                || looksHallucinationOrWeird(text);
+            if (!hallucish) continue;
+            // Real lexical dialogue without loop/dupe flags: keep primary, skip SO GPU.
+            if (!strongLoop && jaCueLooksLexicalDialogue(text) && !isScrapOrLoopText(text)) {
                 continue;
             }
-            if (looksHallucinationOrWeird(text)) out.push(i);
+            out.push(i);
         }
         if (options.maxHallucIndexes != null) {
             const max = Math.max(0, Math.min(40, Number(options.maxHallucIndexes) || 0));
@@ -869,7 +949,15 @@
                 if (b === 'red') redN += 1;
                 else if (b === 'yellow') yellowN += 1;
             }
-            const riskCap = Math.max(2, Math.min(maxRanges, redN + Math.ceil(yellowN / 2) + (hasHalluc ? 1 : 0) + (hasGaps ? 1 : 0)));
+            let riskCap = Math.max(
+                2,
+                Math.min(maxRanges, redN + Math.ceil(yellowN / 2) + (hasHalluc ? 1 : 0) + (hasGaps ? 1 : 0)),
+            );
+            // Dense hallucination (e.g. 100+ cues) — don't starve below quality budget
+            // just because band counts are sparse (DLDSS-583: 197 halluc → only 6 windows).
+            if (hasHalluc && hallucIndexes.length >= 40) {
+                riskCap = Math.max(riskCap, maxRanges);
+            }
             effectiveMax = Math.min(maxRanges, riskCap);
         }
 
@@ -950,6 +1038,9 @@
         pickSecondOpinionAsrModel,
         pickSecondOpinionAsrModelForRange,
         listSecondOpinionAsrModels,
+        preferSecondOpinionAsrModel,
+        resolvePinnedSecondOpinionModel,
+        normalizePreferredSecondOpinionModel,
         rankSecondOpinionAsrSafety,
         rankJaDialogueGapFillAsr,
         isFragileCt2AsrForSecondOpinion,

@@ -2,6 +2,17 @@
  * Merge adjacent subtitle cues (editor + tests).
  */
 (function (global) {
+    function getShortStackApi() {
+        if (typeof require === 'function') {
+            try {
+                return require('./subtitle-short-stack-core');
+            } catch {
+                /* fall through */
+            }
+        }
+        return global.TransubSubtitleShortStack || null;
+    }
+
     function defaultCueEndMs(cue) {
         if (!cue) return 0;
         return cue.endMs != null ? cue.endMs : cue.startMs + 2000;
@@ -50,10 +61,12 @@
     /**
      * Join cue texts for merge while dropping exact / prefix-subset duplicates
      * (A + A B → A B; A B + A → A B; A + A → A).
+     * Short greetings / chorus turns keep both lines (早上好 + 早上好 → two lines).
      */
     function dedupeJoinCueTexts(parts, lineJoin = '\n') {
         const list = Array.isArray(parts) ? parts.map((p) => String(p || '').trim()).filter(Boolean) : [];
         if (list.length <= 1) return list.join(lineJoin);
+        const shortStack = getShortStackApi();
         const norm = (t) => String(t || '').replace(/[\s。．.!！?？…，,、~～]+/g, '');
         const out = [];
         for (const p of list) {
@@ -62,10 +75,20 @@
                 continue;
             }
             const prev = out[out.length - 1];
-            const pk = norm(prev);
-            const ck = norm(p);
+            const prevLine = shortStack?.lastStackLine?.(prev) || prev;
+            const nextLine = shortStack?.stripStackBullet?.(p) || p;
+            const pk = norm(prevLine);
+            const ck = norm(nextLine);
             if (!ck) continue;
-            if (pk === ck) continue;
+            if (pk === ck) {
+                if (shortStack?.shouldKeepExactDuplicateLines?.(prev, p)) {
+                    // Chorus-stack with "- " bullets instead of plain duplicate lines.
+                    out[out.length - 1] = typeof shortStack.joinStackLines === 'function'
+                        ? shortStack.joinStackLines(prev, p)
+                        : `${prev}${lineJoin}${p}`;
+                }
+                continue;
+            }
             if (pk.length >= 4 && ck.startsWith(pk)) {
                 out[out.length - 1] = p;
                 continue;

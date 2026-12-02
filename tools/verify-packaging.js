@@ -105,6 +105,7 @@ const REQUIRED_RENDERER_FILES = [
     'js/preset-yue-transcribe-core.js',
     'js/scene-presets-ui.js',
     'js/combo-plans-core.js',
+    'js/combo-plans-recommend-core.js',
     'js/combo-plans-ui-core.js',
     'js/subtitle-shelf-core.js',
     'js/subtitle-shelf-translate-core.js',
@@ -113,6 +114,7 @@ const REQUIRED_RENDERER_FILES = [
     'js/update-progress.js',
     // Packaged index collapses CHROME_SCRIPTS into this bundle (build-renderer.js)
     'js/chrome.bundle.js',
+    'js/stage-time-weights-core.js',
     'js/eta-core.js',
     'js/i18n-core.js',
     'js/i18n-catalogs.js',
@@ -128,7 +130,11 @@ const REQUIRED_RENDERER_FILES = [
     'js/log-panel-render-core.js',
     'js/quality-pipeline-policy-core.js',
     'js/settings-options-normalize-core.js',
+    'js/film-separator-backend-core.js',
+    'js/film-audio-auto-policy-core.js',
+    'js/film-audio-chip-ui-core.js',
     'js/jev-decision-core.js',
+    'js/jev-laya-perf-core.js',
     'js/jev-laya-pipeline-core.js',
     'js/jev-laya-install-prompt-core.js',
     'js/translate-mode-byok-policy-core.js',
@@ -153,6 +159,7 @@ const REQUIRED_RENDERER_FILES = [
     'js/cue-duration-cap-core.js',
     'js/engine-download-format-core.js',
     'js/engine-models-ui-core.js',
+    'js/engine-models-series-core.js',
     'js/engine-models-lab-core.js',
     'js/engine-models-lab-ui-core.js',
     'js/engine-models-workspace-core.js',
@@ -234,12 +241,14 @@ const REQUIRED_RENDERER_FILES = [
     'js/translate-style-picker-ui-core.js',
     'js/app-events-binder-core.js',
     'js/advanced-entitlement-ui-core.js',
+    'js/advanced-license-action-messages-core.js',
     'js/resource-usage-ui-core.js',
     'js/main-ui-extras-core.js',
     'js/task-list-sort-core.js',
     'js/task-list-row-core.js',
     'js/content-profile-core.js',
     'js/acoustic-band-core.js',
+    'js/asr-interview-band-core.js',
     'js/acoustic-sentence-split-core.js',
     'js/asr-start-snap-core.js',
     'js/subtitle-target-lang-core.js',
@@ -261,6 +270,7 @@ const REQUIRED_RENDERER_FILES = [
     'js/smart-translate-readiness-core.js',
     'js/smart-translate-polish-core.js',
     'js/auto-scan-folders-core.js',
+    'js/qwen-asr-runtime-core.js',
     'js/qwen-asr-batch-core.js',
     'js/qwen-asr-progress-core.js',
     'js/anime-whisper-preset-tip.js',
@@ -290,11 +300,21 @@ const REQUIRED_RENDERER_FILES = [
     'js/subtitle-glossary-core.js',
     'js/glossary-gendict-core.js',
     'js/subtitle-glossary-import-core.js',
+    'js/subtitle-short-stack-core.js',
     'js/subtitle-merge-core.js',
     'js/subtitle-fluency-core.js',
     'js/mt-sanitize-core.js',
+    'js/mt-suki-gloss-core.js',
+    'js/mt-sama-honorific-core.js',
+    'js/mt-botchan-address-repair-core.js',
+    'js/mt-title-vocative-recover-core.js',
+    'js/ja-kana-zh-phonetic-core.js',
+    'js/mt-false-name-desu-core.js',
+    'js/mt-half-translate-repair-core.js',
+    'js/mt-zh-viewing-polish-core.js',
     'js/mt-sanitize-intent-core.js',
     'js/mt-opaque-strings.js',
+    'js/mt-opaque-stub.js',
     'js/mt-sanitize-lexicon.js',
     'js/sensevoice-rich-tags-core.js',
     'js/sensevoice-emotion-mt-style-core.js',
@@ -746,12 +766,42 @@ function main() {
         }
     }
 
-    // Bundled TDP language pack (Pro hot-reload overlay; neutral filename)
+    // Bundled TDP language pack (installer seed + CDN; neutral filename)
     const tdpBundledRel = 'shared/tdp/tdp-bundled.tpack';
-    if (!fs.existsSync(path.join(root, tdpBundledRel))) {
-        errors.push(`缺少语言优化包: ${tdpBundledRel}（用 tools/encode-tdp-pack.js 生成）`);
+    const tdpBundledAbs = path.join(root, tdpBundledRel);
+    if (!fs.existsSync(tdpBundledAbs)) {
+        errors.push(`缺少语言优化包: ${tdpBundledRel}（npm run ensure:bundled-tdp）`);
     } else if (!packageFilesCover(tdpBundledRel)) {
         errors.push(`package.json build.files 可能未打包: ${tdpBundledRel}`);
+    } else {
+        try {
+            const tdpPack = require('../src/js/tdp-pack-core');
+            const parsed = tdpPack.parsePack(fs.readFileSync(tdpBundledAbs));
+            for (const id of ['L01', 'P01', 'D01']) {
+                if (!tdpPack.getSection(parsed, id)) {
+                    errors.push(`tdp-bundled.tpack 缺少区段 ${id}（重新 encode:tdp）`);
+                }
+            }
+            const opaqueImplRel = 'src/js/mt-opaque-strings.impl.js';
+            const opaqueImplAbs = path.join(root, opaqueImplRel);
+            if (fs.existsSync(opaqueImplAbs)) {
+                const o01 = tdpPack.getSection(parsed, 'O01');
+                if (!o01 || o01.length < 1024) {
+                    errors.push('tdp-bundled.tpack 缺少 O01 成人词库（本地有 mt-opaque-strings.impl.js 时应嵌入；npm run ensure:bundled-tdp）');
+                }
+                if (!packageFilesCover(opaqueImplRel)) {
+                    errors.push(`package.json build.files 可能未打包: ${opaqueImplRel}`);
+                }
+            }
+            const stubRel = 'src/js/mt-opaque-stub.js';
+            if (!fs.existsSync(path.join(root, stubRel))) {
+                errors.push(`缺少 opaque stub: ${stubRel}`);
+            } else if (!packageFilesCover(stubRel)) {
+                errors.push(`package.json build.files 可能未打包: ${stubRel}`);
+            }
+        } catch (err) {
+            errors.push(`tdp-bundled.tpack 无法解析: ${err.message || err}`);
+        }
     }
 
     // Shared MT sanitize lexicon (required by mt-sanitize-core / mt-opaque-strings; not *-core.js)
@@ -951,6 +1001,9 @@ function main() {
             'models/asr/whisper-tiny/**',
             'models/vad/fsmn-vad/**',
             'models/vad/firered-vad/**',
+            // Silero ships inside faster-whisper; !**/*.onnx would otherwise strip it
+            // and Whisper ASR fails with onnxruntime NoSuchFile on first VAD load.
+            '**/site-packages/faster_whisper/assets/silero_vad_v6.onnx',
         ];
         for (const pattern of requiredIncludes) {
             if (!filter.includes(pattern)) {
@@ -1260,7 +1313,7 @@ function main() {
             errors.push('发行包误含 docs/（文档不随发行包分发）');
         }
 
-        // Engine extraFiles: CUDA runtime never ships; whisper-tiny + fsmn-vad + firered-vad weights ship
+        // Engine extraFiles: CUDA never ships; whisper-tiny + fsmn/firered VAD + Silero ONNX ship
         const packedEngine = path.join(unpackedRoot, 'transub-engine');
         if (fs.existsSync(packedEngine)) {
             const packedNvidia = path.join(
@@ -1343,6 +1396,20 @@ function main() {
                 if (!fs.existsSync(markerPath)) {
                     errors.push(`发行包缺少内置模型: models/${kind}/${id}/${marker}`);
                 }
+            }
+            const packedSileroVad = path.join(
+                packedEngine,
+                'runtime',
+                'Lib',
+                'site-packages',
+                'faster_whisper',
+                'assets',
+                'silero_vad_v6.onnx',
+            );
+            if (!fs.existsSync(packedSileroVad)) {
+                errors.push(
+                    '发行包缺少 faster_whisper/assets/silero_vad_v6.onnx（package.json 需在 !**/*.onnx 后放行该文件）',
+                );
             }
             for (const sub of ['asr', 'mt', 'vad']) {
                 const subDir = path.join(packedEngine, 'models', sub);

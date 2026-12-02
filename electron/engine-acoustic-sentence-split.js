@@ -1,7 +1,8 @@
 /**
  * Apply acoustic sentence splits after band re-listen and before second opinion.
  * Tier 1 reads the timing PCM (or a short ffmpeg window). Tier 2 re-decodes
- * only soft, still-glued cues on the CT2 Whisper already selected for the file.
+ * soft, still-glued cues for segment boundaries: CT2 Whisper uses the primary
+ * model; Qwen (text-first) uses a light CT2 metronome (default whisper-tiny).
  */
 const fs = require('fs');
 const path = require('path');
@@ -169,12 +170,19 @@ async function runAcousticSentenceSplitPass(input = {}) {
         let attemptedMetronome = 0;
         if (metronomeQueue.length) {
             const { transcribeRangeWithEngine } = require('./engine-bridge');
+            const metronomeAsr = String(
+                splitCore.resolveMetronomeAsrModel(planOpts) || planOpts.primaryAsr || '',
+            ).trim();
             const primary = String(planOpts.primaryAsr || '').trim();
+            if (metronomeAsr && metronomeAsr !== primary) {
+                onLog?.(`声学断句：Qwen 粘句切点借用 ${metronomeAsr}`);
+            }
             for (let i = 0; i < metronomeQueue.length; i += 1) {
                 const candidate = metronomeQueue[i];
                 const index = findCueIndex(working, candidate);
                 if (index < 0) continue;
                 const cue = working[index];
+                if (!metronomeAsr) continue;
                 attemptedMetronome += 1;
                 onProgress?.({
                     stage: 'transcribe',
@@ -186,14 +194,14 @@ async function runAcousticSentenceSplitPass(input = {}) {
                         startMs: cue.startMs,
                         endMs: cue.endMs,
                         padMs: 200,
-                        asrModel: primary,
-                        asrCandidates: [primary],
+                        asrModel: metronomeAsr,
+                        asrCandidates: [metronomeAsr],
                         timingBoundariesOnly: true,
                         allowDuringBatch: true,
                         _skipComputeLock: true,
                         options: {
                             ...options,
-                            engineAsrModel: primary,
+                            engineAsrModel: metronomeAsr,
                             beamSize: 1,
                             task: 'transcribe',
                             smartTranslate: false,

@@ -32,10 +32,12 @@
 
     /** 同时绑定设备上限 */
     const MAX_DEVICES = 1;
-    /** 换机冷却（毫秒）：每 30 天最多成功换机 1 次 */
-    const TRANSFER_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
+    /** 换机冷却（毫秒）：两次成功换机至少间隔 7 天 */
+    const TRANSFER_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
     /** 联网复核周期（毫秒） */
     const REVALIDATE_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000;
+    /** 本机重装恢复：每个自然年（UTC）最多成功次数 */
+    const MAX_RECOVERIES_PER_YEAR = 2;
 
     const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -87,6 +89,24 @@
         return list.includes(want);
     }
 
+    function normalizeRecoveryLog(raw) {
+        if (!Array.isArray(raw)) return [];
+        const out = [];
+        for (const item of raw) {
+            const at = asIso(typeof item === 'string' ? item : item?.at);
+            if (at) out.push(at);
+        }
+        return out.slice(-24);
+    }
+
+    function countRecoveriesInUtcYear(recoveryLog, now = Date.now()) {
+        const year = new Date(now).getUTCFullYear();
+        return normalizeRecoveryLog(recoveryLog).filter((at) => {
+            const t = parseTime(at);
+            return t != null && new Date(t).getUTCFullYear() === year;
+        }).length;
+    }
+
     function emptyLicenseState() {
         return {
             key: '',
@@ -97,6 +117,7 @@
             lastTransferAt: null,
             expiresAt: null,
             devices: [],
+            recoveryLog: [],
             product: 'transub-advanced',
         };
     }
@@ -165,6 +186,7 @@
             lastTransferAt: asIso(raw.lastTransferAt),
             expiresAt: asIso(raw.expiresAt),
             devices,
+            recoveryLog: normalizeRecoveryLog(raw.recoveryLog),
             product: String(raw.product || 'transub-advanced').trim() || 'transub-advanced',
         };
     }
@@ -535,7 +557,63 @@
             ok: false,
             error: `已绑定 ${MAX_DEVICES} 台设备，请先换机到本机`,
             code: 'device_limit',
+            hint: '可换机到本机，或使用「本机重装恢复」（每年有限次数）',
             license: lic,
+        };
+    }
+
+    /**
+     * 本机重装恢复：绕过换机冷却，把绑定切到本机；不刷新 lastTransferAt；受年配额限制。
+     */
+    function recoverToDevice(license, deviceId, { now = Date.now(), label = '' } = {}) {
+        const lic = normalizeLicenseState(license);
+        const id = String(deviceId || '').trim();
+        if (!id) return { ok: false, error: '缺少设备标识', license: lic };
+
+        const recoveryLog = normalizeRecoveryLog(lic.recoveryLog);
+        if (isDeviceBound(lic, id)) {
+            return {
+                ok: true,
+                alreadyBound: true,
+                recovered: false,
+                license: { ...lic, recoveryLog },
+                recoveriesUsed: countRecoveriesInUtcYear(recoveryLog, now),
+                recoveriesRemaining: Math.max(
+                    0,
+                    MAX_RECOVERIES_PER_YEAR - countRecoveriesInUtcYear(recoveryLog, now),
+                ),
+            };
+        }
+
+        const used = countRecoveriesInUtcYear(recoveryLog, now);
+        if (used >= MAX_RECOVERIES_PER_YEAR) {
+            return {
+                ok: false,
+                error: `本机重装恢复次数已用尽（本年 ${MAX_RECOVERIES_PER_YEAR} 次）`,
+                code: 'recovery_quota',
+                hint: '可等待换机冷却结束后换机，或联系支持并附带激活诊断信息',
+                license: lic,
+                recoveriesUsed: used,
+                recoveriesRemaining: 0,
+            };
+        }
+
+        const at = new Date(now).toISOString();
+        const nextLog = normalizeRecoveryLog([...recoveryLog, at]);
+        lic.devices = [{
+            deviceId: id,
+            boundAt: at,
+            label: String(label || '').trim().slice(0, 64),
+        }];
+        lic.recoveryLog = nextLog;
+        if (!lic.activatedAt) lic.activatedAt = at;
+        return {
+            ok: true,
+            alreadyBound: false,
+            recovered: true,
+            license: lic,
+            recoveriesUsed: used + 1,
+            recoveriesRemaining: Math.max(0, MAX_RECOVERIES_PER_YEAR - (used + 1)),
         };
     }
 
@@ -618,8 +696,9 @@
             transferRetryInMs: transfer.retryInMs || 0,
             policy: {
                 maxDevices: MAX_DEVICES,
-                transferCooldownDays: 30,
-                revalidateIntervalDays: 30,
+                transferCooldownDays: Math.round(TRANSFER_COOLDOWN_MS / DAY_MS),
+                revalidateIntervalDays: Math.round(REVALIDATE_INTERVAL_MS / DAY_MS),
+                maxRecoveriesPerYear: MAX_RECOVERIES_PER_YEAR,
             },
         };
     }
@@ -639,6 +718,7 @@
         MAX_DEVICES,
         TRANSFER_COOLDOWN_MS,
         REVALIDATE_INTERVAL_MS,
+        MAX_RECOVERIES_PER_YEAR,
         emptyLicenseState,
         emptyAdvancedDoc,
         normalizeFeatures,
@@ -662,6 +742,8 @@
         evaluateFreePipelineTranslate,
         bindDevice,
         transferToDevice,
+        recoverToDevice,
+        countRecoveriesInUtcYear,
         markValidated,
         buildStatusView,
     };

@@ -654,6 +654,13 @@ function normalizeEngineDownloadKind(value) {
     if (k === 'demucs' || k === 'audio-separate' || k === 'audioseparate' || k === 'separate') {
         return 'demucs';
     }
+    if (k === 'mel-band-roformer' || k === 'melband-roformer' || k === 'mel-band') {
+        return 'mel-band-roformer';
+    }
+    if (k === 'mini-bs-roformer' || k === 'mini-bs' || k === 'minibs'
+        || k.startsWith('mini-bs-roformer-')) {
+        return 'demucs';
+    }
     if (k === 'sensevoice' || k === 'sensevoice-runtime' || k === 'runtime-sensevoice') {
         return 'sensevoice';
     }
@@ -741,6 +748,41 @@ async function buildEngineDownloadInfo(payload = {}, deps = {}) {
                 items,
                 ortGpuRequirement: ortPkg.requirement,
                 ortGpuTarget: ortPkg.target,
+            },
+        };
+    }
+
+    if (kind === 'mel-band-roformer') {
+        const installPath = String(merged.engineInstallPath || '').trim();
+        const runtimePy = resolveEngineRuntimePython(installPath);
+        const runtimeDir = path.join(installPath, 'runtime');
+        const venv = path.join(installPath, '.venv');
+        const folder = fs.existsSync(runtimeDir) ? runtimeDir : (fs.existsSync(venv) ? venv : installPath);
+        const pipPrefix = runtimePy
+            ? `"${runtimePy}" -m pip`
+            : 'python -m pip';
+        // Mel-Band: MUST use --no-deps. Plain `pip install audio-separator` resolves
+        // onnx2torch → torchvision → CPU torch and replaces engine CUDA wheels.
+        const pkgs = 'beartype>=0.18.5,<0.19.0 diffq-fixed>=0.2 ml_collections onnx-weekly onnx2torch-py313>=1.6 rotary-embedding-torch>=0.6.1,<0.7.0 samplerate==0.1.0 resampy>=0.4 audio-separator==0.40.0';
+        const pipCmd = `${pipPrefix} install --upgrade --no-deps -i https://mirrors.aliyun.com/pypi/simple --trusted-host mirrors.aliyun.com ${pkgs}`;
+        return {
+            ok: true,
+            info: {
+                kind,
+                title: '下载 Mel-Band-RoFormer（人声分离）',
+                folder,
+                pipCommand: pipCmd,
+                hint: '安装 audio-separator==0.40.0（--no-deps，避免覆盖引擎 CUDA PyTorch）；首次分离时自动下载 Mel-Band 权重。请在「影视音频增强」里选择 Mel-Band-RoFormer。',
+                wheelHint: '请优先用应用内自动安装（已按 --no-deps 保护 CUDA）。勿对 audio-separator 使用普通 pip install。',
+                items: [{
+                    id: kind,
+                    name: 'Mel-Band-RoFormer',
+                    kind,
+                    group: '人声分离',
+                    fileName: 'audio-separator==0.40.0',
+                    note: 'audio-separator==0.40.0（no-deps）+ vocals_mel_band_roformer.ckpt',
+                }],
+                preferPipCommand: true,
             },
         };
     }

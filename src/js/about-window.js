@@ -57,6 +57,59 @@
         } catch (_) { /* ignore */ }
     }
 
+    function applyTheme(theme) {
+        const dark = String(theme || '').trim().toLowerCase() === 'dark';
+        document.documentElement.classList.toggle('main-theme-dark', dark);
+    }
+
+    async function syncTheme() {
+        try {
+            const res = await electron?.transubGetAppTheme?.();
+            applyTheme(res?.theme);
+        } catch (_) { /* ignore */ }
+        try {
+            electron?.onAppThemeChanged?.((payload) => {
+                applyTheme(payload?.theme);
+            });
+        } catch (_) { /* ignore */ }
+    }
+
+    function selectAboutTab(tabId) {
+        const id = String(tabId || 'app').trim() || 'app';
+        document.querySelectorAll('[data-about-tab]').forEach((btn) => {
+            const selected = btn.getAttribute('data-about-tab') === id;
+            btn.setAttribute('aria-selected', selected ? 'true' : 'false');
+            btn.tabIndex = selected ? 0 : -1;
+        });
+        document.querySelectorAll('[data-about-panel]').forEach((panel) => {
+            const active = panel.getAttribute('data-about-panel') === id;
+            panel.classList.toggle('is-active', active);
+            if (active) panel.removeAttribute('hidden');
+            else panel.setAttribute('hidden', '');
+        });
+    }
+
+    function bindTabs() {
+        const tablist = document.querySelector('.about-tabs');
+        if (!tablist) return;
+        tablist.addEventListener('click', (event) => {
+            const btn = event.target?.closest?.('[data-about-tab]');
+            if (!btn || !tablist.contains(btn)) return;
+            selectAboutTab(btn.getAttribute('data-about-tab'));
+        });
+    }
+
+    function bindExternalLinks() {
+        document.addEventListener('click', (event) => {
+            const target = event.target?.closest?.('[data-url]');
+            if (!target) return;
+            const url = String(target.getAttribute('data-url') || '').trim();
+            if (!url) return;
+            event.preventDefault();
+            void openUrl(url);
+        });
+    }
+
     function bind() {
         document.getElementById('aboutWebsiteBtn')?.addEventListener('click', () => {
             void openUrl(OFFICIAL_SITE_URL);
@@ -70,8 +123,11 @@
         document.getElementById('aboutAfdianBtn')?.addEventListener('click', () => {
             void openUrl(AFDIAN_PURCHASE_URL);
         });
+        bindTabs();
+        bindExternalLinks();
     }
 
+    void syncTheme();
     void fillVersion();
     void fillAdvancedStatus();
     bind();

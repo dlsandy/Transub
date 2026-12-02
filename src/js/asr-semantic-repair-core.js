@@ -20,7 +20,8 @@
     const DEFAULT_NEIGHBOR_RADIUS = 1;
     const DEFAULT_LOW_CONF_THRESHOLD = 0.48;
     const DEFAULT_VERY_LOW_CONF_THRESHOLD = 0.36;
-    const DEFAULT_AUTO_MIN_SCORE = 4;
+    // Suspicious alone scores 5; very-low conf alone (4) no longer auto-selects without more signal.
+    const DEFAULT_AUTO_MIN_SCORE = 5;
     const DEFAULT_MAX_GLOSSARY_TERMS = 32;
     const DEFAULT_MAX_LENGTH_RATIO = 1.45;
     const DEFAULT_MIN_LENGTH_RATIO = 0.55;
@@ -117,6 +118,26 @@
         // Speed profile skips auto extras; explicit thorough still runs.
         if (isSpeedPerfProfile(options) && mode !== MODE_THOROUGH) return false;
         return true;
+    }
+
+    /**
+     * Auto semantic repair loads a chat LLM, then hybrid sentence MT often tears it
+     * down for Hy-MT / Sakura. Skip auto in that handoff; thorough still runs.
+     * Caller resolves model ids + translate-only flag (pure predicate here).
+     * @param {object} [options]
+     * @returns {boolean}
+     */
+    function shouldSkipAutoRepairForHybridSentenceHandoff(options = {}) {
+        if (resolveRepairMode(options) !== MODE_AUTO) return false;
+        const st = options.smartTranslate;
+        if (st === false || st === 0) return false;
+        const stStr = String(st == null ? '' : st).trim().toLowerCase();
+        if (stStr === 'off' || stStr === 'false' || stStr === '0' || stStr === 'no') return false;
+        const sentenceId = String(options.hybridSentenceModelId || '').trim();
+        const chatId = String(options.reconstructChatModelId || '').trim();
+        if (!sentenceId || !chatId) return false;
+        if (sentenceId.toLowerCase() === chatId.toLowerCase()) return false;
+        return options.hybridSentenceIsTranslateOnly === true;
     }
 
     function normalizeLanguageTag(value) {
@@ -440,6 +461,7 @@
             '邻条：下一条开头若已完整出现在上一条句尾，应删上一条句尾重复部分；不要合并/拆分 index。',
             '不要编造剧情、不要添加原文没有的信息。',
             '保留语气词、拟声与口语风格；专名不确定时保持原样。',
+            '禁止输出思考过程或 <think> 标签；不要逐步推理，直接给出结果。',
             '只输出 JSON，不要 Markdown，不要解释。格式：',
             '{"cues":[{"index":0,"text":"校正后的听写"}]}',
             '仅对 editable=true 的条目返回改写；editable=false 的上下文条目必须原样返回。',
@@ -475,11 +497,15 @@
         const editableCount = list.filter((c) => c.editable !== false).length;
         lines.push(`本批共 ${list.length} 条（其中 ${editableCount} 条可改写），请返回恰好 ${list.length} 条（每个 index 一条）。`);
         lines.push('待校正转录（JSON，editable=false 为只读上下文）：');
+        // Compact JSON — pretty-print only bloated tokens on the repair prompt hot path.
         lines.push(JSON.stringify(list.map((c) => ({
             index: c.index,
             text: c.text,
             editable: c.editable !== false,
-        })), null, 2));
+        }))));
+        // Qwen3 hybrid chat template: /no_think skips CoT when kwargs/chat_template_kwargs
+        // are ignored (common on abliterated GGUF) so max_tokens is not burned on <think>.
+        lines.push('/no_think');
         return lines.join('\n');
     }
 
@@ -967,6 +993,7 @@
         resolveRepairMode,
         isSpeedPerfProfile,
         shouldRunAsrSemanticRepair,
+        shouldSkipAutoRepairForHybridSentenceHandoff,
         normalizeLanguageTag,
         normalizeContentProfile,
         isJaLanguage,

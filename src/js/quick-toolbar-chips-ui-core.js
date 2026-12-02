@@ -571,6 +571,11 @@
                 setExpertExtrasMenuOpen(false);
                 setBilingualMenuOpen(false);
                 setTranslateStyleMenuOpen(false);
+                try {
+                    if (typeof d.setFilmAudioEnhanceMenuOpen === 'function') {
+                        d.setFilmAudioEnhanceMenuOpen(false);
+                    }
+                } catch { /* optional */ }
             }
         }
 
@@ -663,6 +668,11 @@
             syncTranslateModeChipUi();
             syncMtModelChipUi();
             syncPostBatchQcFixChipUi();
+            try {
+                if (typeof d.syncFilmAudioEnhanceChipUi === 'function') {
+                    d.syncFilmAudioEnhanceChipUi();
+                }
+            } catch { /* optional */ }
             updateReadinessStrip();
             updateRecipeCapsule();
         }

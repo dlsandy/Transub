@@ -846,6 +846,7 @@ async function rankWaveformSuspectsWithLaya(suspects, options = {}) {
             options,
             {
                 task: 'waveform_timing_rank',
+                wedge: 'waveform_timing_rank',
                 instructionsLead: [
                     'Score how urgently this subtitle cue needs a timing fix (skip→must).',
                     'Higher when speech energy spills outside start/end, body is quiet vs pads, or duration mismatches text.',

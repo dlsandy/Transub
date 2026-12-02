@@ -2,8 +2,10 @@
  * Acoustic sentence split planner (pure).
  * After band re-listen and before second opinion:
  *   1. PCM valley near punctuation / turn punctuation
- *   2. Same-model segment boundary, soft band + CT2 Whisper only
- * Music / noisy / neutral / Qwen / speed never reach tier 2.
+ *   2. Soft band metronome: CT2 Whisper reuses the primary model’s segment
+ *      starts; text-first ASR (Qwen) borrows a light CT2 boundary model
+ *      (default whisper-tiny) — ChronosJAV-style timing without ForcedAligner.
+ * Music / noisy / neutral / speed never reach tier 2.
  */
 (function (global, factory) {
     const api = factory();
@@ -22,6 +24,8 @@
     const MIN_SIDE_MS = 400;
     const MAX_PCM_CANDIDATES = 24;
     const MAX_METRONOME = 6;
+    /** Light CT2 used only for segment-boundary hints when primary is text-first (Qwen). */
+    const DEFAULT_TEXT_FIRST_METRONOME_ASR = 'whisper-tiny';
     const HINT_RANK = { soft: 0, neutral: 1, noisy: 2, music: 3 };
     const BAND_PRIORITY = { music: 3, noisy: 2, soft: 1 };
 
@@ -56,6 +60,34 @@
         if (!s) return false;
         if (/qwen|sensevoice|parakeet|cohere|reazon|firered|nemo/.test(s)) return false;
         return s.includes('whisper') || s.includes('kotoba');
+    }
+
+    /** Qwen3-ASR family: strong text, weak native timestamps (ChronosJAV path). */
+    function isTextFirstPrimary(id) {
+        const s = String(id || '').trim().toLowerCase();
+        return !!s && s.includes('qwen');
+    }
+
+    function primaryAsrId(options = {}) {
+        return String(
+            options.primaryAsr || options.engineAsrModel || options.asrModel || '',
+        ).trim();
+    }
+
+    /**
+     * Model used for tier-2 segment boundaries.
+     * CT2 → primary. Text-first (Qwen) → light CT2 (override via metronomeAsrModel).
+     * Other backends → null (no metronome).
+     */
+    function resolveMetronomeAsrModel(options = {}) {
+        const primary = primaryAsrId(options);
+        if (!primary) return null;
+        if (isCt2WhisperPrimary(primary)) return primary;
+        if (!isTextFirstPrimary(primary)) return null;
+        const override = String(options.metronomeAsrModel || options.sentenceSplitMetronomeAsr || '')
+            .trim();
+        if (override) return override;
+        return DEFAULT_TEXT_FIRST_METRONOME_ASR;
     }
 
     function bareText(text) {
@@ -186,8 +218,7 @@
     function canUseMetronome(hint, options = {}) {
         if (resolveSentenceSplitMode(options) !== 'full') return false;
         if (String(hint || '') !== 'soft') return false;
-        const asr = options.primaryAsr || options.engineAsrModel || options.asrModel;
-        return isCt2WhisperPrimary(asr);
+        return !!resolveMetronomeAsrModel(options);
     }
 
     function choosePcmSplit(cue, samples, opts = {}) {
@@ -275,8 +306,11 @@
         MIN_SIDE_MS,
         MAX_PCM_CANDIDATES,
         MAX_METRONOME,
+        DEFAULT_TEXT_FIRST_METRONOME_ASR,
         resolveSentenceSplitMode,
         isCt2WhisperPrimary,
+        isTextFirstPrimary,
+        resolveMetronomeAsrModel,
         bareText,
         isOrphanFragment,
         listLegalCuts,

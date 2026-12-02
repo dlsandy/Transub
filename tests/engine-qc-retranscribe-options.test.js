@@ -67,4 +67,18 @@ describe('engine-qc-retranscribe-options', () => {
         assert.equal(ctx.burstMode, true);
         assert.equal(ctx.options.releaseGpuAfter, false);
     });
+
+    it('burst mode forces releaseGpuAfter false even when batch options say true', () => {
+        const ctx = resolveQcRetranscribeEngineContext({
+            engineOptions: {
+                engineAsrModel: 'qwen3-asr-1.7b-ja-anime-galgame',
+                releaseGpuAfter: true,
+            },
+            primaryAsr: 'qwen3-asr-1.7b-ja-anime-galgame',
+            _batchMode: true,
+            allowDuringBatch: true,
+        });
+        assert.equal(ctx.burstMode, true);
+        assert.equal(ctx.options.releaseGpuAfter, false);
+    });
 });

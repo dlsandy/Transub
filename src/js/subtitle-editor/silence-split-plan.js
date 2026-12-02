@@ -2,10 +2,33 @@
  * Subtitle editor — silence-based cue split planner (async; inject FFmpeg detect).
  */
 (function (global) {
-    function buildSilenceDetectPasses(silenceDb, silenceDur, cueDurMs) {
+    /**
+     * @param {number} silenceDb
+     * @param {number} silenceDur
+     * @param {number} cueDurMs
+     * @param {{ qcMode?: boolean }} [opts] QC over-char path: do not relax to micro-pauses
+     */
+    function buildSilenceDetectPasses(silenceDb, silenceDur, cueDurMs, opts = {}) {
         const noise = silenceDb != null ? silenceDb : -30;
         const minSilence = silenceDur != null ? silenceDur : 0.12;
         const minSeg = Math.max(120, Math.min(280, Math.round(cueDurMs * 0.1)));
+        const qcMode = opts.qcMode === true;
+        if (qcMode) {
+            // Softest ≈ -28dB / 0.12s — short breaths must not become cut points.
+            return [
+                { noise, minSilence: Math.max(0.12, minSilence), minSeg },
+                {
+                    noise: Math.min(-28, Math.max(noise, -35) + 4),
+                    minSilence: Math.max(0.12, Math.min(minSilence, 0.18)),
+                    minSeg: Math.max(140, minSeg - 40),
+                },
+                {
+                    noise: -28,
+                    minSilence: 0.12,
+                    minSeg: Math.max(120, minSeg - 60),
+                },
+            ];
+        }
         return [
             { noise, minSilence, minSeg },
             {
@@ -63,22 +86,25 @@
         idealBreakMs,
         splitApi,
         maxSplits,
+        allowAudioRatioSplit,
     } = {}) {
         if (!detectResult?.ok) return [];
         const cueDur = cueEndMs - cueStartMs;
         const edgeMs = Math.max(100, Math.min(minSegMs || 120, Math.floor(cueDur * 0.12)));
         if (typeof splitApi?.pickScoredSilenceSplitPoints === 'function') {
+            const audioFirst = !!allowAudioRatioSplit;
             return splitApi.pickScoredSilenceSplitPoints(
                 detectResult.intervals,
                 cueStartMs,
                 cueEndMs,
                 {
                     edgeMs,
-                    minSilenceMs,
-                    minSpeechMs: 120,
+                    minSilenceMs: audioFirst ? Math.max(280, minSilenceMs || 0) : minSilenceMs,
+                    minSpeechMs: audioFirst ? 280 : 120,
                     idealBreakMs: idealBreakMs || [],
                     minGapMs: edgeMs,
                     maxSplits,
+                    allowAudioRatioSplit: audioFirst,
                 },
             );
         }
@@ -169,7 +195,14 @@
         if (!(maxSplits > 0)) {
             maxSplits = Math.max(1, Math.min(idealBreakMs.length || 8, Math.floor(cueDur / 1600) || 1));
         }
-        const passes = buildSilenceDetectPasses(silenceDb, silenceDur, cueDur);
+        // Cap by duration so short cues cannot be shredded into flash cards
+        const durCap = Math.max(1, Math.floor(cueDur / 1800) || 1);
+        maxSplits = Math.min(maxSplits, durCap);
+        // QC over-char path: allow time-ratio cuts on continuous CJK (no punct/break-words)
+        const allowAudioRatioSplit = opts.allowAudioRatioSplit === true
+            || (maxChars > 0 && charCount > maxChars);
+        const qcMode = maxChars > 0 && charCount > maxChars;
+        const passes = buildSilenceDetectPasses(silenceDb, silenceDur, cueDur, { qcMode });
         const detectSilence = deps.detectSilence;
         if (typeof detectSilence !== 'function') {
             return { error: '未提供静音检测接口' };
@@ -208,6 +241,7 @@
                 idealBreakMs,
                 splitApi,
                 maxSplits,
+                allowAudioRatioSplit,
             });
             if (splitPoints.length) break;
         }
@@ -238,15 +272,20 @@
             20,
             lastDetect.intervals,
             {
-                minDurMs: 400,
-                minTrailingSilenceMs: Math.max(100, Math.round((opts.silenceDur ?? silenceDur) * 700)),
-                minLeadingSilenceMs: Math.max(100, Math.round((opts.silenceDur ?? silenceDur) * 700)),
-                headPadMs: 60,
-                tailPadMs: 60,
+                minDurMs: 700,
+                minTrailingSilenceMs: Math.max(300, Math.round((opts.silenceDur ?? silenceDur) * 700)),
+                minLeadingSilenceMs: Math.max(300, Math.round((opts.silenceDur ?? silenceDur) * 700)),
+                headPadMs: 150,
+                tailPadMs: 150,
                 gapMs: 1,
                 breakWords,
                 includePunctuation: true,
                 maxSplits,
+                maxChars,
+                allowAudioRatioSplit,
+                minMergeChars: allowAudioRatioSplit || qcMode ? 6 : 2,
+                // Edge snap already owns the cut gap; do not trim on interior breaths.
+                allowInteriorTrailingTrim: false,
             },
         );
         if (!cues || cues.length < 2) {

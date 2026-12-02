@@ -48,6 +48,42 @@ describe('hymt-context-core', () => {
         assert.strictEqual(ctx.formatHyMtStateHint(state, '今日はいい天気'), '');
     });
 
+    it('maybeDowngradeHyMtModelId drops Mix-16 to Mix-12 on tight VRAM', () => {
+        assert.strictEqual(
+            ctx.maybeDowngradeHyMtModelId(
+                'hy-mt3-30b-a3b-abliterated',
+                ['hy-mt3-30b-a3b-abliterated', 'hy-mt3-30b-a3b-abliterated-mini'],
+                { vramGb: 10 },
+            ),
+            'hy-mt3-30b-a3b-abliterated-mini',
+        );
+        assert.strictEqual(
+            ctx.maybeDowngradeHyMtModelId(
+                'hy-mt3-30b-a3b-abliterated',
+                ['hy-mt3-30b-a3b-abliterated'],
+                { vramGb: 10 },
+            ),
+            'hy-mt3-30b-a3b-abliterated',
+            'no mini installed → keep Mix-16',
+        );
+        assert.strictEqual(
+            ctx.maybeDowngradeHyMtModelId(
+                'hy-mt3-30b-a3b-abliterated',
+                ['hy-mt3-30b-a3b-abliterated', 'hy-mt3-30b-a3b-abliterated-mini'],
+                { vramGb: 24 },
+            ),
+            'hy-mt3-30b-a3b-abliterated',
+        );
+        assert.strictEqual(
+            ctx.maybeDowngradeHyMtModelId(
+                'hy-mt3-30b-a3b-abliterated',
+                ['hy-mt3-30b-a3b-abliterated', 'hy-mt3-30b-a3b-abliterated-mini'],
+                { vramGb: 10, preferSmallerHyMt: false },
+            ),
+            'hy-mt3-30b-a3b-abliterated',
+        );
+    });
+
     it('maybeUpgradeHyMtModelId climbs on soft when VRAM allows', () => {
         assert.strictEqual(
             ctx.maybeUpgradeHyMtModelId('hy-mt2-1.8b', ['hy-mt2-7b', 'hy-mt2-1.8b'], {
@@ -57,11 +93,33 @@ describe('hymt-context-core', () => {
             'hy-mt2-7b',
         );
         assert.strictEqual(
+            ctx.maybeUpgradeHyMtModelId('hy-mt2-1.8b', [
+                'hy-mt2-7b-abliterated',
+                'hy-mt2-7b',
+                'hy-mt2-1.8b',
+            ], {
+                contentProfile: 'av_soft',
+                vramGb: 12,
+            }),
+            'hy-mt2-7b-abliterated',
+        );
+        assert.strictEqual(
             ctx.maybeUpgradeHyMtModelId('hy-mt2-7b', ['hy-mt2-30b-a3b-heretic-mini', 'hy-mt2-7b'], {
                 contentProfile: 'av_soft',
                 vramGb: 24,
             }),
             'hy-mt2-30b-a3b-heretic-mini',
+        );
+        assert.strictEqual(
+            ctx.maybeUpgradeHyMtModelId('hy-mt2-7b', [
+                'hy-mt3-30b-a3b-abliterated',
+                'hy-mt2-30b-a3b-heretic-mini',
+                'hy-mt2-7b',
+            ], {
+                contentProfile: 'av_soft',
+                vramGb: 24,
+            }),
+            'hy-mt3-30b-a3b-abliterated',
         );
         assert.strictEqual(
             ctx.maybeUpgradeHyMtModelId('hy-mt2-1.8b', ['hy-mt2-7b'], {
@@ -92,10 +150,81 @@ describe('hymt-context-core', () => {
                 nsfwLexicon: false,
             },
         );
+        // Missing modelId: legacy previous block (no Hy-MT id → no background protocol).
         assert.match(msgs[0].content, /上文参考（勿翻译）/);
         assert.match(msgs[0].content, /老师，等一下/);
         assert.match(msgs[0].content, /称呼沿用：先生→老师/);
         assert.match(msgs[0].content, /検査を受けてください/);
+
+        const mt2 = hymt.buildHyMtChatMessages(
+            [{ index: 1, text: '検査を受けてください' }],
+            {
+                modelId: 'hy-mt2-30b-a3b-heretic',
+                contentProfile: 'av_soft',
+                previousSourceText: '先生、待って',
+                previousTranslationText: '老师，等一下',
+                avGlossary: false,
+                nsfwLexicon: false,
+            },
+        );
+        assert.match(mt2[0].content, /【背景信息】/);
+        assert.match(mt2[0].content, /请结合背景信息将以下文本/);
+        assert.match(mt2[0].content, /背景仅供消歧/);
+        assert.match(mt2[0].content, /老师，等一下/);
+        assert.doesNotMatch(mt2[0].content, /上文参考（勿翻译）/);
+
+        const mt2Brief = hymt.buildHyMtChatMessages(
+            [{ index: 1, text: '構えなく' }],
+            {
+                modelId: 'hy-mt2-30b-a3b-heretic',
+                contentProfile: 'av_soft',
+                filmBrief: {
+                    genre: '剧情',
+                    synopsis: '保险外勤拜访丧偶女主。',
+                    characters: [{ name: '铃木' }],
+                },
+                avGlossary: false,
+                nsfwLexicon: false,
+            },
+        );
+        assert.match(mt2Brief[0].content, /【背景信息】/);
+        assert.match(mt2Brief[0].content, /片源短设定（仅消歧/);
+        assert.match(mt2Brief[0].content, /保险外勤拜访丧偶女主/);
+
+        const mt3 = hymt.buildHyMtChatMessages(
+            [{ index: 1, text: '検査を受けてください' }],
+            {
+                modelId: 'hy-mt3-30b-a3b-abliterated',
+                contentProfile: 'av_soft',
+                previousSourceText: '先生、待って',
+                previousTranslationText: '老师，等一下',
+                avGlossary: false,
+                nsfwLexicon: false,
+            },
+        );
+        assert.match(mt3[0].content, /【背景信息】/);
+        assert.match(mt3[0].content, /请结合背景信息将以下文本/);
+        assert.match(mt3[0].content, /背景仅供消歧/);
+        assert.match(mt3[0].content, /老师，等一下/);
+        assert.doesNotMatch(mt3[0].content, /上文参考（勿翻译）/);
+
+        const withBrief = hymt.buildHyMtChatMessages(
+            [{ index: 1, text: '構えなく' }],
+            {
+                modelId: 'hy-mt3-30b-a3b-abliterated',
+                contentProfile: 'av_soft',
+                filmBrief: {
+                    genre: '剧情',
+                    synopsis: '保险外勤拜访丧偶女主。',
+                    characters: [{ name: '铃木' }],
+                },
+                avGlossary: false,
+                nsfwLexicon: false,
+            },
+        );
+        assert.match(withBrief[0].content, /【背景信息】/);
+        assert.match(withBrief[0].content, /片源短设定（仅消歧/);
+        assert.match(withBrief[0].content, /保险外勤拜访丧偶女主/);
     });
 
     it('quality guard flags under_lexical / voice_flip / address_drift', () => {

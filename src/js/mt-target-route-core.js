@@ -324,7 +324,7 @@
         const allowKoJa = !!(tgt === 'ja' && src === 'ko');
         const allowSakuraModels = allowJaZh || allowKoZh || allowKoJa;
         const allowHybridMt = !route.disableHybridMt;
-        let defaultAutoFallbackId = 'qwen25-7b';
+        let defaultAutoFallbackId = 'qwen3-4b-abliterated';
         if (allowKoZh) defaultAutoFallbackId = 'sakura-ln-korean-7b';
         else if (allowKoJa) defaultAutoFallbackId = 'sakura-ln-ko2ja-14b';
         else if (allowJaZh) defaultAutoFallbackId = 'sakura-1.5b';

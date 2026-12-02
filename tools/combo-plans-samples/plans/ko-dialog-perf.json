@@ -1,13 +1,15 @@
 {
   "id": "ko-dialog-perf",
-  "version": 1,
+  "version": 3,
   "group": "ko",
   "name": "韩剧 · 智能 · 性能",
-  "description": "韩剧：SenseVoice 听写+ 智能翻译（对话模型按行）硬件档：性能 · <8GB 显存。需 Pro。",
+  "description": "韩剧：SenseVoice 听写+ 智能翻译（Huihui Qwen3 4B 对话模型按行）硬件档：性能 · <8GB 显存。需 Pro。",
   "language": "ko",
   "subtitleTargetLang": "zh-Hans",
   "translateMode": "dialog",
   "requiresPro": true,
+  "official": false,
+  "featured": false,
   "hardware": {
     "tier": "low",
     "preferCuda": true,
@@ -17,7 +19,8 @@
   },
   "models": [
     "sensevoice-small",
-    "silero-vad"
+    "silero-vad",
+    "qwen3-4b-abliterated"
   ],
   "options": {
     "language": "ko",
@@ -31,6 +34,7 @@
     "engineProfile": "speed",
     "activePresetId": "ko-sensevoice",
     "vadEnabled": true,
-    "audioLightDenoise": true
+    "audioLightDenoise": true,
+    "smartTranslateModelId": "qwen3-4b-abliterated"
   }
 }

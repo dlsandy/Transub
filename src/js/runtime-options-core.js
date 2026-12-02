@@ -45,6 +45,25 @@
                 }
                 return formAlign || snapAlign || 'ten';
             })();
+            // Same hole as timingAlign: form hard-defaults qwenAsrRuntime to hf when the
+            // select is missing/stale, which used to wipe a saved llamacpp at batch start.
+            const qwenAsrRuntime = (() => {
+                const live = typeof document !== 'undefined'
+                    ? document.getElementById('qwenAsrRuntimeSelect')
+                    : null;
+                const norm = (v) => {
+                    const s = String(v || '').trim().toLowerCase();
+                    if (s === 'llamacpp' || s === 'llama' || s === 'llama.cpp' || s === 'gguf' || s === 'mtmd') {
+                        return 'llamacpp';
+                    }
+                    return 'hf';
+                };
+                if (live) return norm(live.value);
+                const formRt = norm(saved.qwenAsrRuntime);
+                const snapRt = norm(snap.qwenAsrRuntime);
+                if (snapRt === 'llamacpp' && formRt === 'hf') return 'llamacpp';
+                return formRt || snapRt || 'hf';
+            })();
             let merged = {
                 ...saved,
                 ...getPostTaskOptionsFromUi(),
@@ -52,6 +71,7 @@
                     ? saved.timingAlign !== false
                     : (snap.timingAlign !== false),
                 timingAlignModel,
+                qwenAsrRuntime,
                 // Job start needs a concrete MT id; resolve「自动匹配」here (do not persist).
                 engineMtModel: activeMt,
                 ...(mode === 'llm' || mode === 'sakura'

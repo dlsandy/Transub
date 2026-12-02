@@ -240,6 +240,44 @@
             .replace(/</g, '&lt;');
     }
 
+    /**
+     * Whether the task card should show the vocal-separation affordance.
+     * Per-item `filmAudioEnhance` wins (set after auto SNR decision or mode=on run);
+     * otherwise fall back to the live global mode (`on` → show for queued items).
+     */
+    function itemShowsFilmAudioSep(item, ctx = {}) {
+        if (!item) return false;
+        if (item.filmAudioEnhance === true) return true;
+        if (item.filmAudioEnhance === false) return false;
+        if (String(item.stage || '').toLowerCase() === 'separate') return true;
+        const mode = String(ctx.filmAudioEnhanceMode || '').trim().toLowerCase();
+        if (mode === 'on') return true;
+        if (mode === 'off' || mode === 'auto') return false;
+        return ctx.filmAudioEnhance === true;
+    }
+
+    /** Side-profile head + voice bars (FA 4.7 has no speaking-person glyph). */
+    const FILM_AUDIO_SEP_VOICE_SVG = [
+        '<svg class="task-card-sep-voice" viewBox="0 0 24 24" width="12" height="12"',
+        ' aria-hidden="true" focusable="false">',
+        '<path fill="currentColor" d="M9 2.2c-3.2 0-5.8 2.8-5.8 6.6 0 2.7 1.6 5 4 6v1.4',
+        'c0 .4-.2.8-.6 1L5 18c-.5.3-.8.8-.8 1.4V21.8h7.8V19.4c0-.6-.3-1.1-.8-1.4',
+        'l-1.4-.8c-.4-.2-.6-.6-.6-1v-1.1c1.1-.2 2.1-.7 2.8-1.5L14 11.2l-1.4-1',
+        'c.3-.8.4-1.7.4-2.4C13 4.6 11.3 2.2 9 2.2z"/>',
+        '<rect fill="currentColor" x="15.1" y="9" width="1.45" height="3.5" rx="0.72"/>',
+        '<rect fill="currentColor" x="17.3" y="6.9" width="1.45" height="7.7" rx="0.72"/>',
+        '<rect fill="currentColor" x="19.5" y="8" width="1.45" height="5.5" rx="0.72"/>',
+        '<rect fill="currentColor" x="21.7" y="9.2" width="1.45" height="3.1" rx="0.72"/>',
+        '</svg>',
+    ].join('');
+
+    function buildFilmAudioSepIconHtml(item, ctx = {}) {
+        if (!itemShowsFilmAudioSep(item, ctx)) return '';
+        const esc = typeof ctx.esc === 'function' ? ctx.esc : escAttr;
+        const tip = esc(uiTx('已启用人声分离'));
+        return `<span class="task-card-sep-icon" title="${tip}" aria-label="${tip}">${FILM_AUDIO_SEP_VOICE_SVG}</span>`;
+    }
+
     function buildPipelineRailHtml(activeIndex, { compact = false, esc = escAttr } = {}) {
         const idx = Math.max(0, Math.min(PIPELINE.length - 1, Number(activeIndex) || 0));
         if (compact) {
@@ -344,6 +382,8 @@
             canStop = false,
             statusMetaFn = null,
             styleBadgeHtml = '',
+            filmAudioEnhanceMode = '',
+            filmAudioEnhance = false,
         } = ctx;
 
         const meta = typeof statusMetaFn === 'function'
@@ -357,6 +397,12 @@
         const nameHtml = canOpen
             ? `<button type="button" class="task-card-name-link" data-open-editor="${idx}" title="${esc(name)}">${esc(name)}</button>`
             : `<span class="task-card-name">${esc(name)}</span>`;
+        const sepIconHtml = buildFilmAudioSepIconHtml(item, {
+            esc,
+            filmAudioEnhanceMode,
+            filmAudioEnhance,
+        });
+        const nameRowHtml = `<div class="task-card-name-row">${nameHtml}${sepIconHtml}</div>`;
         const status = String(item.status || '');
         const isRunning = status === 'running';
         const pct = Math.max(0, Math.min(100, Number(item.progress) || 0));
@@ -423,7 +469,7 @@
                 </label>
                 <div class="task-card-fileico" aria-hidden="true"><i class="fa fa-file-video-o"></i></div>
                 <div class="task-card-main">
-                    ${nameHtml}
+                    ${nameRowHtml}
                     <div class="task-card-meta">${metaHtml}</div>
                 </div>
                 <div class="task-card-status">
@@ -468,5 +514,7 @@
         buildPipelineRailHtml,
         buildStationHtml,
         buildCardHtml,
+        itemShowsFilmAudioSep,
+        buildFilmAudioSepIconHtml,
     };
 }));

@@ -1,13 +1,15 @@
 {
   "id": "ko-smart-qual",
-  "version": 2,
+  "version": 3,
   "group": "ko",
   "name": "韩剧 · 混合 · 质量",
-  "description": "韩剧：Whisper turbo 听写+ 混合翻译（LN-Korean 14B 句级翻译，Qwen3 14B 剧情贴合润色）硬件档：质量 · >12GB 显存。需 Pro。",
+  "description": "韩剧：Whisper turbo 听写+ 混合翻译（LN-Korean 14B 句级翻译，Huihui Qwen3 14B 剧情贴合润色）硬件档：质量 · >12GB 显存。需 Pro。",
   "language": "ko",
   "subtitleTargetLang": "zh-Hans",
   "translateMode": "smart",
   "requiresPro": true,
+  "official": false,
+  "featured": false,
   "hardware": {
     "tier": "quality",
     "preferCuda": true,
@@ -19,7 +21,7 @@
     "whisper-large-v3-turbo",
     "silero-vad",
     "sakura-ln-korean-14b",
-    "qwen3-14b"
+    "qwen3-14b-abliterated"
   ],
   "options": {
     "language": "ko",
@@ -35,6 +37,6 @@
     "vadEnabled": true,
     "filmVadPreset": true,
     "audioLightDenoise": false,
-    "smartTranslateModelId": "qwen3-14b"
+    "smartTranslateModelId": "qwen3-14b-abliterated"
   }
 }

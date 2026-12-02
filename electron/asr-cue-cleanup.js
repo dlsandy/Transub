@@ -45,6 +45,7 @@ function cuesToMsShape(cues) {
  */
 function cleanupAsrCues(cuesIn, options = {}) {
     let cues = cuesToMsShape(cuesIn);
+    const rawCues = cues.map((c) => ({ ...c }));
     let nameLoopsChanged = 0;
     let domainChanged = 0;
     const stages = [];
@@ -120,14 +121,33 @@ function cleanupAsrCues(cuesIn, options = {}) {
                 maxGapMs: options.asrEchoMaxGapMs,
                 shortReactiveMaxGapMs: options.asrEchoShortReactiveMaxGapMs,
             });
-            if (deduped.removed > 0) {
+            if (deduped.removed > 0 || deduped.stacked > 0) {
                 cues = deduped.cues || cues;
                 echoRemoved = Number(deduped.removed) || 0;
                 stages.push({
                     stage: 'asr_echo',
-                    total: echoRemoved,
+                    total: echoRemoved + (Number(deduped.stacked) || 0),
                     summary: fluency.summarizeAsrEchoDedupe?.(deduped.stats)
                         || `去除回声重复 ${echoRemoved}`,
+                });
+            }
+        }
+        // Chorus-stack short multi-speaker turns (早上好×N / 早啊+早上好) before stitch.
+        if (options.stackShortAdjacent !== false
+            && typeof fluency.stackShortAdjacentCues === 'function') {
+            const stacked = fluency.stackShortAdjacentCues(cues, {
+                maxGapMs: options.shortStackMaxGapMs,
+                identicalGapMs: options.shortStackIdenticalGapMs,
+                maxCueDurMs: options.shortStackMaxCueDurMs,
+                maxMergedDurMs: options.shortStackMaxMergedDurMs,
+            });
+            if (stacked.stackedPairs > 0) {
+                cues = stacked.cues || cues;
+                stages.push({
+                    stage: 'short_stack',
+                    total: Number(stacked.stackedPairs) || 0,
+                    summary: fluency.summarizeShortStack?.(stacked.stats)
+                        || `短句换行叠行 ${stacked.stackedPairs}`,
                 });
             }
         }
@@ -211,8 +231,31 @@ function cleanupAsrCues(cuesIn, options = {}) {
         } catch { /* optional */ }
     }
 
+    let breathPlaceholderDropped = 0;
+    if (options.dropShortBreathPlaceholders !== false) {
+        try {
+            const structure = require('../src/js/asr-cue-structure-core');
+            if (typeof structure.dropShortBreathOrPlaceholderAsrCues === 'function') {
+                const pruned = structure.dropShortBreathOrPlaceholderAsrCues(cues, {
+                    minDurationMs: options.shortBreathMinDurationMs,
+                });
+                if (pruned.dropped > 0) {
+                    cues = pruned.cues || cues;
+                    breathPlaceholderDropped = Number(pruned.dropped) || 0;
+                    stages.push({
+                        stage: 'short_breath_placeholder',
+                        total: breathPlaceholderDropped,
+                        summary: structure.summarizeBreathPlaceholderDrop?.(pruned.stats)
+                            || `丢弃短气声/占位 ${breathPlaceholderDropped}`,
+                    });
+                }
+            }
+        } catch { /* optional */ }
+    }
+
     const changed = nameLoopsChanged + domainChanged + echoRemoved + stitchMerged
-        + trailingEllipsisStripped + prevBleedStripped + incompleteMerged + overlongSplit;
+        + trailingEllipsisStripped + prevBleedStripped + incompleteMerged + overlongSplit
+        + breathPlaceholderDropped;
     const parts = [];
     if (nameLoopsChanged) parts.push(`姓名环 ${nameLoopsChanged}`);
     if (domainChanged) parts.push(`域修正 ${domainChanged}`);
@@ -222,8 +265,16 @@ function cleanupAsrCues(cuesIn, options = {}) {
     if (incompleteMerged) parts.push(`碎句合并 ${incompleteMerged}`);
     if (overlongSplit) parts.push(`长句拆分 ${overlongSplit}`);
     if (trailingEllipsisStripped) parts.push(`句尾省略号 ${trailingEllipsisStripped}`);
+    if (breathPlaceholderDropped) parts.push(`短气声占位 ${breathPlaceholderDropped}`);
+    let artifacts = null;
+    try {
+        const artifactsCore = require('../src/js/asr-cleanup-artifacts-core');
+        artifacts = artifactsCore.diffCleanupArtifacts(rawCues, cues, { stages });
+    } catch { /* optional */ }
     return {
         cues,
+        rawCues,
+        artifacts,
         nameLoopsChanged,
         domainChanged,
         echoRemoved,
@@ -232,6 +283,7 @@ function cleanupAsrCues(cuesIn, options = {}) {
         incompleteMerged,
         overlongSplit,
         trailingEllipsisStripped,
+        breathPlaceholderDropped,
         changed,
         summary: changed ? `ASR 清理：${parts.join(' · ')}` : 'ASR 清理：无变更',
         stages,

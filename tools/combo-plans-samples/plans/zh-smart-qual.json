@@ -1,0 +1,43 @@
+{
+  "id": "zh-smart-qual",
+  "version": 3,
+  "group": "zh",
+  "name": "华语片 · 混合 · 质量",
+  "description": "华语片：Whisper turbo 听写+ 混合翻译（Hy-MT2 7B Abliterated 句级翻译，Huihui Qwen3 14B 剧情贴合润色）硬件档：质量 · >12GB 显存。需 Pro。",
+  "language": "zh",
+  "subtitleTargetLang": "zh-Hans",
+  "translateMode": "smart",
+  "requiresPro": true,
+  "official": false,
+  "featured": false,
+  "hardware": {
+    "tier": "quality",
+    "preferCuda": true,
+    "minVramGb": 12,
+    "minSystemRamGb": 32,
+    "label": "质量 · >12GB 显存"
+  },
+  "models": [
+    "whisper-large-v3-turbo",
+    "silero-vad",
+    "hy-mt2-7b-abliterated",
+    "qwen3-14b-abliterated"
+  ],
+  "options": {
+    "language": "zh",
+    "subtitleTargetLang": "zh-Hans",
+    "device": "cuda",
+    "engineAsrModel": "whisper-large-v3-turbo",
+    "engineVadModel": "silero-vad",
+    "contentProfile": "film",
+    "translateMode": "smart",
+    "engineLlmMtModel": "hy-mt2-7b-abliterated",
+    "engineProfile": "quality",
+    "activePresetId": "zh-vad-only",
+    "vadEnabled": true,
+    "filmVadPreset": true,
+    "audioLightDenoise": false,
+    "beamSize": 5,
+    "smartTranslateModelId": "qwen3-14b-abliterated"
+  }
+}

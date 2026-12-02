@@ -70,6 +70,9 @@
         const syncExpertExtraChipsUi = d.syncExpertExtraChipsUi || (() => {});
         const setPostBatchQcFixMenuOpen = d.setPostBatchQcFixMenuOpen || (() => {});
         const setPostBatchQcFixMode = d.setPostBatchQcFixMode || (() => {});
+        const getFilmAudioEnhanceMenuOpen = d.getFilmAudioEnhanceMenuOpen || (() => false);
+        const setFilmAudioEnhanceMenuOpen = d.setFilmAudioEnhanceMenuOpen || (() => {});
+        const setFilmAudioEnhanceMode = d.setFilmAudioEnhanceMode || (() => {});
         const setParamsModeMenuOpen = d.setParamsModeMenuOpen || (() => {});
         const setParamsModeAsrPickMode = d.setParamsModeAsrPickMode || (() => {});
         const selectParamsModeAsrManual = d.selectParamsModeAsrManual || (() => {});
@@ -277,9 +280,23 @@
             els.translateMenu?.addEventListener('click', (event) => event.stopPropagation());
             els.paramsMoreBtn?.addEventListener('click', (event) => {
                 event.stopPropagation();
+                setFilmAudioEnhanceMenuOpen(false);
                 setParamsMoreMenuOpen(!getParamsMoreMenuOpen());
             });
             els.paramsMoreMenu?.addEventListener('click', (event) => event.stopPropagation());
+            els.filmAudioEnhanceChipBtn?.addEventListener('click', (event) => {
+                event.stopPropagation();
+                setParamsMoreMenuOpen(false);
+                setFilmAudioEnhanceMenuOpen(!getFilmAudioEnhanceMenuOpen());
+            });
+            els.filmAudioEnhanceMenu?.addEventListener('click', (event) => event.stopPropagation());
+            els.filmAudioEnhanceMenu?.querySelectorAll('[data-film-audio-mode]').forEach((item) => {
+                item.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    setFilmAudioEnhanceMenuOpen(false);
+                    void setFilmAudioEnhanceMode(item.dataset.filmAudioMode || 'off', { fromUser: true });
+                });
+            });
             // Expert drawer chip removed from main UI; keep listeners as no-ops if DOM absent.
             els.quickAsrModelSelect?.addEventListener('change', () => {
                 if (!els.engineAsrModelSelect) return;

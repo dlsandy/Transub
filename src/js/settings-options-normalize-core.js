@@ -11,6 +11,8 @@
     }
 }(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this, function settingsOptionsNormalizeFactory() {
     const POST_BATCH_QC_FIX_MODES = Object.freeze(['none', 'fix', 'smart']);
+    /** Toolbar / settings: off | on | auto (SNR probe before ASR). */
+    const FILM_AUDIO_ENHANCE_MODES = Object.freeze(['off', 'on', 'auto']);
     const VIEWING_CLEAN_MODES = Object.freeze(['off', 'light', 'clear']);
     const CHINESE_SUBTITLE_VARIANTS = Object.freeze([
         'simplified',
@@ -30,6 +32,32 @@
         const mode = String(value || '').trim().toLowerCase();
         if (!mode) return 'smart';
         return POST_BATCH_QC_FIX_MODES.includes(mode) ? mode : 'none';
+    }
+
+    /**
+     * Persistable film-audio enhance mode.
+     * Missing/empty mode migrates from legacy `filmAudioEnhance` bool → on|off.
+     * @param {*} value
+     * @param {{ filmAudioEnhance?: boolean }} [ctx]
+     */
+    function normalizeFilmAudioEnhanceMode(value, ctx = {}) {
+        const mode = String(value == null ? '' : value).trim().toLowerCase();
+        if (FILM_AUDIO_ENHANCE_MODES.includes(mode)) return mode;
+        if (mode === '' || value == null) {
+            return ctx.filmAudioEnhance ? 'on' : 'off';
+        }
+        return 'off';
+    }
+
+    /** Derived engine bool: only forced-on mode is true at persist time. */
+    function filmAudioEnhanceFromMode(mode) {
+        return normalizeFilmAudioEnhanceMode(mode) === 'on';
+    }
+
+    /** UI / enhanceForVadOnly: on and auto may run separation. */
+    function filmAudioEnhanceModeAllowsSeparation(mode) {
+        const m = normalizeFilmAudioEnhanceMode(mode);
+        return m === 'on' || m === 'auto';
     }
 
     function normalizeViewingCleanMode(value, fallback = 'clear') {
@@ -251,11 +279,11 @@
         return Math.max(1, Math.min(24, Math.round(n)));
     }
 
-    /** 0 = disabled; default 15. QC repair silence-splits cues longer than this. */
+    /** 0 = disabled; default 22. QC repair silence-splits cues longer than this. */
     function clampQcSilenceSplitChars(raw) {
-        if (raw == null || String(raw).trim() === '') return 15;
+        if (raw == null || String(raw).trim() === '') return 22;
         const n = Number(raw);
-        if (!Number.isFinite(n)) return 15;
+        if (!Number.isFinite(n)) return 22;
         return Math.max(0, Math.min(500, Math.round(n)));
     }
 
@@ -274,6 +302,15 @@
         if (s === 'true' || s === '1' || s === 'on' || s === 'always') return 'on';
         if (s === 'auto') return 'auto';
         return 'auto';
+    }
+
+    /** Preferred sibling ASR for second opinion: auto | model id */
+    function normalizeAsrSecondOpinionModel(value) {
+        const s = String(value == null ? '' : value).trim();
+        if (!s) return 'auto';
+        const low = s.toLowerCase();
+        if (low === 'auto' || low === 'default' || low === 'none') return 'auto';
+        return s.slice(0, 128);
     }
 
     /** Hy-MT multi-cue window: auto | 1 | 2 | 3 | 4 (persisted as string) */
@@ -409,6 +446,25 @@
         return 'auto';
     }
 
+    /** Qwen3-ASR generate backend: hf | llamacpp */
+    function normalizeQwenAsrRuntime(value) {
+        const core = (typeof globalThis !== 'undefined' ? globalThis.TransubQwenAsrRuntime : null)
+            || (typeof window !== 'undefined' ? window.TransubQwenAsrRuntime : null);
+        if (core && typeof core.normalizeQwenAsrRuntime === 'function') {
+            return core.normalizeQwenAsrRuntime(value);
+        }
+        try {
+            if (typeof require === 'function') {
+                return require('./qwen-asr-runtime-core').normalizeQwenAsrRuntime(value);
+            }
+        } catch (_) { /* optional */ }
+        const v = String(value ?? '').trim().toLowerCase();
+        if (v === 'llamacpp' || v === 'llama' || v === 'llama.cpp' || v === 'gguf' || v === 'mtmd') {
+            return 'llamacpp';
+        }
+        return 'hf';
+    }
+
     /** Pro ASR semantic repair: off | auto | thorough */
     function normalizeAsrSemanticRepair(value) {
         if (value === false || value === 0) return 'off';
@@ -446,6 +502,44 @@
         return Math.max(0.48, Math.min(0.99, Math.round(n * 100) / 100));
     }
 
+    function getJevPerf() {
+        try {
+            return (typeof module !== 'undefined' && module.exports)
+                ? require('./jev-laya-perf-core')
+                : (typeof globalThis !== 'undefined' && globalThis.TransubJevLayaPerf);
+        } catch {
+            return null;
+        }
+    }
+
+    function normalizeJevWedgeProfile(value) {
+        const perf = getJevPerf();
+        if (perf?.normalizeWedgeProfile) return perf.normalizeWedgeProfile(value);
+        const s = String(value == null ? 'full' : value).trim().toLowerCase();
+        return s === 'balanced' ? 'balanced' : 'full';
+    }
+
+    function normalizeJevConfPreset(value) {
+        const perf = getJevPerf();
+        if (perf?.normalizeConfPreset) return perf.normalizeConfPreset(value);
+        const s = String(value == null ? 'custom' : value).trim().toLowerCase();
+        if (s === 'lenient' || s === 'strict' || s === 'balanced' || s === 'custom') return s;
+        return 'custom';
+    }
+
+    function clampJevScoreConcurrency(raw) {
+        const perf = getJevPerf();
+        if (perf?.clampScoreConcurrency) return perf.clampScoreConcurrency(raw);
+        const n = Number(raw);
+        return n >= 2 ? 2 : 1;
+    }
+
+    function resolveJevMinConfidence(options = {}) {
+        const perf = getJevPerf();
+        if (perf?.resolveMinConfidence) return perf.resolveMinConfidence(options);
+        return clampJevMinConfidence(options.jevDecisionMinConfidence);
+    }
+
     function normalizeJevEndpointPref(value) {
         try {
             const jev = (typeof module !== 'undefined' && module.exports)
@@ -466,6 +560,32 @@
         if (Number.isFinite(min)) out = Math.max(min, out);
         if (Number.isFinite(max)) out = Math.min(max, out);
         return out;
+    }
+
+    /**
+     * Persisted separator id (`demucs` | `mel-band-roformer`). Legacy Mini-BS → Demucs.
+     * @param {unknown} raw
+     * @returns {string}
+     */
+    function normalizeFilmSeparatorBackend(raw) {
+        try {
+            const mod = (typeof require === 'function')
+                ? require('./film-separator-backend-core')
+                : (typeof globalThis !== 'undefined' ? globalThis.TransubFilmSeparatorBackend : null);
+            if (mod && typeof mod.normalizeFilmSeparatorBackend === 'function') {
+                return mod.normalizeFilmSeparatorBackend(raw);
+            }
+        } catch {
+            /* fall through */
+        }
+        const s = String(raw || '').trim().toLowerCase().replace(/_/g, '-');
+        if (s === 'mel-band-roformer' || s === 'melband-roformer' || s === 'mel-band') {
+            return 'mel-band-roformer';
+        }
+        if (s.startsWith('mini-bs') || s === 'minibs') {
+            return 'demucs';
+        }
+        return 'demucs';
     }
 
     /** Demucs long-media auto-split threshold (minutes). 0 = disabled. Default 150. */
@@ -661,12 +781,16 @@
 
     return {
         POST_BATCH_QC_FIX_MODES,
+        FILM_AUDIO_ENHANCE_MODES,
         VIEWING_CLEAN_MODES,
         CHINESE_SUBTITLE_VARIANTS,
         SUBTITLE_BAK_MODES,
         AUTO_UPDATE_INTERVALS,
         numOrFinite,
         normalizePostBatchQcFixMode,
+        normalizeFilmAudioEnhanceMode,
+        filmAudioEnhanceFromMode,
+        filmAudioEnhanceModeAllowsSeparation,
         normalizeViewingCleanMode,
         normalizeChineseSubtitleVariant,
         chineseSubtitleVariantLabel,
@@ -682,6 +806,7 @@
         clampQcSilenceSplitChars,
         normalizeQcSmartIntensity,
         normalizeAsrSecondOpinion,
+        normalizeAsrSecondOpinionModel,
         normalizeHyMtWindowLines,
         normalizeSensevoiceRichTags,
         normalizeSensevoiceEmotionMtStyle,
@@ -689,12 +814,18 @@
         clampGlossaryAlwaysCharacterMax,
         normalizeQualityPipelineMode,
         clampPostQcLoopMaxPasses,
+        normalizeFilmSeparatorBackend,
         clampFilmDemucsAutoSplitMinutes,
         clampFilmDemucsChunkMinutes,
         normalizeQwenAsrBatchMode,
+        normalizeQwenAsrRuntime,
         normalizeAsrSemanticRepair,
         normalizeJevDecisionMode,
         clampJevMinConfidence,
+        normalizeJevWedgeProfile,
+        normalizeJevConfPreset,
+        clampJevScoreConcurrency,
+        resolveJevMinConfidence,
         normalizeJevEndpointPref,
         optionalFiniteNumber,
         normalizeSubtitleBakMode,

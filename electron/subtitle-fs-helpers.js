@@ -179,15 +179,20 @@ function finalizeEngineDualMerge(outPaths = {}, options = {}) {
 
     let deletedSources = false;
     if (wantDelete && mergedPath) {
-        for (const p of [next.sourceSubtitlePath, next.targetSubtitlePath]) {
-            if (!p || p === next.bilingualSubtitlePath || p === mergedPath) continue;
+        const toDelete = dualCore.filterSourcePathsForDeleteAfterMerge(
+            [next.sourceSubtitlePath, next.targetSubtitlePath],
+            mergedPath,
+        );
+        for (const p of toDelete) {
             try {
                 if (fs.existsSync(p)) fs.unlinkSync(p);
             } catch { /* ignore */ }
         }
-        next.sourceSubtitlePath = '';
-        next.targetSubtitlePath = '';
-        deletedSources = true;
+        if (toDelete.length) {
+            next.sourceSubtitlePath = '';
+            next.targetSubtitlePath = '';
+            deletedSources = true;
+        }
     }
 
     return {

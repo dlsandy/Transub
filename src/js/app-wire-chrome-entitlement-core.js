@@ -84,6 +84,8 @@
                 isSakuraMtModelId: late(h, 'isSakuraMtModelId'),
                 getPostBatchQcFixMode: late(h, 'getPostBatchQcFixMode'),
                 setPostBatchQcFixMode: late(h, 'setPostBatchQcFixMode'),
+                setFilmAudioEnhanceMode: late(h, 'setFilmAudioEnhanceMode'),
+                syncFilmAudioEnhanceChipUi: late(h, 'syncFilmAudioEnhanceChipUi'),
                 syncSmartTranslateUi: late(h, 'syncSmartTranslateUi'),
                 syncAdvancedFeaturesGate: late(h, 'syncAdvancedFeaturesGate'),
                 syncMtModelChipUi: late(h, 'syncMtModelChipUi'),

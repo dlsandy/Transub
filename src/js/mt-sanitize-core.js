@@ -82,13 +82,15 @@
     const reCore = (b64, flags = '') => new RegExp(dCore(b64), flags);
     const OFIX = mtOpaque?.FIX || {};
     const COMMON_KEEP_TOKENS = new Set([
-        '好的', '是的', '不是', '没有', '可以', '不行', '没事', '对不起', '抱歉',
-        '谢谢', '再见', '加油', '真的', '当然', '怎么', '什么', '哪里', '为什么',
-        '好吧', '好啦', '嗯嗯', '啊啊', '哈哈', '呵呵', '唉呀', '哎呀',
+        '好的', '是的', '不是', '没有', '可以', '可以哦', '不行', '没事', '对不起', '抱歉',
+        '谢谢', '再见', '加油', '真的', '当然', '怎么', '什么', '哪里', '这里', '那里', '为什么',
+        '那边', '这边', '那样', '这样', '好吧', '好啦', '好哦', '嗯嗯', '啊啊', '哈哈', '呵呵', '唉呀', '哎呀',
         '明白了', '知道了', '了解了', '清楚了', '辛苦了', '麻烦了', '失礼了',
         '明白', '知道', '了解', '清楚', '辛苦', '拜托', '拜托了', '请多指教',
         '承蒙关照', '请多关照', '麻烦您了', '关照了',
         '原来如此', '等一下', '早上好', '早啊',
+        '哥哥', '弟弟', '姐姐', '妹妹', '爷爷', '奶奶', '外公', '外婆', '叔叔', '阿姨',
+        '爸爸', '妈妈', '父亲', '母亲', '老爸', '老妈', '少爷', '肚子', '喝茶', '请喝茶',
         // Lecture / discourse connectors — never treat as cast-name stems (MFYD-182)
         '那么', '首先', '只是', '也就是说', '然后', '之后', '其实', '不过', '因此',
         '于是', '总之', '另外', '此外', '接着', '后来', '而且', '并且', '如果',
@@ -144,7 +146,7 @@
      * and NSFW / faithful system-prompt echoes (first-cue classic):
      * 「你是日译中字幕翻译。按汉化组习惯…严禁净化…」
      */
-    const PROMPT_LEAK_RE = /将下面的日文|将下面术语表|将下面的?[【\[]|将下面这句|只输出译文|共\s*\d+\s*行|翻译的行数|请不要超过|请勿删除|根据以下术语表|根据以下的?.{0,16}(?:描述|翻译记录|英文句子)|不要编号[、，,]?\s*不要解释|碎句与拟声|原文仅为纯语气|时可译为对应短语气词|对白有完整语义|对应短语气词|lex-\d|请勿翻译成别的词|不翻译任何注释|如果描述中含有|请在不翻译|无须复译|照译出来|同音异义词|[你我]是(?:一个)?日译中字幕翻译|汉化组习惯|严禁净化|和谐或委婉改写|禁止照抄假名|每行只译对应一行|无意义叠词循环|忠实语气模式|本块启用忠实语气|勿净化[、,，]?\s*勿拒答|按原文强度直译|译名表|移至对应句中|待翻译字幕|待翻译|我来翻译(?:这条)?字幕|我们?开始翻译|不足以进行翻译|请提供更多的(?:上下文|字幕内容)|不能继续(?:这个)?字幕|请问有什么我?(?:可以)?帮助你的|非常感谢你帮我翻译|我会按照要求进行翻译|按照要求进行翻译|以下是翻译结果|【重译】|上一版.{0,32}(?:漏译|过短|简短|错译|臆造|省略号)|完整(?:传达|译出)本行|语气词敷衍|敷衍了事|(?:不许|禁止).{0,20}省略号.{0,48}(?:语气词|敷衍|空白|代替|替代)|有字就译|有文字就(?:必须)?翻译|不得拒(?:绝)?作?答/i;
+    const PROMPT_LEAK_RE = /将下面的日文|将下面术语表|将下面的?[【\[]|将下面这句|只输出译文|共\s*\d+\s*行|翻译的行数|请不要超过|请勿删除|根据以下术语表|根据以下的?.{0,16}(?:描述|翻译记录|英文句子)|不要编号[、，,]?\s*不要解释|碎句与拟声|原文仅为纯语气|时可译为对应短语气词|对白有完整语义|对应短语气词|必须逐句|逐句译出|完整语义|lex-\d|请勿翻译成别的词|不翻译任何注释|如果描述中含有|请在不翻译|无须复译|照译出来|同音异义词|[你我]是(?:一个)?日译中字幕翻译|汉化组习惯|严禁净化|和谐或委婉改写|禁止照抄假名|每行只译对应一行|无意义叠词循环|忠实语气模式|本块启用忠实语气|勿净化[、,，]?\s*勿拒答|按原文强度直译|译名表|移至对应句中|待翻译字幕|待翻译|我来翻译(?:这条)?字幕|我们?开始翻译|不足以进行翻译|请提供更多的(?:上下文|字幕内容)|不能继续(?:这个)?字幕|请问有什么我?(?:可以)?帮助你的|非常感谢你帮我翻译|我会按照要求进行翻译|按照要求进行翻译|以下是翻译结果|【重译】|上一版.{0,32}(?:漏译|过短|简短|错译|臆造|省略号)|完整(?:传达|译出)本行|语气词敷衍|敷衍了事|(?:不许|禁止).{0,20}省略号.{0,48}(?:语气词|敷衍|空白|代替|替代)|有字就译|有文字就(?:必须)?翻译|不得拒(?:绝)?作?答/i;
 
     /**
      * Model echoed a glossary / 译名表 dump instead of dialogue
@@ -350,6 +352,17 @@
         // Bare てらっしゃい is a substring of いってらっしゃい — only long-vowel garble here;
         // leave-home neighbor pass fixes short らっしゃい after 出てきます.
         { from: 'てらっしゃーい', to: 'いってらっしゃい' },
+        // Soft-AV ASR: systematic male-name kanji hallucination 剣丞/剣士 → 健二
+        { from: '剣丞ちゃん', to: '健二ちゃん' },
+        { from: '剣士ちゃん', to: '健二ちゃん' },
+        { from: '剣丞くん', to: '健二くん' },
+        { from: '剣士くん', to: '健二くん' },
+        { from: '剣丞さん', to: '健二さん' },
+        { from: '剣士さん', to: '健二さん' },
+        { from: '剣丞君', to: '健二君' },
+        { from: '剣士君', to: '健二君' },
+        { from: '剣丞', to: '健二' },
+        { from: '剣士', to: '健二' },
     ]);
 
     function loadBundledJaAsrDomainBasePairs() {
@@ -493,7 +506,12 @@
 
     function rebuildTrainedRemaps(pack) {
         const norm = normalizeTrainedPack(pack);
-        TRAINED_ZH_REMAPS = Object.freeze(norm.zhRemaps.slice());
+        // Decode once at rebuild — applyTrainedZhRemaps used to base64-decode every cue.
+        TRAINED_ZH_REMAPS = Object.freeze(
+            norm.zhRemaps
+                .map((raw) => decodeTrainedZhRule(raw || {}))
+                .filter((r) => r.enabled && (r.mode === 'blank' || r.zhFrom || r.jaIncludes.length)),
+        );
         TRAINED_ASR_PAIRS = Object.freeze(
             norm.asrPairs
                 .map(decodeTrainedAsrPair)
@@ -528,10 +546,8 @@
             return { text: cur, changed: false, flags };
         }
         const before = cur;
-        for (const raw of TRAINED_ZH_REMAPS) {
-            if (raw && raw.enabled === false) continue;
-            const rule = decodeTrainedZhRule(raw || {});
-            if (!rule.enabled) continue;
+        for (const rule of TRAINED_ZH_REMAPS) {
+            if (!rule || rule.enabled === false) continue;
             if (pinFinalPass && !rule.pinFinal) continue;
             if (rule.jaIncludes.length && !rule.jaIncludes.every((j) => src.includes(j))) continue;
             if (rule.mode === 'blank') {
@@ -676,6 +692,54 @@
      * @param {string} text
      * @returns {{ text: string, changed: boolean, hits: string[] }}
      */
+    /**
+     * Soft-AV ZH residue: ASR/MT invent 剑丞/剑士 (and JA 剣*) for male lead 健二.
+     * Longest-first; only when av_soft context (do not rewrite literary 剑士).
+     * @param {string} text
+     * @param {object} [options]
+     * @returns {{ text: string, changed: boolean }}
+     */
+    function remapSoftAvKenzoNameHallucinationZh(text, options = {}) {
+        let cur = String(text ?? '');
+        if (!cur || !isAvSoftContext(options)) return { text: cur, changed: false };
+        const before = cur;
+        const pairs = [
+            ['剑丞くん', '健二君'],
+            ['剣丞くん', '健二君'],
+            ['剑士くん', '健二君'],
+            ['剣士くん', '健二君'],
+            ['剑丞君', '健二君'],
+            ['剣丞君', '健二君'],
+            ['剑士君', '健二君'],
+            ['剣士君', '健二君'],
+            ['剑丞酱', '健二酱'],
+            ['剣丞酱', '健二酱'],
+            ['剑士酱', '健二酱'],
+            ['剣士酱', '健二酱'],
+            ['剑丞桑', '健二'],
+            ['剣丞桑', '健二'],
+            ['剑士桑', '健二'],
+            ['剣士桑', '健二'],
+            ['剑丞先生', '健二'],
+            ['剣丞先生', '健二'],
+            ['剑士先生', '健二'],
+            ['剣士先生', '健二'],
+            ['剑丞小姐', '健二'],
+            ['剣丞小姐', '健二'],
+            ['剑士小姐', '健二'],
+            ['剣士小姐', '健二'],
+            ['剑丞', '健二'],
+            ['剣丞', '健二'],
+            ['剑士', '健二'],
+            ['剣士', '健二'],
+            ['健蔵', '健藏'],
+        ];
+        for (const [from, to] of pairs) {
+            if (cur.includes(from)) cur = cur.split(from).join(to);
+        }
+        return { text: cur, changed: cur !== before };
+    }
+
     function correctJaAsrDomainMishears(text) {
         let cur = String(text ?? '');
         if (!cur) return { text: cur, changed: false, hits: [] };
@@ -1025,6 +1089,25 @@
                 cur = next;
                 mark('domain_term');
             }
+        }
+        // Self-intro collapsed to bare「铃木桑/桑桑」vocative card — restore affiliation
+        // (SAN-511: 東京公演の鈴木と申します → 铃木桑桑).
+        if (
+            /と申します|と言います/.test(src)
+            && /^(?:我叫)?[\u4e00-\u9fffぁ-んァ-ンー]{1,6}(?:桑|酱|小姐|先生|君)+[。．.!！?？…\s]*$/u.test(
+                String(cur || '').trim(),
+            )
+        ) {
+            try {
+                const smartCore = (typeof require === 'function')
+                    ? require('./advanced-smart-translate-core')
+                    : (typeof globalThis !== 'undefined' ? globalThis.TransubAdvancedSmartTranslate : null);
+                const fb = smartCore?.fallbackShortJaCue?.(src);
+                if (fb && fb !== cur && !/(?:桑){2,}/.test(fb) && /我(?:是|叫)/.test(fb)) {
+                    cur = fb;
+                    mark('self_intro_vocative');
+                }
+            } catch { /* optional */ }
         }
 
         // Mail cue: ASR/MT 手指 drift when JA has 郵便
@@ -1708,7 +1791,7 @@
         if (
             /久しぶり|ひさしぶり/.test(src)
             && /好久没做/.test(cur)
-            && !/(?:セックス|エッチ|ちん|チン|やりま|挿入|ハメ|射精)/.test(src)
+            && !(mtOpaque?.RE?.greetingNoSexJa || /$a/).test(src)
         ) {
             cur = cur.replace(/好久没做了?/g, '好久没见了');
             mark('domain_term');
@@ -1794,6 +1877,175 @@
             mark('synopsis_bleed');
             return { text: cur, changed: true, flags };
         }
+        // Short discourse trunc (そう思い) that swallowed the next cue's ZH (PRED-908)
+        if (
+            /^(?:そう思い|そう思う)[っッー〜～…·.。．.!！?？\s]*$/u.test(src)
+            && textLen(cur) >= 12
+        ) {
+            const gloss = /思う/.test(src) ? '这么想' : '这么想着';
+            if (cur !== gloss) {
+                cur = gloss;
+                mark('neighbor_bleed');
+            }
+        }
+        // False Nameです intro: 動画です / 内緒です / 大人気です → not「我是…」
+        {
+            try {
+                const falseDesu = require('./mt-false-name-desu-core');
+                const fixed = falseDesu.repairFalseNameDesuZh?.(cur, src);
+                if (fixed?.changed) {
+                    cur = fixed.text;
+                    mark(fixed.flag || 'false_name_desu');
+                }
+            } catch { /* optional */ }
+            if (
+                /^(?:大人気|人気)です(?:よ|ね)?[。．.!！?？…\s]*$/u.test(src)
+                && (/^我是(?:大人気|人気)/u.test(cur) || /大人気|人気/.test(cur) && /我是/.test(cur))
+            ) {
+                const gloss = /大人気/.test(src) ? '非常受欢迎' : '很受欢迎';
+                if (cur !== gloss) {
+                    cur = gloss;
+                    mark('false_name_desu');
+                }
+            }
+            const falseIntro = {
+                いたずらです: '是恶作剧',
+                なんないです: '不会的',
+                ならないです: '不会的',
+                そうなんです: '是的呢',
+                バッチリです: '完美',
+            };
+            const bareSrc = String(src || '').replace(/[。．.!！?？…\s]+$/u, '');
+            if (falseIntro[bareSrc] && /^我是/.test(cur)) {
+                cur = falseIntro[bareSrc];
+                mark('false_name_desu');
+            }
+        }
+        // Soft-AV エブイ / エヴ → AV (never phonetic 艾布伊)
+        {
+            try {
+                const falseDesu = require('./mt-false-name-desu-core');
+                const av = falseDesu.repairAvAcronymZh?.(cur, src);
+                if (av?.changed) {
+                    cur = av.text;
+                    mark(av.flag || 'av_acronym');
+                }
+            } catch { /* optional */ }
+        }
+        // 定石 →「寿司」MT slip (joseki / standard pattern)
+        if (/定石/.test(src) && /寿司/.test(cur) && textLen(src) <= 16) {
+            const gloss = /実は/.test(src) ? '其实是定式' : (/なんだ|だよ|です/.test(src) ? '是定式' : '定式');
+            if (cur !== gloss) {
+                cur = gloss;
+                mark('domain_hallucination');
+            }
+        }
+        // Intensifier nick peel leftover (むちゃくちゃ → むちゃく酱)
+        if (/むちゃくちゃ|めちゃくちゃ|めちゃめちゃ/.test(src) && /酱/.test(cur) && textLen(cur) <= 8) {
+            const gloss = /むちゃくちゃ|めちゃくちゃ/.test(src) ? '乱七八糟' : '超级';
+            if (cur !== gloss) {
+                cur = gloss;
+                mark('intensifier_nick');
+            }
+        }
+        // Verb trunc やめちゃ / すきちゃ peeled as nickname「…酱」(SNOS-422)
+        if (/^やめちゃ[うっッウッー〜～…·.\s]*$/u.test(src) && /やめ酱|酱/.test(cur) && textLen(cur) <= 8) {
+            if (cur !== '要停下了') {
+                cur = '要停下了';
+                mark('verb_cha_nick');
+            }
+        }
+        if (/^(?:すき|好き)ちゃ[うっッウッー〜～…·.\s]*$/u.test(src) && /すき酱|好き酱|酱/.test(cur) && textLen(cur) <= 8) {
+            if (cur !== '好喜欢') {
+                cur = '好喜欢';
+                mark('verb_cha_nick');
+            }
+        }
+        // Passive trunc はみられちゃ / 見られちゃ / バレちゃ →「…酱」(false cast nick)
+        if (
+            /酱/.test(cur)
+            && textLen(cur) <= 12
+            && (/(?:られ|され|ばれ|バレ)ちゃ/.test(src) || /^はみ(?:出)?ちゃ/.test(src.replace(/[。．.!！?？…\s]+$/u, '')))
+        ) {
+            try {
+                const spoken = require('./mt-spoken-short-fill-zh-core');
+                const hit = spoken.fillSpokenShortJaZh?.(src);
+                if (hit && !/酱/.test(hit) && hit !== cur) {
+                    cur = hit;
+                    mark('verb_cha_nick');
+                }
+            } catch { /* optional */ }
+        }
+        // SFX/ASR scrap nick peel: うちゃう酱 / れちゃれ酱 / 中身酱 / おね酱
+        if (
+            /酱/.test(cur)
+            && textLen(cur) <= 12
+            && (/(?:うちゃ){2,}|れちゃれちゃ|うちゃうちゃ|中身ずび|ずびちゃ|^おねちゃ/u.test(src)
+                || /^おねちゃ/.test(src.replace(/[。．.!！?？…\s]+$/u, '')))
+        ) {
+            try {
+                const spoken = require('./mt-spoken-short-fill-zh-core');
+                const hit = spoken.fillSpokenShortJaZh?.(src);
+                if (hit && !/酱/.test(hit) && hit !== cur) {
+                    cur = hit;
+                    mark('verb_cha_nick');
+                } else if (/おねちゃ|お姉ちゃ|おねえちゃ/.test(src)) {
+                    cur = '姐姐';
+                    mark('verb_cha_nick');
+                } else if (!/酱/.test(hit || '') && hit == null && /うちゃう|れちゃれ|ずびちゃ|中身/.test(src)) {
+                    // Moan/ASR scrap — blank for recover rather than ship kana+酱
+                    cur = '…';
+                    mark('verb_cha_nick');
+                }
+            } catch { /* optional */ }
+        }
+        // 好き/すき dropped →「我你 / 太你了 / 最你」pronoun mash (reads as 你我串位)
+        try {
+            const sukiGloss = (typeof require === 'function')
+                ? require('./mt-suki-gloss-core')
+                : (typeof globalThis !== 'undefined' ? globalThis.TransubMtSukiGloss : null);
+            if (sukiGloss?.repairSukiGlossCollapse) {
+                const fixed = sukiGloss.repairSukiGlossCollapse(cur, src);
+                if (fixed.changed) {
+                    cur = fixed.text;
+                    mark(fixed.flag || 'suki_gloss');
+                }
+            }
+        } catch { /* optional */ }
+        // Leftover 様 → 大人; Name様、Name様 vocative redup
+        try {
+            const sama = (typeof require === 'function')
+                ? require('./mt-sama-honorific-core')
+                : (typeof globalThis !== 'undefined' ? globalThis.TransubMtSamaHonorific : null);
+            if (sama?.repairSamaHonorificZh) {
+                const fixed = sama.repairSamaHonorificZh(cur, src);
+                if (fixed.changed) {
+                    cur = fixed.text;
+                    mark(fixed.flag || 'sama_honorific');
+                }
+            }
+        } catch { /* optional */ }
+        // 一緒 mis-simplified as「一绪」(绪≠起)
+        if (/一緒/.test(src) && /一绪/.test(cur)) {
+            const next = cur.replace(/一绪/g, '一起');
+            if (next !== cur) {
+                cur = next;
+                mark('domain_term');
+            }
+        }
+        // 関連会社 + ASR 甘くたり / MT「甜品」hallucination → 転がり込んできた
+        if (
+            /関連会社/.test(src)
+            && (/甘くたり|転がり込ん/.test(src) || /甜品|越来越甜|糖果/.test(cur))
+        ) {
+            const gloss = '最近从关联公司转过来的';
+            if (/関連会社から(?:甘くたり|転がり込ん)/u.test(src) || /从关联公司/.test(cur)) {
+                if (cur !== gloss && (/甜品|越来越甜|糖果|甘くたり/.test(cur) || /甘くたり/.test(src))) {
+                    cur = gloss;
+                    mark('asr_domain');
+                }
+            }
+        }
 
         // Adult-domain training fixes (opaque tokens — see mt-opaque-strings.js)
         if (mtOpaque?.applyTrainingDomainFixes) {
@@ -1801,16 +2053,29 @@
             if (trained.changed) cur = trained.text;
         }
 
-        // 「Xちゃん」≠「X小姐」
+        // 「Xちゃん」≠「X小姐」；さん plump ASR also ≠「小姐」
         if (
-            /[ぁ-んァ-ン一-龯A-Za-z]{1,10}ちゃん/.test(src)
+            (/[ぁ-んァ-ン一-龯A-Za-z]{1,10}ちゃん/.test(src) || /ぽっちゃ[うり]さん|ぽっちゃり/.test(src))
             && /小姐/.test(cur)
             && !/お嬢様|お嬢さん/.test(src)
         ) {
-            const next = cur.replace(/([A-Za-z\u4e00-\u9fff]{1,12})小姐/g, '$1');
-            if (next !== cur) {
-                cur = next;
-                mark('chan_honorific');
+            if (/ぽっちゃ[うり]|ぽっちゃり/.test(src)) {
+                const plump = cur
+                    .replace(/是胖嘟嘟小姐呢/g, '是有点丰满呢')
+                    .replace(/胖嘟嘟小姐/g, '有点丰满')
+                    .replace(/是胖嘟嘟呢/g, '是有点丰满呢')
+                    .replace(/胖嘟嘟/g, '有点丰满')
+                    .replace(/([A-Za-z\u4e00-\u9fff]{1,12})小姐/g, '$1');
+                if (plump !== cur) {
+                    cur = /小姐/.test(plump) && textLen(src) <= 16 ? '是有点丰满呢' : plump;
+                    mark('chan_honorific');
+                }
+            } else {
+                const next = cur.replace(/([A-Za-z\u4e00-\u9fff]{1,12})小姐/g, '$1');
+                if (next !== cur) {
+                    cur = next;
+                    mark('chan_honorific');
+                }
             }
         }
 
@@ -2256,6 +2521,9 @@
         if (/【重译】/.test(t)) hits += 3;
         if (/上一版.{0,32}(?:漏译|过短|简短|错译|臆造|省略号)/.test(t)) hits += 3;
         if (/完整(?:传达|译出)本行/.test(t)) hits += 3;
+        // Hy-MT / smart-translate instruction crumbs (FNS-277:「必须逐句译出完整语义」)
+        if (/必须逐句|逐句译出完整|译出完整语义|完整语义/.test(t)) hits += 3;
+        if (/听感顺口|忌书面腔|允许口语重组/.test(t) && /忠实|不漏译|禁止/.test(t)) hits += 2;
         if (/(?:不许|禁止).{0,20}省略号.{0,48}(?:语气词|敷衍|空白|代替|替代)/.test(t)) hits += 3;
         if (/语气词敷衍|敷衍了事/.test(t)) hits += 2;
         if (/上一版用省略号敷衍/.test(t)) hits += 3;
@@ -2367,6 +2635,10 @@
         next = next.replace(/【重译】[^。\n；;]{0,100}[。．；;]?/g, '');
         next = next.replace(/上一版.{0,48}(?:漏译|过短|简短|错译|臆造)[^。\n；;]{0,80}[。．；;]?/g, '');
         next = next.replace(/请完整(?:传达|译出)本行[^。\n；;]{0,80}[。．；;]?/g, '');
+        next = next.replace(/必须逐句译出完整语义[^。\n]{0,40}[。.]?/g, '');
+        next = next.replace(/必须逐句[^。\n]{0,40}[。.]?/g, '');
+        next = next.replace(/逐句译出(?:完整语义)?[^。\n]{0,40}[。.]?/g, '');
+        next = next.replace(/(?:译出)?完整语义[^。\n]{0,40}[。.]?/g, '');
         next = next.replace(/(?:不许|禁止).{0,20}省略号.{0,80}(?:语气词|敷衍|空白|代替|替代)[^。\n]{0,60}[。．…⋯]*/g, '');
         next = next.replace(/上一版用省略号敷衍[^。\n]{0,100}[。.]?/g, '');
         next = next.replace(/禁止[仅只]?用?省略号[^。\n]{0,120}[。．…⋯]*/g, '');
@@ -2378,12 +2650,12 @@
         if (
             looksLikePromptLeak(next)
             || looksLikeGlossaryDump(next)
-            || /输出译文|不要解释|术语表|译名表|请勿翻译|请勿删除|不翻译任何注释|根据以下|无须复译|照译|同音异义词|第.{0,4}单词|日译中字幕翻译|汉化组|严禁净化|忠实语气模式|本块启用忠实语气|移至对应句中|待翻译字幕|我来翻译|开始翻译|不足以进行翻译|帮我翻译|按照要求进行翻译|以下是翻译结果|上一版|完整(?:传达|译出)本行|语气词敷衍|敷衍了事|禁止[仅只]?用?省略号|有字就译|有文字就(?:必须)?翻译|不得拒(?:绝)?作?答/.test(next)
+            || /输出译文|不要解释|术语表|译名表|请勿翻译|请勿删除|不翻译任何注释|根据以下|无须复译|照译|同音异义词|第.{0,4}单词|日译中字幕翻译|汉化组|严禁净化|忠实语气模式|本块启用忠实语气|移至对应句中|待翻译字幕|我来翻译|开始翻译|不足以进行翻译|帮我翻译|按照要求进行翻译|以下是翻译结果|上一版|完整(?:传达|译出)本行|必须逐句|逐句译出|完整语义|语气词敷衍|敷衍了事|禁止[仅只]?用?省略号|有字就译|有文字就(?:必须)?翻译|不得拒(?:绝)?作?答/.test(next)
             || (Array.from(next.replace(/\s+/g, '')).length <= 4 && /[「『"'“]/.test(raw))
             // Strong paraphrase cues in the original → residual fragments are not dialogue
             || (/根据以下的?.{0,16}(?:翻译记录|英文句子|描述)/.test(raw)
                 && Array.from(next.replace(/\s+/g, '')).length > 0)
-            || (/[你我]是(?:一个)?日译中字幕翻译|汉化组习惯|严禁净化|忠实语气模式|本块启用忠实语气|须忠实还原语意|先忠实还原语意再口语通顺|我来翻译(?:这条)?字幕|不足以进行翻译|按照要求进行翻译|以下是翻译结果|上一版.{0,32}(?:漏译|过短|简短)|完整(?:传达|译出)本行|语气词敷衍|禁止[仅只]?用?省略号|有字就译|不得拒(?:绝)?作?答/.test(raw)
+            || (/[你我]是(?:一个)?日译中字幕翻译|汉化组习惯|严禁净化|忠实语气模式|本块启用忠实语气|须忠实还原语意|先忠实还原语意再口语通顺|我来翻译(?:这条)?字幕|不足以进行翻译|按照要求进行翻译|以下是翻译结果|上一版.{0,32}(?:漏译|过短|简短)|完整(?:传达|译出)本行|必须逐句|逐句译出|完整语义|语气词敷衍|禁止[仅只]?用?省略号|有字就译|不得拒(?:绝)?作?答/.test(raw)
                 && Array.from(next.replace(/\s+/g, '')).length > 0)
         ) {
             // Paraphrased force-translate / system-prompt echoes rarely leave usable dialogue — blank for retry
@@ -2412,6 +2684,14 @@
         if (!t) return false;
         // Vocative blank-recover keeps nicknames in kana (喂，てんつー)
         if (/^喂[，,]\s*[\u3040-\u30ffー〜～\s]{2,16}$/.test(t)) return false;
+        // Cast nick cards (グマ酱 / わた日酱 / さと美酱在吗) are intentional ZH+kana, not JA echo
+        if (isZhNicknameHonorificCard(t)) return false;
+        if (
+            kanaCountOutsideZhNicknameCards(t) === 0
+            && /(?:[ぁ-んァ-ンーA-Za-z]{2,12}|[ぁ-んァ-ンー]{1,8}[一-龯]{1,2})(?:酱|桑|君)/u.test(t)
+        ) {
+            return false;
+        }
         const kana = (t.match(/[\u3040-\u30ff]/g) || []).length;
         const han = (t.match(/[\u4e00-\u9fff]/g) || []).length;
         const len = Array.from(t).length;
@@ -2429,6 +2709,103 @@
     const JA_MIXED_VERB_TAIL_RE = /[\u4e00-\u9fff\u3040-\u30ff]*[\u4e00-\u9fff][\u3040-\u30ff]{1,6}(?:[。．.!！?？…]|$)/;
 
     /**
+     * Common JP→CN single-kanji simplifications left mid-convert by Hy-MT
+     * (楽勝 → 楽胜 / 乐胜 — glyph swap, not meaning).
+     */
+    const JA_TO_CN_SIMP_CHAR = new Map([
+        ['勝', '胜'], ['楽', '乐'], ['発', '发'], ['経', '经'], ['対', '对'],
+        ['関', '关'], ['気', '气'], ['図', '图'], ['広', '广'], ['転', '转'],
+        ['戦', '战'], ['実', '实'], ['従', '从'], ['変', '变'], ['売', '卖'],
+        ['買', '买'], ['読', '读'], ['語', '语'], ['説', '说'], ['話', '话'],
+        ['時', '时'], ['間', '间'], ['門', '门'], ['開', '开'], ['閉', '闭'],
+        ['東', '东'], ['車', '车'], ['動', '动'], ['連', '连'], ['進', '进'],
+        ['過', '过'], ['達', '达'], ['適', '适'], ['選', '选'], ['遅', '迟'],
+        ['頭', '头'], ['顔', '颜'], ['風', '风'], ['飛', '飞'], ['飲', '饮'],
+        ['飯', '饭'], ['館', '馆'], ['電', '电'], ['験', '验'],
+    ]);
+
+    function stripCueHanCore(text) {
+        return String(text || '')
+            .trim()
+            .replace(/[。．.!！?？…··・\s　]+/gu, '');
+    }
+
+    /**
+     * True when every ZH Han differs from JA only by known JP→CN simp pairs (or identical).
+     * @param {string} zhCore
+     * @param {string} jaCore
+     * @returns {{ ok: boolean, anySimp: boolean }}
+     */
+    function matchJaKanjiCharwiseSimplify(zhCore, jaCore) {
+        const t = String(zhCore || '');
+        const src = String(jaCore || '');
+        if (!t || !src || t.length !== src.length) return { ok: false, anySimp: false };
+        if (t.length < 2 || t.length > 6) return { ok: false, anySimp: false };
+        if (!/^[\u4e00-\u9fff]+$/u.test(t) || !/^[\u4e00-\u9fff]+$/u.test(src)) {
+            return { ok: false, anySimp: false };
+        }
+        let anySimp = false;
+        for (let i = 0; i < src.length; i += 1) {
+            if (t[i] === src[i]) continue;
+            if (JA_TO_CN_SIMP_CHAR.get(src[i]) === t[i]) {
+                anySimp = true;
+                continue;
+            }
+            return { ok: false, anySimp: false };
+        }
+        return { ok: true, anySimp };
+    }
+
+    /**
+     * Short Han cue that still carries JP orthography / is a bare JA kanji copy
+     * (楽勝→楽胜 / 楽勝→楽勝). Full CN simp without JP residue (胜利←勝利) is NOT a leak.
+     * @param {string} text
+     * @param {string} sourceText
+     * @returns {boolean}
+     */
+    function looksLikeJaKanjiCharwiseSimplifyLeak(text, sourceText = '') {
+        const t = stripCueHanCore(text);
+        const src = stripCueHanCore(sourceText);
+        const matched = matchJaKanjiCharwiseSimplify(t, src);
+        if (!matched.ok) return false;
+        if (t === src) return true;
+        // Half-convert residue: ZH still has a JP-form glyph CN would simplify (楽 in 楽胜)
+        return [...t].some((ch) => JA_TO_CN_SIMP_CHAR.has(ch));
+    }
+
+    /**
+     * Prefer a meaning gloss when ZH is glyph-convert / bare JA kanji of the source stem.
+     * Upgrades 乐胜→轻松赢 when STEM knows the idiom; leaves 胜利 alone if no gloss.
+     * @param {string} text
+     * @param {string} sourceText
+     * @returns {{ text: string, changed: boolean }|null}
+     */
+    function repairJaKanjiCharwiseSimplifyZh(text, sourceText = '') {
+        const cur = String(text || '').trim();
+        const src = String(sourceText || '').trim();
+        if (!cur || !src) return null;
+        const core = stripCueHanCore(cur);
+        const srcCore = stripCueHanCore(src);
+        const matched = matchJaKanjiCharwiseSimplify(core, srcCore);
+        if (!matched.ok) return null;
+        const isLeak = looksLikeJaKanjiCharwiseSimplifyLeak(cur, src);
+        let hit = null;
+        try {
+            const spoken = require('./mt-spoken-short-fill-zh-core');
+            hit = spoken.fillSpokenShortJaZh?.(src) || null;
+        } catch { /* optional */ }
+        if (!hit) hit = remapZhFromJaSimple(src) || remapJaPreferLexical(src) || null;
+        const hitOk = hit
+            && !matchJaKanjiCharwiseSimplify(stripCueHanCore(hit), srcCore).ok
+            && !/[\u3040-\u30ff]/u.test(hit);
+        if (hitOk) {
+            return { text: hit, changed: hit !== cur };
+        }
+        if (isLeak) return { text: '', changed: true };
+        return null;
+    }
+
+    /**
      * Hy-MT2 / Sakura sometimes kanji-simplifies but keeps JA grammar (俺は…で働く).
      * @param {string} text
      * @param {string} sourceText
@@ -2440,6 +2817,10 @@
         if (!t || !src) return false;
         if (!sourceLooksLikeJapanese(src)) return false;
         if (/^喂[，,]\s*[\u3040-\u30ffー〜～\s]{2,16}$/.test(t)) return false;
+        // Nick cards (さと美酱 / 今天グマ酱来了): kana is the cast stem, not JA grammar leak.
+        // Shared「さ/と」mora must not trip the particle-overlap heuristic.
+        if (isZhNicknameHonorificCard(t)) return false;
+        if (kanaCountOutsideZhNicknameCards(t) === 0 && /(?:酱|桑|君)/u.test(t)) return false;
         const kana = (t.match(/[\u3040-\u30ff]/g) || []).length;
         if (kana < 1) return false;
         const han = (t.match(/[\u4e00-\u9fff]/g) || []).length;
@@ -2509,6 +2890,8 @@
         if (isMostlyUntranslatedJa(t)) return true;
         // Kanji-simplified but JA grammar retained (俺は…で働く).
         if (looksLikeJaZhMixedLeak(t, src)) return true;
+        // Short Han glyph convert (楽勝→楽胜) — no kana, so mixed-leak misses it.
+        if (looksLikeJaKanjiCharwiseSimplifyLeak(t, src)) return true;
         // Identity on already-Chinese text is NOT an echo (no-op / ZH→ZH).
         if (src && !srcIsJa && !srcHasKana) return false;
         return false;
@@ -2544,12 +2927,63 @@
         if (!t) return false;
         if (!head.trim()) return false;
         if (COMMON_KEEP_TOKENS.has(t)) return false;
-        // Adult dialogue fragments (把插进来 / 含住肉棒) — never treat as cast-name orphans
-        if (/插|舔|摸|射|含|肉棒|鸡巴|鸡鸡|小穴|乳头|自慰|口活/.test(t)) return false;
+        // Adult dialogue fragments — never treat as cast-name orphans
+        if ((mtOpaque?.RE?.anatomyDialogueFragZh || /$a/).test(t)) return false;
         // Sakura kinship gloss (啊啦哥哥 / 哥哥) when JA addresses 兄ちゃん/おっちゃん — not cast-tag strip
         if (/哥哥|弟弟|姐姐|叔叔|阿姨|舅舅/.test(t)
             && /兄ちゃん|お兄ちゃん|おにいちゃん|おっちゃん|伯父|叔/.test(sourceText)) {
             return false;
+        }
+        // 爸爸/妈妈 ↔ 父さん/母さん — never orphan-strip kinship gloss
+        if (/爸爸|父亲|老爸|^爸$/.test(t)
+            && /(?:お父|父)さん|パパ|おとー?さん|ととー?さん|父さ/.test(sourceText)) {
+            return false;
+        }
+        if (/妈妈|母亲|老妈|^妈$/.test(t)
+            && /(?:お母|母)さん|ママ|おかー?さん|母さ|お母様|お母さま/.test(sourceText)) {
+            return false;
+        }
+        // Anatomy crumb 腹/肚子 when JA has お腹
+        if (/^(?:腹|肚子)$/u.test(t) && /お腹|なか|腹/.test(sourceText)) return false;
+        // Body / object crumb in JA (社長、あの、手) — never cast-tag strip「手」
+        if (
+            /^(?:手|足|顔|头|頭|腰|胸|口|目|耳|鼻|肩|脚|指|膝|腕|腿|背)$/u.test(t)
+            && (sourceText.includes(t) || (t === '头' && /頭/.test(sourceText)) || (t === '頭' && /头/.test(sourceText)))
+        ) {
+            return false;
+        }
+        // Tea / please-serve tails (はい、お茶どうぞ → 好的 请喝茶)
+        if (/喝茶|请喝|请用|请吃|请看/.test(t) && /お茶|どうぞ|召し上が|ご覧/.test(sourceText)) {
+            return false;
+        }
+        // Food / object nouns — never cast-tag strip「章鱼」when JA has タコ
+        if (
+            /^(?:章鱼|章魚|章鱼烧|章魚烧|墨鱼|鱿鱼|乌贼)$/u.test(t)
+            && /タコ|蛸|章魚|章鱼|イカ|烏賊|乌贼/.test(sourceText)
+        ) {
+            return false;
+        }
+        // Short address ちょっとName / ねえ、Name / な? Name — trailing cast is the vocative, keep
+        {
+            const srcBare = String(sourceText || '').replace(/[。．.!！?？…\s]+$/u, '').trim();
+            if (
+                textLen(srcBare) <= 12
+                && (
+                    /^(?:ちょっと|ねえ|ねぇ|おい|ほら)[、,，]?\s*[一-龯ぁ-んァ-ンー]{2,8}$/u.test(srcBare)
+                    // な? 吉野 / ね？美咲 — confirmation particle + vocative name
+                    || /^(?:な|ね|なあ|ねぇ|ねえ|よね)[？?]+[\s、,，]*[一-龯ぁ-んァ-ンーA-Za-z]{2,8}$/u
+                        .test(srcBare)
+                )
+            ) {
+                return false;
+            }
+            // ZH short confirm head (对吧？/是吧) + justified trailing name — keep
+            if (
+                /^(?:对吧|是吧|对呢|是呢|对啊|是啊|呐|喂)[？?！!…·.。，,\s]*$/u.test(String(head || '').trim())
+                && sourceJustifiesZhName(t, sourceText, options.justifyOpts || {})
+            ) {
+                return false;
+            }
         }
         if (head.includes(t)) return false;
 
@@ -2582,6 +3016,25 @@
             }
             // Short intro ending with 。 (e.g. 「请多指教。 汤米」) → keep
             if (shortIntro) return false;
+            // Trailing vocative matching JA …Xちゃん/さん — keep (みさとちゃん / 美里酱 / カキ桑)
+            {
+                const voc = String(sourceText || '').match(
+                    /([ぁ-んァ-ヴー一-龯]{1,8})(ちゃん|さん|くん|君)\s*[。．.!！?？…]*$/u,
+                );
+                if (voc) {
+                    try {
+                        const card = jaNames?.formatVocativeSanZh?.(voc[1], { honorific: voc[2] });
+                        if (
+                            card
+                            && (t === card || stem === card.replace(/(?:桑|酱|君|大人|氏)$/u, '')
+                                || t.includes(card) || card === t)
+                        ) {
+                            return false;
+                        }
+                    } catch { /* optional */ }
+                    if (stem && (sourceText.includes(stem) || voc[1] === stem)) return false;
+                }
+            }
             // Otherwise trailing-only cast tag on real dialogue → strip
             return true;
         }
@@ -2592,6 +3045,17 @@
         // Lone junk chars (月/琉/玲…) or any unjustified 1-char CJK name tag
         if (chars.length === 1 && /^[\u4e00-\u9fff]$/.test(t)) {
             if (KEEP_SINGLE_TRAILING.has(t)) return false;
+            // Measure / body crumbs justified by JA (二 秒 / 就 指)
+            if (
+                /^(?:秒|分|时|時|指|手|足|腰|胸|口|目)$/u.test(t)
+                && (
+                    sourceText.includes(t)
+                    || (t === '秒' && /じっ|秒|びょう|秒数/.test(sourceText))
+                    || (t === '指' && /指|ゆび/.test(sourceText))
+                )
+            ) {
+                return false;
+            }
             if (SINGLE_CHAR_POLLUTION.has(t)) return true;
             return true;
         }
@@ -2688,13 +3152,18 @@
 
     /**
      * Strip LLM name debris: 「到的美羽小姐」「亲爱的奥小姐」when unjustified.
+     * Must NOT eat lexical「办不到的事 / 看到的人 / 想不到的…」(optional honorific was over-broad).
      */
     function stripSpuriousNamePrefixes(text, sourceText = '') {
         let cur = String(text ?? '');
         const src = String(sourceText || '');
         const before = cur;
-        // 「到的X / 到的X小姐」— classic Qwen glue from だけ/敬語 misalign
-        cur = cur.replace(/到的(?=[\u4e00-\u9fffぁ-んァ-ンー]{1,6}(?:小姐|先生|同学|桑|君|酱)?)/g, '');
+        // 「到的X小姐」Qwen glue from だけ/敬語 misalign — honorific required.
+        // Optional honorific previously turned「办不到的事」→「办不事」、「看到的人」→「看人」.
+        cur = cur.replace(
+            /(?<![不看想做听买感得碰轮等找赶送带学认记提拿用遇达办搞弄整吃喝写读说讲问答选进出回来去开关打拉推放收交传转换变成完])到的(?=[\u4e00-\u9fffぁ-んァ-ンー]{1,6}(?:小姐|先生|同学|桑|君|酱))/g,
+            '',
+        );
         // お兄さん / お姉さま → must not stay as 奥小姐 / 亲爱的奥小姐
         if (/お兄|姉さん|お姉|兄さん/.test(src)) {
             cur = cur.replace(/亲爱的奥小姐/g, '哥哥');
@@ -2706,52 +3175,158 @@
     }
 
     /**
+     * Undo「到的」over-strip wreckage already in the cue (办不事 / 做不事 / 想不事).
+     * Reusable ZH surface repair — not title-gated.
+     */
+    function repairDaoDePossessiveCorruption(text) {
+        let cur = String(text ?? '');
+        const before = cur;
+        if (!cur || !/不事/.test(cur)) return { text: cur, changed: false };
+        cur = cur
+            .replace(/办不事/g, '办不到的事')
+            .replace(/做不事/g, '做不到的事')
+            .replace(/想不事/g, '想不到的事')
+            .replace(/搞不事/g, '搞不到的事')
+            .replace(/弄不事/g, '弄不到的事');
+        return { text: cur, changed: cur !== before };
+    }
+
+    /**
+     * Restore wiped 坊っちゃん / 少爷 before dangling「的」/「为了的…」.
+     * Cue-pattern only (JA has 坊っちゃん; ZH lost the address).
+     */
+    function repairBotchanDanglingDeZh(text, sourceText = '') {
+        let cur = String(text ?? '');
+        const src = String(sourceText || '');
+        const before = cur;
+        if (!cur || !isBotchanAddressJa(src) || /少爷/.test(cur)) {
+            return { text: cur, changed: false };
+        }
+        const trimmed = cur.trim();
+        if (!trimmed || /^[…·.•.\s]*$/.test(trimmed)) {
+            cur = '少爷';
+        } else if (/^(?:的)([…·.•.\s]*)$/u.test(trimmed)) {
+            // Bare「的」/「的…」after address wipe — possessive fragment
+            cur = /の/.test(src) ? '少爷的…' : '少爷';
+        } else if (/^的/.test(trimmed)) {
+            cur = `少爷${trimmed}`;
+        } else if (/为了的/.test(cur)) {
+            cur = cur.replace(/为了的/g, '为了少爷的');
+        } else if (/把的(?=[\u4e00-\u9fff])/u.test(cur)) {
+            cur = cur.replace(/把的(?=[\u4e00-\u9fff])/gu, '把少爷的');
+        } else if (/给的(?=[\u4e00-\u9fff])/u.test(cur)) {
+            cur = cur.replace(/给的(?=[\u4e00-\u9fff])/gu, '给少爷的');
+        } else if (/对的(?=[\u4e00-\u9fff])/u.test(cur) && /坊っちゃん(?:に|を|の)/u.test(src)) {
+            cur = cur.replace(/对的(?=[\u4e00-\u9fff])/gu, '对少爷的');
+        } else if ((mtOpaque?.RE?.botchanPossessiveNounZh || /$a/).test(trimmed)) {
+            cur = `少爷的${trimmed}`;
+        }
+        return { text: cur, changed: cur !== before };
+    }
+
+    /**
      * Drop leftover JA kana glued into mostly-Chinese MT (信じたく小姐 / さあゆう小姐).
      */
+    /**
+     * Leftover「カキ桑 / ルカ桑」cast cards → lexicon or phonetic ZH + 桑 (汤米桑 / 露卡桑).
+     * @param {string} text
+     * @returns {{ text: string, changed: boolean }}
+     */
+    function localizeKataSanHonorificZh(text) {
+        let cur = String(text ?? '');
+        if (!cur || !/[ァ-ヴーA-Za-z]{2,}桑/u.test(cur)) {
+            return { text: cur, changed: false };
+        }
+        const before = cur;
+        cur = cur.replace(/([ァ-ヴーA-Za-z]{2,12})桑/gu, (full, stem) => {
+            const card = jaNames?.formatVocativeSanZh?.(stem, { honorific: 'さん' });
+            return card || full;
+        });
+        return { text: cur, changed: cur !== before };
+    }
+
     function stripResidualJaInZh(text, sourceText = '') {
         let cur = String(text ?? '');
         const before = cur;
+        // Localize kata+桑 before residual wipe (sole「カキ桑」would otherwise early-return)
+        {
+            const sanCard = localizeKataSanHonorificZh(cur);
+            if (sanCard.changed) cur = sanCard.text;
+        }
         const zhChars = (cur.match(/[\u4e00-\u9fff]/g) || []).length;
         const jaChars = (cur.match(/[\u3040-\u30ff]/g) || []).length;
-        if (!jaChars || zhChars < 1) return { text: cur, changed: false };
+        if (!jaChars || zhChars < 1) {
+            return { text: cur, changed: cur !== before };
+        }
         // Keep short moan / onomatopoeia-only lines
-        if (zhChars <= 1 && jaChars <= 4) return { text: cur, changed: false };
+        if (zhChars <= 1 && jaChars <= 4) return { text: cur, changed: cur !== before };
+        // Shield nick cards first (グマ酱 / わた日酱) — early fake-name wipe used to peel them
+        const nickShield = shieldZhNicknameHonorificSpans(cur);
+        cur = nickShield.text;
         // Fake-name token that contains kana (do not eat preceding pure-ZH words like 老婆)
         // さあゆう小姐 / タイみな小姐 / ゆう先生；信じたく小姐（≤2 汉字头）
+        // 酱/桑/君 nick cards already shielded above.
         const honor = '小姐|先生|同学|桑|君|酱';
         cur = cur.replace(new RegExp(`[ぁ-んァ-ンー]{2,12}(?:${honor})`, 'g'), '');
         cur = cur.replace(new RegExp(`[\\u4e00-\\u9fff]{1,2}[ぁ-んァ-ンー]{2,10}(?:${honor})`, 'g'), '');
+        // Lexical 坊っちゃん leftovers → 少爷 before generic ちゃん→酱
+        cur = cur.replace(/(?:お)?(?:坊っ?|ぼっ)ちゃん/g, '少爷');
+        // Kinship ちゃん — gloss without「…酱」(おじい before おじ)
+        cur = cur
+            .replace(/おじいちゃん|お爺ちゃん/g, '爷爷')
+            .replace(/おばあちゃん|お婆ちゃん/g, '奶奶')
+            .replace(/おじちゃん|(?:伯父|叔父)ちゃん/g, '大叔')
+            .replace(/おばちゃん|(?:叔母|伯母)ちゃん/g, '阿姨');
         // Localize leftover kana+ちゃん nicknames before wiping islands (喂，まこちゃん…)
         cur = cur.replace(/([ぁ-んァ-ン一-龯ー]{1,8})ちゃん/g, (_, stem) => {
+            if (/^(?:お)?(?:坊っ?|ぼっ|坊)$/u.test(stem)) return '少爷';
+            if (/^(?:おじい|お爺|爺)$/u.test(stem)) return '爷爷';
+            if (/^(?:おばあ|お婆)$/u.test(stem)) return '奶奶';
+            if (/^(?:おじ|伯父|叔父)$/u.test(stem)) return '大叔';
+            if (/^(?:おば|叔母|伯母)$/u.test(stem)) return '阿姨';
+            if (/^(?:お兄|おにい|兄|にい)$/u.test(stem)) return '哥哥';
+            if (/^(?:お姉|おねえ|姉|ねえ)$/u.test(stem)) return '姐姐';
             const zh = localizeJaNicknameStem(stem);
             return zh ? `${zh}酱` : '';
         });
         // Mid-line JA island inside Chinese (…老婆さあゆう…) — also when only 1 ZH char (喂，…)
         if (zhChars >= 1) {
-            cur = cur.replace(/(?<=[\u4e00-\u9fff])[ぁ-んァ-ンー]{2,16}(?=[\u4e00-\u9fff])/g, '');
-            cur = cur.replace(/[ぁ-んァ-ンー]{2,16}(?=[\u4e00-\u9fff]{2,})/g, '');
-            cur = cur.replace(/(?<=[\u4e00-\u9fff，,、])[ぁ-んァ-ンー]{2,16}$/g, '');
-            // Trailing name/honorific echo before punct: 想看とーじさん？ / 田里ひょ？
-            cur = cur.replace(/(?<=[\u4e00-\u9fff，,、\s])[ぁ-んァ-ンー]{2,20}(?=[？?！!。．.…\s]*$)/g, '');
-            // Leading kana crumb: んー 好起来了 / てる啊
-            cur = cur.replace(/^[ぁ-んァ-ンー]{2,16}(?=[\s\u4e00-\u9fff])/g, '');
+            const preserveNickCard = isZhNicknameHonorificCard(cur) || nickShield.count > 0;
+            if (!isZhNicknameHonorificCard(cur)) {
+                cur = cur.replace(/(?<=[\u4e00-\u9fff])[ぁ-んァ-ンー]{2,16}(?=[\u4e00-\u9fff])/g, '');
+                cur = cur.replace(/[ぁ-んァ-ンー]{2,16}(?=[\u4e00-\u9fff]{2,})/g, '');
+                cur = cur.replace(/(?<=[\u4e00-\u9fff，,、])[ぁ-んァ-ンー]{2,16}$/g, '');
+                // Trailing name/honorific echo before punct: 想看とーじさん？ / 田里ひょ？
+                cur = cur.replace(/(?<=[\u4e00-\u9fff，,、\s])[ぁ-んァ-ンー]{2,20}(?=[？?！!。．.…\s]*$)/g, '');
+                // Leading kana crumb: んー 好起来了 / てる啊
+                cur = cur.replace(/^[ぁ-んァ-ンー]{2,16}(?=[\s\u4e00-\u9fff])/g, '');
+            }
             // Bare honorific / chan leftovers in Chinese dialogue → localize 酱 (not bare strip)
-            cur = cur.replace(/([一-龯ぁ-んァ-ンA-Za-z0-9]{1,8})ちゃん/g, '$1酱');
+            cur = cur.replace(/(?:お)?(?:坊っ?|ぼっ)ちゃん/g, '少爷');
+            cur = cur.replace(/([一-龯ぁ-んァ-ンA-Za-z0-9]{1,8})ちゃん/g, (full, stem) => (
+                /^(?:お)?(?:坊っ?|ぼっ|坊)$/u.test(stem) ? '少爷' : `${stem}酱`
+            ));
             cur = cur.replace(/ちゃん/g, '酱');
             // Trailing soft-AV discourse crumbs after nickname localize
             cur = cur.replace(/酱ってさ/g, '酱');
             cur = cur.replace(/ってさ(?=[\s，,？?！!。．.…]*$)/g, '');
             cur = cur.replace(/(?:^|[\s，,])さん(?=[\s，,？?！!。．.]|$)/g, ' ');
             cur = cur.replace(/[ァ-ヶー]{2,12}様/g, '');
-            // Any remaining kana run in a mostly-Chinese line
-            if ((cur.match(/[\u4e00-\u9fff]/g) || []).length >= 1) {
-                cur = cur.replace(/[ぁ-んァ-ンー]{2,}/g, '');
+            // Any remaining kana run in a mostly-Chinese line — keep nick cards.
+            if (!preserveNickCard && !isZhNicknameHonorificCard(cur)) {
+                if ((cur.match(/[\u4e00-\u9fff]/g) || []).length >= 1) {
+                    const wiped = cur.replace(/[ぁ-んァ-ンー]{2,}/g, '');
+                    if (!/^(?:酱|桑|君|小姐|先生|同学)+$/u.test(wiped.trim())) {
+                        cur = wiped;
+                    }
+                }
             }
         }
-        // Orphan honorific after wiping JA stem (keep「美羽小姐」; drop bare「小姐」/「的小姐」)
+        cur = nickShield.restore(cur);
+        // Orphan honorific after wiping JA stem (keep「美羽小姐」「グマ酱」; drop bare「小姐」/「的小姐」)
         cur = cur.replace(/的(?:小姐|先生|同学|桑|君|酱)(?=[\s，,、。！？!…]|$)/g, '');
         cur = cur.replace(
-            /(?<![\u4e00-\u9fff])(?:小姐|先生|同学|桑|君|酱)(?=[\s，,、。！？!…]|$)/g,
+            /(?<![\u4e00-\u9fffぁ-んァ-ンーA-Za-z])(?:小姐|先生|同学|桑|君|酱)(?=[\s，,、。！？!…]|$)/gu,
             '',
         );
         // Moan kana leftover glued to ZH interjections: 啊ん → 啊
@@ -2809,13 +3384,87 @@
      * Soft-AV nickname stems that commonly leak as kana or kinship 孙子.
      * Kanji stems pass through; unknown kana returns '' (caller strips / keeps blank).
      */
+    /**
+     * Lexicalized 坊っちゃん / ぼっちゃん — young master, never cast「坊酱」.
+     * @param {string} sourceText
+     * @returns {boolean}
+     */
+    function isBotchanAddressJa(sourceText) {
+        return /(?:お)?(?:坊っ?|ぼっ)ちゃん/u.test(String(sourceText || ''));
+    }
+
+    /**
+     * Whole-cue cast nick card: グマ酱 / わたひ酱 / わた日酱 (mixed kana+kanji).
+     * Must not be kana-stripped to「日酱」then remapped to pure-kana JA.
+     */
+    function isZhNicknameHonorificCard(text) {
+        return /^([ぁ-んァ-ンーA-Za-z一-龯]{2,12})(?:酱|桑|君)$/u.test(String(text || '').trim());
+    }
+
+    /** Pure-kana/latin or mixed kana+kanji nick + 酱/桑/君 (mid-cue safe to shield). */
+    const ZH_NICK_HONORIFIC_SPAN_RE = /(?:[ぁ-んァ-ンーA-Za-z]{2,12}|[ぁ-んァ-ンー]{1,8}[一-龯]{1,2})(?:酱|桑|君)/gu;
+
+    /**
+     * Temporarily replace nick cards so kana-island wipes do not peel グマ酱→酱 / わた日酱→日酱.
+     * @param {string} text
+     * @returns {{ text: string, restore: (s: string) => string, count: number }}
+     */
+    function shieldZhNicknameHonorificSpans(text) {
+        const shielded = [];
+        const next = String(text || '').replace(ZH_NICK_HONORIFIC_SPAN_RE, (full) => {
+            const i = shielded.length;
+            shielded.push(full);
+            return `\uE000${i}\uE001`;
+        });
+        return {
+            text: next,
+            count: shielded.length,
+            restore(s) {
+                if (!shielded.length) return String(s || '');
+                return String(s || '').replace(/\uE000(\d+)\uE001/g, (_, i) => shielded[Number(i)] || '');
+            },
+        };
+    }
+
+    /** Kana left after removing nick honorific spans (grammar leak vs cast nick). */
+    function kanaCountOutsideZhNicknameCards(text) {
+        const stripped = String(text || '').replace(ZH_NICK_HONORIFIC_SPAN_RE, '');
+        return (stripped.match(/[\u3040-\u30ff]/g) || []).length;
+    }
+
     function localizeJaNicknameStem(stem) {
         const s = String(stem || '').trim();
         if (!s) return '';
         if (/^(?:まこっ?|マコ|モコ)$/u.test(s)) return '真子';
         if (/^(?:あか|赤)$/u.test(s)) return '宝';
+        // 坊っちゃん stem peel — never keep as cast nick「坊」
+        if (/^(?:お)?(?:坊っ?|ぼっ|坊)$/u.test(s)) return '';
+        // Kinship stems — never cast「…酱」(handlers gloss 大叔/阿姨/爷爷; return '' here)
+        if (/^(?:おじい|お爺|爺|おばあ|お婆|おじ|おば|伯父|叔父|叔母|伯母|おねえ|お姉|姉|ねえ|おにい|お兄|兄|にい)$/u.test(s)) {
+            return '';
+        }
+        // Adult anatomy / act stems — never phonetic cast nick (opaque RE)
+        if ((mtOpaque?.RE?.adultAnatomyNickStemJa || /$a/).test(s)) {
+            return '';
+        }
         if (/甘子|真子|真佳|真帆|和心|小孙|孙/.test(s) && !/[ぁ-んァ-ン]/.test(s)) return s;
         if (/^[一-龯]{1,4}$/u.test(s)) return s;
+        // Mixed kana+kanji nick stem (わた日 / みき菜) — keep MT kanji reading, never wipe
+        if (
+            /[ぁ-んァ-ンー]/.test(s)
+            && /[一-龯]/.test(s)
+            && /^[ぁ-んァ-ンー一-龯]{2,10}$/u.test(s)
+        ) {
+            return s;
+        }
+        // Prefer lexicon ZH; unknown kana kept (no mora phonetic).
+        if (/^[ァ-ヴー]{2,10}$/u.test(s) || /^[ぁ-んー]{2,10}$/u.test(s)) {
+            try {
+                const zh = jaNames?.resolveCanonicalZhPersonName?.(s, { allowPhonetic: false });
+                if (zh) return zh;
+            } catch { /* optional */ }
+            return s;
+        }
         return '';
     }
 
@@ -2828,6 +3477,20 @@
         const src = String(sourceText || '');
         if (!cur || !src) return { text: cur, changed: false };
         const before = cur;
+
+        // SFX / reduplicated kana (ぺちゃぺちゃ) mistranslated as cast nick「…酱」→ blank for re-MT.
+        if (
+            isZhNicknameHonorificCard(cur)
+            && !/(?:ちゃん|くん|さん|君|様)/u.test(src)
+            && /^[ぁ-んァ-ンー〜～っッ]{2,16}$/u.test(src.replace(/[\s　]+/g, ''))
+        ) {
+            const bare = src.replace(/[\s　]+/g, '');
+            const isRedup = bare.length >= 4 && bare.slice(0, Math.floor(bare.length / 2)) === bare.slice(Math.floor(bare.length / 2));
+            const isSfxBurst = bare.length <= 12 && !/[一-龯]/.test(bare);
+            if (isRedup || isSfxBurst) {
+                return { text: '', changed: true };
+            }
+        }
 
         const san = src.match(/([一-龯]{1,4})さん/);
         const kun = src.match(/([一-龯]{1,4})(?:くん|君)/);
@@ -2859,12 +3522,52 @@
         const src = String(sourceText || '').trim();
         if (!src || textLen(src) > 28) return null;
         if (/^赤ちゃん[っッ!！。．.…\s]*$/u.test(src)) return '宝宝';
+        // 坊っちゃん / ぼっちゃん — lexical young-master address (not cast「坊酱」)
+        if (
+            /^(?:(?:あ+|ん+|はぁ*)[ぁあぃいぅうぇえぉおー〜～っッ]*[、,，\s]*)*(?:お)?(?:坊っ?|ぼっ)ちゃん(?:の)?[。．.!！?？…\s]*$/u
+                .test(src)
+        ) {
+            const hasBreath = /^(?:あ+)/u.test(src.replace(/[\s　]+/g, ''));
+            if (/の[。．.!！?？…\s]*$/u.test(src)) return '少爷的…';
+            return hasBreath ? '啊，少爷' : '少爷';
+        }
+        // Kinship ちゃん — gloss without「…酱」(おじい before おじ)
+        {
+            const kinBare = src.replace(/[。．.!！?？…\s]+$/u, '');
+            if (/^(?:(?:あ+|ん+|はぁ*)[ぁあぃいぅうぇえぉおー〜～っッ]*[、,，\s]*)*/u.test(kinBare)) {
+                const body = kinBare.replace(/^(?:(?:あ+|ん+|はぁ*)[ぁあぃいぅうぇえぉおー〜～っッ]*[、,，\s]*)*/u, '');
+                const hasBreath = /^(?:あ+)/u.test(src.replace(/[\s　]+/g, ''));
+                const withBreath = (g) => (hasBreath ? `啊，${g}` : g);
+                if (/^おじい(?:っ)?ちゃん(?:の)?$/u.test(body) || /^お爺ちゃん(?:の)?$/u.test(body)) {
+                    return /の$/.test(body) ? '爷爷的…' : withBreath('爷爷');
+                }
+                if (/^おばあ(?:っ)?ちゃん(?:の)?$/u.test(body) || /^お婆ちゃん(?:の)?$/u.test(body)) {
+                    return /の$/.test(body) ? '奶奶的…' : withBreath('奶奶');
+                }
+                if (/^おじ(?:っ)?ちゃん(?:の)?$/u.test(body) || /^(?:伯父|叔父)ちゃん(?:の)?$/u.test(body)) {
+                    return /の$/.test(body) ? '大叔的…' : withBreath('大叔');
+                }
+                if (/^おば(?:っ)?ちゃん(?:の)?$/u.test(body) || /^(?:叔母|伯母)ちゃん(?:の)?$/u.test(body)) {
+                    return /の$/.test(body) ? '阿姨的…' : withBreath('阿姨');
+                }
+                if (/^(?:お兄|おにい|兄)(?:っ)?(?:ちゃん|くん)(?:の)?$/u.test(body)) {
+                    return /の$/.test(body) ? '哥哥的…' : withBreath('哥哥');
+                }
+                if (/^(?:お姉|おねえ|姉)(?:っ)?(?:ちゃん|くん)(?:の)?$/u.test(body)) {
+                    return /の$/.test(body) ? '姐姐的…' : withBreath('姐姐');
+                }
+            }
+        }
         // Soft-AV: Xちゃん、寝てごらん
         {
             const sleep = src.match(
                 /^(?:(?:あ+|ん+|はぁ*)[ぁあぃいぅうぇえぉおー〜～っッ]*[、,，\s]*)*([一-龯ぁ-んァ-ンー]{1,6})(?:っ)?ちゃん[、,，\s]*寝てごらん[。．.!！?？…\s]*$/u,
             );
             if (sleep) {
+                if (/^(?:お兄|おにい|兄|お姉|おねえ|姉|おか|お母|お父|おじ|おば|おじい|おばあ)$/u.test(sleep[1])) {
+                    return null;
+                }
+                if (/^(?:お)?(?:坊っ?|ぼっ|坊)$/u.test(sleep[1])) return '少爷，躺下看看';
                 const stem = localizeJaNicknameStem(sleep[1]);
                 if (stem) return `${stem}酱，躺下看看`;
             }
@@ -2873,6 +3576,10 @@
             /^(?:(?:あ+|ん+|はぁ*)[ぁあぃいぅうぇえぉおー〜～っッ]*[、,，\s]*)*([一-龯ぁ-んァ-ンー]{1,6})(?:っ)?(?:ちゃん|くん)(?:の)?[。．.!！?？…\s]*$/u,
         );
         if (!m) return null;
+        if (/^(?:お兄|おにい|兄|お姉|おねえ|姉|おか|お母|お父|おじ|おば|おじい|おばあ)$/u.test(m[1])) {
+            return null;
+        }
+        if (/^(?:お)?(?:坊っ?|ぼっ|坊)$/u.test(m[1])) return '少爷';
         const stem = localizeJaNicknameStem(m[1]);
         if (!stem) return null;
         const hasBreath = /^(?:あ+)/u.test(src.replace(/[\s　]+/g, ''));
@@ -2934,6 +3641,28 @@
         let cur = String(text ?? '');
         const src = String(sourceText || '');
         const before = cur;
+        // 坊っちゃん → 少爷 (never「坊酱 / 坊っ酱 / ぼっ酱」; never wipe leaving dangling「的」)
+        if (isBotchanAddressJa(src)) {
+            cur = cur
+                .replace(/(?:お)?(?:坊っ?|ぼっ)酱/g, '少爷')
+                .replace(/坊酱/g, '少爷')
+                .replace(/(?:お)?(?:坊っ?|ぼっ)ちゃん/g, '少爷');
+            const dangling = repairBotchanDanglingDeZh(cur, src);
+            if (dangling.changed) cur = dangling.text;
+        }
+        // おじちゃん / おばちゃん leftover as「おじ酱 / おば酱 / 爷爷酱」
+        if (/おじちゃん|おじさん|(?:伯父|叔父)ちゃん/.test(src) && /(?:おじ|大叔|叔叔)酱/.test(cur)) {
+            cur = cur.replace(/(?:おじ|大叔|叔叔)酱/g, '大叔');
+        }
+        if (/おばちゃん|おばさん|(?:叔母|伯母)ちゃん/.test(src) && /(?:おば|阿姨)酱/.test(cur)) {
+            cur = cur.replace(/(?:おば|阿姨)酱/g, '阿姨');
+        }
+        if (/おじいちゃん|お爺ちゃん/.test(src) && /(?:おじい|爺|爷爷)酱/.test(cur)) {
+            cur = cur.replace(/(?:おじい|爺|爷爷)酱/g, '爷爷');
+        }
+        if (/おばあちゃん|お婆ちゃん/.test(src) && /(?:おばあ|お婆|奶奶)酱/.test(cur)) {
+            cur = cur.replace(/(?:おばあ|お婆|奶奶)酱/g, '奶奶');
+        }
         if (/お母|かあさん|母さん/.test(src) || /^お母さん/.test(src.trim())) {
             cur = cur.replace(/母小姐/g, '妈妈').replace(/妈妈小姐/g, '妈妈');
         }
@@ -3035,6 +3764,70 @@
     }
 
     /**
+     * な? 吉野 / ね？美咲 — MT often keeps only「对吧？」and drops the vocative name.
+     */
+    function recoverConfirmParticleGivenName(text, sourceText = '') {
+        const original = String(text ?? '');
+        const cur = original.trim();
+        const src = String(sourceText || '').trim();
+        const m = src.match(
+            /^(?:な|ね|なあ|ねぇ|ねえ|よね)[？?]+[\s、,，]*([一-龯]{2,4}|[ァ-ヴー]{2,8}|[ぁ-ん]{2,6}|[A-Za-z]{2,12})[。．.!！?？\s]*$/,
+        );
+        if (!m) return { text: original, changed: false };
+        let name = m[1];
+        if (/^(?:なに|何|んだ|んで|のか|ので|のに|のでも|んだよ|んだろ|んだろう|の|ん)$/u.test(name)) {
+            return { text: original, changed: false };
+        }
+        // Keep CJK surnames as-is (美咲 must not shrink via lexicon「咲」)
+        if (!/^[\u4e00-\u9fff]{2,4}$/u.test(name)) {
+            try {
+                const canon = jaNames?.resolveCanonicalZhPersonName?.(name, { allowPhonetic: false });
+                if (canon) name = canon;
+            } catch { /* optional */ }
+        }
+        if (new RegExp(escapeRegExp(name)).test(cur) || new RegExp(escapeRegExp(m[1])).test(cur)) {
+            return { text: original, changed: false };
+        }
+        if (!/^(?:对吧|是吧|对呢|是呢|对啊|是啊)[？?！!…·.。\s]*$/u.test(cur)) {
+            return { text: original, changed: false };
+        }
+        const head = cur.replace(/[。．.!！?？\s]+$/g, '');
+        const wantQ = /[?？]/.test(src) || /[?？]/.test(cur);
+        return {
+            text: wantQ ? `${head}？${name}` : `${head}，${name}`,
+            changed: true,
+        };
+    }
+
+    /**
+     * Pollution stem sits inside a justified nick card (美莉子酱 ⊃ 莉子).
+     * @param {string} text
+     * @param {string} stem
+     * @param {string} sourceText
+     * @param {object} [justifyOpts]
+     * @returns {boolean}
+     */
+    function pollutionStemInsideJustifiedNickCard(text, stem, sourceText, justifyOpts = {}) {
+        const cur = String(text || '');
+        const s = String(stem || '');
+        if (!cur || !s || !cur.includes(s)) return false;
+        const cardRe = /([\u4e00-\u9fffぁ-んァ-ヴーA-Za-z]{2,12})(?:酱|桑|君)/gu;
+        let m = cardRe.exec(cur);
+        while (m) {
+            const cardStem = m[1];
+            if (
+                cardStem.includes(s)
+                && cardStem !== s
+                && sourceJustifiesZhName(cardStem, sourceText, justifyOpts)
+            ) {
+                return true;
+            }
+            m = cardRe.exec(cur);
+        }
+        return false;
+    }
+
+    /**
      * Remove mid-cue unjustified pollution stems (玲奈/真理…) and collapse name loops.
      * Single-char stems are left to trailing strip (too risky mid-sentence).
      * @param {string} text
@@ -3052,6 +3845,11 @@
 
         for (const stem of stems) {
             const esc = escapeRegExp(stem);
+            // Skip carving pollution stems out of a justified nick card
+            // (美莉子酱 contains pollution「莉子」but whole card is みりこ).
+            if (pollutionStemInsideJustifiedNickCard(cur, stem, sourceText, justifyOpts)) {
+                continue;
+            }
             if (!sourceJustifiesZhName(stem, sourceText, justifyOpts)) {
                 const re = new RegExp(
                     `${esc}(?:同学|小姐|先生|桑|君|酱|大人|老师)?`,
@@ -3287,9 +4085,12 @@
         // Function / kinship words — never name-unify (Hy-MT invent “还有小姐”/“哥的还有”)
         '还有', '不是', '已经', '我们', '他们', '这个', '可以', '因为', '所以',
         '没有', '现在', '时候', '知道', '觉得', '出来', '进去', '起来', '下来',
-        '过来', '回去', '哥哥', '弟弟', '姐姐', '妹妹', '媳妇', '妻子', '老公',
+        '过来', '回去', '哥哥', '弟弟', '姐姐', '妹妹', '爷爷', '奶奶', '外公', '外婆',
+        '叔叔', '阿姨', '舅舅', '媳妇', '妻子', '老公',
         '老婆', '夫人', '小姐', '先生', '老师', '同学', '大人',
         '哥的还有', '还有小姐', '哥的还有小姐', '哥的沙罗',
+        // Deixis / place (「就 那里」must not orphan-strip 那里)
+        '哪里', '这里', '那里', '那边', '这边', '那样', '这样',
         // Lecture discourse (MFYD-182: 「那么 开始吧」must not strip 那么 as a name)
         '那么', '首先', '只是', '也就是说', '然后', '之后', '其实', '不过', '因此',
         '于是', '总之', '另外', '此外', '接着', '后来', '而且', '并且', '如果',
@@ -3578,9 +4379,17 @@
             if (/好烫|的好烫/.test(from) || /好烫|的好烫/.test(to)) continue;
             if (STICKY_SHORT_ZH.has(from) || STICKY_SHORT_ZH.has(to)) continue;
             if (!cur.includes(from)) continue;
-            // Skip if `from` is only a substring of an already-canonical longer form
-            // that we should keep (handled by longest-first order).
-            const re = new RegExp(escapeRegExp(from), 'g');
+            // Cache compiled regex on the rule object across cues in the same batch.
+            let re = rule && rule._fromRe;
+            if (!re || rule._fromReSource !== from) {
+                re = new RegExp(escapeRegExp(from), 'g');
+                if (rule && typeof rule === 'object') {
+                    try {
+                        rule._fromRe = re;
+                        rule._fromReSource = from;
+                    } catch { /* frozen rules — compile once per call still ok */ }
+                }
+            }
             const next = cur.replace(re, () => {
                 replacements += 1;
                 return to;
@@ -3650,9 +4459,23 @@
             if (typeof isShioHitSfxOnlyJa === 'function' && isShioHitSfxOnlyJa(src)) return '';
         } catch { /* optional */ }
         try {
+            const polish = require('./mt-zh-viewing-polish-core');
+            const hit = polish.fillViewingShortJaZh?.(src);
+            if (hit && String(hit).trim() && hit !== '…' && !/[ぁ-んァ-ン]/.test(hit)) {
+                return String(hit).trim();
+            }
+        } catch { /* optional */ }
+        try {
             const remapped = remapZhFromJaSimple(src) || remapJaPreferLexical(src);
             if (remapped && String(remapped).trim() && !isEllipsisOrEmptyZh(remapped)) {
-                if (typeof shortRemapAdequateForJa !== 'function'
+                const bareRemap = String(remapped).trim().replace(/[。．.!！?？…\s]+$/u, '');
+                // Mid-token いき scrap (はいきゅ) ≠ climax イキ — never invent 要射了
+                if (
+                    /^(?:要射了|要去了|又要射了)$/u.test(bareRemap)
+                    && isMidTokenIkiScrapJa(src)
+                ) {
+                    /* fall through */
+                } else if (typeof shortRemapAdequateForJa !== 'function'
                     || shortRemapAdequateForJa(remapped, src)) {
                     return String(remapped).trim();
                 }
@@ -3662,10 +4485,60 @@
             const ellipsisPolicy = require('./hymt-ellipsis-policy-core');
             const det = ellipsisPolicy.deterministicEllipsisFill?.(src, options);
             if (det && String(det).trim() && det !== '…' && !isEllipsisOrEmptyZh(det)) {
+                const bareDet = String(det).trim().replace(/[。．.!！?？…\s]+$/u, '');
+                if (
+                    /^(?:要射了|要去了|又要射了)$/u.test(bareDet)
+                    && isMidTokenIkiScrapJa(src)
+                ) {
+                    return '';
+                }
                 return String(det).trim();
             }
         } catch { /* optional */ }
         return '';
+    }
+
+    /**
+     * JA scraps where いき is only a mid-token fragment (はいきゅ), not climax イキ/イク.
+     * @param {string} sourceText
+     * @returns {boolean}
+     */
+    function isMidTokenIkiScrapJa(sourceText) {
+        const s = String(sourceText || '').trim();
+        if (!s) return false;
+        if (isChaIttchauAsrMashJa(s)) return true;
+        if (/(?:イキ|イク|イッ|いく|いっちゃ|イっちゃ)/u.test(s)) return false;
+        // はいきゅ / xいきゅ glued scrap
+        if (/はいき[ゅゃょー〜～]?/u.test(s)) return true;
+        if (/[ぁ-んァ-ン]いき[ゅゃょ]/u.test(s) && !/(?:^|[^ぁ-んァ-ン])いき(?:そう|そ|まっ)/u.test(s)) {
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * ASR mash「ちゃイッちゃう」— verb-ちゃう scrap + false イッ, not climax イッちゃう.
+     * Keep real openers: あっイッちゃう / もうイッちゃう / bare イッちゃう.
+     * @param {string} sourceText
+     * @returns {boolean}
+     */
+    function isChaIttchauAsrMashJa(sourceText) {
+        const s = String(sourceText || '').trim();
+        if (!s) return false;
+        if (/(?:あっ|ぁっ|もう|だめ|ダメ|らめ|やだ|いや)[っッ]?[、,，\s]*(?:イ[ッっ]ちゃう)/u.test(s)) {
+            return false;
+        }
+        if (/^(?:[ぁあぃいぅうぇえぉおんっー〜～…·.\s]*)?イ[ッっ]ちゃう[。．.!！?？…\s]*$/u.test(s)) {
+            return false;
+        }
+        return /(?:ちゃ|じゃ)イ[ッっ]ちゃう/u.test(s);
+    }
+
+    function isInterviewYougoGreetingJa(ja) {
+        const noPunct = String(ja || '')
+            .replace(/[\s　。．.!！?？…·.•\-—_~～、，,・]+/g, '')
+            .trim();
+        return /^(?:あ)?(?:よろし)?ようございま[すー〜～っッス]+$/u.test(noPunct);
     }
 
     function remapZhFromJaSimple(ja) {
@@ -3676,6 +4549,10 @@
         const mundaneGloss = remapMundaneHospitalOrMealJa(s);
         if (mundaneGloss) return mundaneGloss;
         const bare = s.replace(/[。．.!！]+$/g, '');
+        // Interview / shop greeting (ようございまーす) — not 好的 / 早上好.
+        if (isInterviewYougoGreetingJa(s) || isInterviewYougoGreetingJa(bare)) {
+            return '您好';
+        }
         if (/^あはは|^ははは/.test(s)) {
             if (mtOpaque?.RE?.ahahaIkuSrc?.test(s)) {
                 return /[?？]/.test(s)
@@ -3693,6 +4570,18 @@
             // Lexical after あはは — fall through so moan-strip remap can recover.
         }
         if (/^はい$/.test(bare)) return '好的';
+        // Bare よろしく (chorus stack / greeting) — not under-fill vs「拜托了」
+        if (/^よろしく(?:ね|な|です)?$/.test(bare) && textLen(s) <= 8) return '请多指教';
+        if (/^どうぞよろしく(?:お願い(?:します|しますね|します)|ね|な)?$/.test(bare) && textLen(s) <= 14) {
+            return '请多指教';
+        }
+        // お疲れ様ー / お疲れー — prolonged vowel must still gloss (chorus stack tail)
+        if (
+            /^(?:お)?疲れ(?:様|さま)?(?:です)?[ー〜～]*$/u.test(bare)
+            || /^おつかれ(?:さま)?(?:です)?[ー〜～]*$/u.test(bare)
+        ) {
+            return '辛苦了';
+        }
         // Lengthened / reduplicated affirmatives (MIKR blank-recover misses)
         if (/^はーい+$/.test(bare) || /^はあい+$/.test(bare)) return '好的';
         if (/^(?:はいはい|はーいはーい)[。．.!！?？…\s]*$/u.test(s)) return '好好';
@@ -3707,13 +4596,36 @@
             return /[?？]/.test(s) ? '是练习哦？' : '是练习哦';
         }
         if (/^お別れです[。．.!！?？…\s]*$/u.test(s) && textLen(s) <= 10) return '要分别了';
+        if (/^大人気です(?:よ|ね)?[。．.!！?？…\s]*$/u.test(s)) return '非常受欢迎';
+        if (/^人気です(?:よ|ね)?[。．.!！?？…\s]*$/u.test(s)) return '很受欢迎';
+        if (/^そう思い[っッー〜～…·.。．.!！?？\s]*$/u.test(s) && textLen(s) <= 8) return '这么想着';
+        if (/^そう思う[っッー〜～…·.。．.!！?？\s]*$/u.test(s) && textLen(s) <= 8) return '这么想';
+        if (/最近関連会社から(?:転がり込んできた|甘くたりしてきた)/u.test(s) && textLen(s) <= 24) {
+            return '最近从关联公司转过来的';
+        }
+        if (/^この申し出を引き受けたのがすべての間違いでした[。．.!！?？\s]*$/u.test(s)) {
+            return '接下这个提议完全是个错误';
+        }
+        if (/^(?:やっぱり|やっぱ|ぱり)無理です(?:よ)?[。．.!！?？…\s]*$/u.test(s)) return '果然不行';
         // High-frequency blank leftovers (plan=recover but table miss → permanent「…」)
         if (textLen(s) <= 28) {
             if (/^(?:え[、,，]?\s*)?もちろん(?:だよ|です)?[。．.!！?？…\s]*$/u.test(s)) {
                 return /だよ|です/.test(s) ? '当然了' : '当然';
             }
-            if (/^正解[。．.!！?？…\s]*$/u.test(s)) return '答对了';
-            if (/^そっか[ぁあ]?[。．.!！?？…\s]*$/u.test(s)) return '这样啊';
+        if (/^正解[。．.!！?？…\s]*$/u.test(s)) return '答对了';
+        // 楽勝? — idiom, never half-simp「楽胜」/ bare kanji echo
+        if (/^(?:楽勝|らくしょう)(?:だよ|だ|です)?[。．.!！?？…\s]*$/u.test(s) && textLen(s) <= 10) {
+            return /[?？]/.test(s) ? '稳了？' : '稳了';
+        }
+        // 先が冷えてますね — tip cooled; never half「手脚都的呢」
+        {
+            try {
+                const half = require('./mt-half-translate-repair-core');
+                const cold = half.glossSakiHieteCueZh?.(s);
+                if (cold) return cold;
+            } catch { /* optional */ }
+        }
+        if (/^そっか[ぁあ]?[。．.!！?？…\s]*$/u.test(s)) return '这样啊';
             if (/ご予約(?:が)?入っております/.test(s) && textLen(s) <= 16) return '已有预约';
             if (/^どうも[、,，]?\s*おはよう(?:ございます)?[。．.!！?？…\s]*$/u.test(s)) {
                 return '早上好';
@@ -3728,7 +4640,7 @@
             }
             if (/ありがとう/.test(s) && textLen(s) <= 22
                 && !/お父さん|お父|父さん|チャッピ|ちゃっぴ|チャピ/.test(s)
-                && !/(?:ちんぽ|チンポ|おちん|ちんちん|チンチン|ペニス|まんこ|おまんこ|マンコ|乳首|おっぱい)/.test(s)) {
+                && !(mtOpaque?.RE?.noRodAnatomyJa || /$a/).test(s)) {
                 if (/ございま/.test(s)) return /はい/.test(s) ? '好的，谢谢' : '非常感谢';
                 return /はい/.test(s) ? '好的，谢谢' : '谢谢';
             }
@@ -3760,10 +4672,21 @@
         if (/^(?:あーんして)[ー〜～っッ…。．.\s]*$/u.test(s) && textLen(s) <= 12) {
             return '张嘴';
         }
-        if (/^(?:う+っ[、,，]?\s*)?やだ[ー〜～っッ…。．.\s]*$/u.test(s) && textLen(s) <= 12) {
+        // やだ、恥ずかしいよ — both clauses (never bare「不要」)
+        if (
+            /(?:やだ|嫌だ|いやだ)/.test(s)
+            && /恥ずかしい|はずかしい/.test(s)
+            && textLen(s) <= 18
+        ) {
+            return /う+/.test(s) ? '呜，不要，好害羞' : '不要，好害羞';
+        }
+        if (/^(?:う+っ[、,，]?\s*)?やだ[ー〜～っッ…。．.\s]*$/u.test(s) && textLen(s) <= 10) {
             return /う+/.test(s) ? '呜，不要' : (/[…]/.test(s) ? '不要…' : '不要');
         }
         if (/^赤ちゃん[っッ!！。．.…\s]*$/u.test(s) && textLen(s) <= 8) return '宝宝';
+        if (/^(?:お)?(?:坊っ?|ぼっ)ちゃん[。．.!！?？…\s]*$/u.test(s) && textLen(s) <= 12) {
+            return '少爷';
+        }
         {
             const nick = fillBlankNicknameVocativeZh(s);
             if (nick) return nick;
@@ -3788,6 +4711,10 @@
         if (/^聞こえないって[。．.!！?？…\s]*$/u.test(s) && textLen(s) <= 12) {
             return '听不见…';
         }
+        if (/^(?:めっちゃ|めちゃめちゃ)[。．.!！?？…\s]*$/u.test(s) && textLen(s) <= 10) {
+            return '超级';
+        }
+        if (/^めちゃくちゃ[。．.!！?？…\s]*$/u.test(s) && textLen(s) <= 10) return '乱七八糟';
         if (/^全然です[。．.!！?？…\s]*$/u.test(s)) return '完全没有';
             if (/^もういいです[。．.!！?？…\s]*$/u.test(s)) return '够了';
             if (/^なんだ[よ]?[。．.!！?？…\s]*$/u.test(s)) {
@@ -3872,8 +4799,14 @@
             if (/^それじゃ$/.test(stem) || /^それじゃ[あぁ]/.test(stem)) {
                 return /[…・]/.test(s) ? '那么……' : '那么';
             }
+            // Bare「那就」only for pure じゃあ / じゃあさ — never じゃあ寝るね etc.
             if (/^じゃあ(?!ね)/.test(stem) && textLen(s) <= 8) {
-                return /[…・]/.test(s) ? '那就……' : '那就';
+                const afterJaa = stem
+                    .replace(/^じゃあ[ぁあ]?/u, '')
+                    .replace(/^[、,，\s]+/u, '');
+                if (textLen(afterJaa) <= 1) {
+                    return /[…・]/.test(s) ? '那就……' : '那就';
+                }
             }
             if (/^どうした/.test(bare) && textLen(s) <= 12) {
                 return /[?？]/.test(s) ? '怎么了？' : '怎么了';
@@ -3903,10 +4836,14 @@
             if (/^ただいま$/.test(bare)) return '我回来了';
             if (/^私$/.test(bare)) return '我';
             if (/^私も$/.test(bare)) return '我也';
-            // Name+honorific address cues only (require さん/くん — never bare 大丈夫/肉棒)
+            // Name+honorific address cues only (require さん/くん — never bare anatomy gloss)
             {
                 const nameHon = bare.match(/^([\u4e00-\u9fff]{2,4})(さん|くん|君|ちゃん|さま|様)$/);
-                if (nameHon && textLen(s) <= 10) return nameHon[1];
+                if (nameHon && textLen(s) <= 10) {
+                    // 様/さま → 大人; さん/くん/ちゃん keep bare stem card (caller may add 桑/酱)
+                    if (/^(?:様|さま)$/u.test(nameHon[2])) return `${nameHon[1]}大人`;
+                    return nameHon[1];
+                }
             }
             if (/^ちょっと$/.test(bare) || /^ちょっと[っッ]?$/.test(bare)) return '等一下';
             if (/^あげた(?:あげた)?$/.test(bare)) return '给了';
@@ -3931,8 +4868,8 @@
         if (/^そう(?:だね|だよ|ね|よ)?$/.test(bare)) return '是啊';
         if (/^うん[、,，]\s*そう/.test(s) && textLen(s) <= 12) return '嗯，是啊';
         if (/^ねえ[、,，]?\s*あなた/.test(s) && textLen(s) <= 12) return '喂，你';
-        if (/^はい[、,，]\s*失礼します/.test(s)) return '好的，失陪了';
-        if (/^失礼します/.test(bare) && textLen(s) <= 10) return '失陪了';
+        if (/^はい[、,，]\s*失礼します/.test(s)) return '好的，失礼了';
+        if (/^失礼します/.test(bare) && textLen(s) <= 10) return '失礼了';
         if (/^はい[、,，]\s*貸して/.test(s)) return '好的，借我';
         if (/もしもし/.test(s) && textLen(s) <= 12) return '喂，你好';
         if (/冗談です/.test(s) && textLen(s) <= 16) return '呵呵，开玩笑的';
@@ -4113,7 +5050,7 @@
         if (
             /舐めて/.test(s)
             && textLen(s) <= 28
-            && !/口|舌|乳首|おっぱい|胸|あそこ|おまんこ|まんこ|ちん|棒/.test(s)
+            && !(mtOpaque?.RE?.lickBodyJa || /$a/).test(s)
         ) {
             if (/よ|ね|ください|下さい|ちょうだい/.test(s)) return '舔我嘛';
             if (/^舐めて[。．.!！?？…\s]*$/.test(s)) return '舔一下';
@@ -4237,11 +5174,24 @@
         ) {
             return '好累啊，头晕得都快晕过去了…哈…';
         }
-        // Soft-AV self-intro: お、Nameです / Nameです
+        // Soft-AV self-intro stutter only:「お、Nameです」(comma required).
+        // Never peel お疲れ様です / お願いです / お世話です → bare JA stems.
         {
-            const m = s.match(/^お[、,，]?\s*([一-龥ぁ-んァ-ンー]{2,8})です[。．.!！?？\s]*$/u);
-            if (m && textLen(s) <= 14) return m[1];
+            const m = s.match(/^お[、,，]\s*([一-龥ぁ-んァ-ンー]{2,8})です[。．.!！?？\s]*$/u);
+            if (
+                m
+                && textLen(s) <= 14
+                && !/(?:疲れ|つかれ|願|世話|邪魔|待たせ|開き|帰り|先|邪魔|腹|尻|っぱい)/u.test(m[1])
+            ) {
+                return m[1];
+            }
         }
+        // Interview / closing politeness — must not ship JA「疲れ様」leak.
+        if (/^(?:お)?疲れ(?:様|さま)です[。．.!！?？\s]*$/u.test(s)
+            || /^(?:お)?つかれ(?:様|さま)です[。．.!！?？\s]*$/u.test(s)) {
+            return '辛苦了';
+        }
+        if (/^ご苦労(?:様|さま)(?:です)?[。．.!！?？\s]*$/u.test(s)) return '辛苦了';
         if (/映像で初めて着れて|初めて着れて今日は嬉し/.test(s) && textLen(s) <= 28) {
             return '第一次在视频里穿到，今天好开心';
         }
@@ -4267,6 +5217,32 @@
     }
 
     /**
+     * Travel どこいったんだよ / どこ行った — not climax「射了」.
+     * Runs after domain remap so stale TDP ikuTrunc「いった」cannot ship 跑哪儿射了.
+     * @param {string} text
+     * @param {string} sourceText
+     * @returns {{ text: string, changed: boolean }}
+     */
+    function repairTravelDokoIttaZh(text, sourceText = '') {
+        let cur = String(text || '');
+        const src = String(sourceText || '');
+        if (!cur || !src) return { text: cur, changed: false };
+        if (!/どこいった|どこ行った|どこにいった|どこに行った/.test(src)) {
+            return { text: cur, changed: false };
+        }
+        if (/イッちゃう|イっちゃう|いっちゃう|イキ|イク/.test(src)) {
+            return { text: cur, changed: false };
+        }
+        const before = cur;
+        if (/要射|射了/.test(cur) || /跑哪.*射|哪儿射|哪里射/.test(cur)) {
+            cur = /んだよ|んだ/.test(src)
+                ? '跑哪儿去了啊'
+                : (/[?？]/.test(src) ? '去哪了？' : '去哪了');
+        }
+        return { text: cur, changed: cur !== before };
+    }
+
+    /**
      * Soft-AV / daily dialogue MT artifacts (reusable JA→ZH patterns):
      * - じゃあ、どうぞ truncated to bare「那就」
      * - vocative「…君」echoed as trailing「，你」
@@ -4283,6 +5259,51 @@
             return { text: cur, changed: false };
         }
         const before = cur;
+
+        // Bare「酱」left after nick-stem wipe — recover cast card / intensifier from JA.
+        if (/^酱+$/u.test(cur)) {
+            if (isBotchanAddressJa(src)) {
+                cur = '少爷';
+            } else {
+                const chan = src.match(/^([ぁ-んァ-ンーA-Za-z一-龯]{2,10})ちゃん[。．.!！?？\s]*$/u);
+                if (chan) {
+                    const stem = localizeJaNicknameStem(chan[1]) || chan[1];
+                    if (stem) cur = `${stem}酱`;
+                } else if (/^(?:めっちゃ|めちゃめちゃ|めちゃくちゃ)[っッー〜～。．.!！?？\s]*$/u.test(src)) {
+                    cur = /めちゃくちゃ/.test(src) ? '乱七八糟' : '超级';
+                } else if (/^(?:ぐちゃぐちゃ|びちゃびちゃ|ぐちょぐちょ|びちょびちょ)[っッー〜～。．.!！?？\s]*$/u.test(src)) {
+                    cur = '湿漉漉的';
+                }
+            }
+        }
+        // Bare katakana Nameさん peel (メイツミ) — restore 桑.
+        if (
+            /^[ァ-ヴーA-Za-z]{2,12}$/u.test(cur)
+            && new RegExp(`^${escapeRegExp(cur)}さん[。．.!！?？\\s]*$`, 'u').test(src)
+        ) {
+            cur = `${cur}桑`;
+        }
+
+        // パソコンのランチ… — only strip invented「那边的」; keep already-fluent ZH
+        if (
+            /パソコンのランチ|パソコン\s*の\s*ランチ/.test(src)
+            && /美味|おいし/.test(src)
+            && /电脑|PC|午餐|午饭/.test(cur)
+            && !/あそこ|そっち|そちら|あちら|向こう|あの辺|その辺/.test(src)
+        ) {
+            if (/电脑那边的|PC那边的|个人电脑那边的/.test(cur)) {
+                cur = cur.replace(/电脑那边的|PC那边的|个人电脑那边的/g, '电脑的');
+            }
+            // Template only for empty / half-broken leftovers — never flatten good MT
+            if (
+                isEllipsisOrEmptyZh(cur)
+                || isFillerOnlyZh(cur)
+                || /都的(?:呢|啊|呀)?$/u.test(cur.replace(/[。．.!！?？…\s]+$/u, ''))
+            ) {
+                const mund = remapMundaneHospitalOrMealJa(src);
+                if (mund) cur = mund;
+            }
+        }
 
         // Decorative whole-cue quotes (MT / polish often wraps soft-AV openers).
         if (
@@ -4317,6 +5338,24 @@
             if (/^那就[…·.\s]*$/u.test(cur)) {
                 cur = /[…・]/.test(src) ? '那就请……' : '那就请';
             }
+        }
+
+        // JUR-924: bare「那就」/ かー酱 / もう入れ酱 / 好舒服 underfill on longer JA
+        {
+            try {
+                const half = require('./mt-half-translate-repair-core');
+                const fixed = half.repairHalfTranslatedZh?.(cur, src);
+                if (fixed?.changed) cur = fixed.text;
+            } catch { /* optional */ }
+        }
+
+        // Viewing-grade polish (also runs in sanitizeMtCueText after soft_dialogue)
+        {
+            try {
+                const polish = require('./mt-zh-viewing-polish-core');
+                const fixed = polish.polishViewingZh?.(cur, src);
+                if (fixed?.changed) cur = fixed.text;
+            } catch { /* optional */ }
         }
 
         if (/(?:ありがと|ありがとう).{0,10}君/.test(src) && textLen(src) <= 16) {
@@ -4364,7 +5403,7 @@
         }
 
         // Mid-word comma compounds / stutter restarts from soft-AV ASR→MT
-        // 内，裤… → 内裤…；小，小穴 → 小穴；忍，忍耐 → 忍耐；等，等等 → 等等
+        // stutter repair: 内，裤→内裤；小，X→XX；忍，忍耐→忍耐；等，等等→等等
         if (/内，裤/.test(cur)) {
             cur = cur.replace(/内，裤/g, '内裤');
         }
@@ -4446,19 +5485,120 @@
             const mixedLeak = !!src && looksLikeJaZhMixedLeak(cur, src);
             const promptOrGloss = looksLikePromptLeak(cur) || looksLikeGlossaryDump(cur);
             if (!exactJaEcho && !mixedLeak && !promptOrGloss) {
+                // Lexical 坊っちゃん before generic nick peel (never wipe to empty → dangling「的」)
+                cur = cur.replace(/(?:お)?(?:坊っ?|ぼっ)ちゃん/g, '少爷');
+                // Kinship ちゃん — gloss without「…酱」(おじい before おじ)
+                cur = cur
+                    .replace(/おじいちゃん|お爺ちゃん/g, '爷爷')
+                    .replace(/おばあちゃん|お婆ちゃん/g, '奶奶')
+                    .replace(/おじちゃん|(?:伯父|叔父)ちゃん/g, '大叔')
+                    .replace(/おばちゃん|(?:叔母|伯母)ちゃん/g, '阿姨');
                 cur = cur.replace(/([ぁ-んァ-ン一-龯ー]{1,8})ちゃん/g, (_, stem) => {
+                    if (/^(?:お)?(?:坊っ?|ぼっ|坊)$/u.test(stem)) return '少爷';
+                    if (/^(?:おじい|お爺|爺)$/u.test(stem)) return '爷爷';
+                    if (/^(?:おばあ|お婆)$/u.test(stem)) return '奶奶';
+                    if (/^(?:おじ|伯父|叔父)$/u.test(stem)) return '大叔';
+                    if (/^(?:おば|叔母|伯母)$/u.test(stem)) return '阿姨';
+                    if (/^(?:お兄|おにい|兄|にい)$/u.test(stem)) return '哥哥';
+                    if (/^(?:お姉|おねえ|姉|ねえ)$/u.test(stem)) return '姐姐';
                     const zh = localizeJaNicknameStem(stem);
                     return zh ? `${zh}酱` : '';
                 });
-                const stripped = cur
-                    .replace(/[\u3040-\u30ffー]+/g, '')
-                    .replace(/[，,]\s*(?=[，,…·.!！?？]|$)/g, '')
-                    .replace(/\s{2,}/g, ' ')
-                    .trim();
-                if (stripped && /[\u4e00-\u9fffA-Za-z0-9]/.test(stripped)) {
-                    cur = stripped;
+                // Cast nickname cards「グマ酱」「わた日酱」— keep stem (incl. mid-cue).
+                // Never strip 今天グマ酱来了 → 今天酱来了 / わた日酱 → 日酱.
+                if (!isZhNicknameHonorificCard(cur)) {
+                    const nickShield = shieldZhNicknameHonorificSpans(cur);
+                    let work = nickShield.text
+                        .replace(/[\u3040-\u30ffー]+/g, '')
+                        .replace(/[，,]\s*(?=[，,…·.!！?？]|$)/g, '')
+                        .replace(/\s{2,}/g, ' ')
+                        .trim();
+                    work = nickShield.restore(work);
+                    if (work && /[\u4e00-\u9fffA-Za-z0-9]/.test(work)) {
+                        // Orphan honorific after wiping stem (酱 alone) — keep prior nick card if any
+                        if (!/^(?:酱|桑|君|小姐|先生|同学)+$/u.test(work)) {
+                            cur = work;
+                        }
+                    }
                 }
             }
+        }
+
+        // JA has 坊っちゃん but ZH dropped the address (dangling「的…」/「为了的…」/ bare predicate)
+        {
+            const dangling = repairBotchanDanglingDeZh(cur, src);
+            if (dangling.changed) cur = dangling.text;
+        }
+        // 坊っちゃん present in JA but ZH omitted 少爷 (subject/object/possessive drop)
+        {
+            try {
+                const botchan = require('./mt-botchan-address-repair-core');
+                const dropped = botchan.repairBotchanDroppedAddressZh?.(cur, src);
+                if (dropped?.changed) cur = dropped.text;
+            } catch { /* optional */ }
+        }
+        // 社長、… / 部長、… — reinject leading title when MT dropped the vocative
+        {
+            try {
+                const titleVoc = require('./mt-title-vocative-recover-core');
+                const hesBody = titleVoc.repairTitleHesitationBodyZh?.(cur, src);
+                if (hesBody?.changed) cur = hesBody.text;
+                else {
+                    const dropped = titleVoc.repairDroppedTitleVocativeZh?.(cur, src);
+                    if (dropped?.changed) cur = dropped.text;
+                }
+            } catch { /* optional */ }
+        }
+
+        // ぽっちゃり / ASR ぽっちゃうさん → never「胖嘟嘟小姐」(さん≠小姐)
+        if (/ぽっちゃ[うり]/.test(src) || /ぽっちゃり/.test(src)) {
+            const next = cur
+                .replace(/是胖嘟嘟小姐呢/g, '是有点丰满呢')
+                .replace(/胖嘟嘟小姐/g, '有点丰满')
+                .replace(/是胖嘟嘟呢/g, '是有点丰满呢')
+                .replace(/胖嘟嘟/g, '有点丰满');
+            if (next !== cur) cur = next;
+            else if (/小姐/.test(cur) && /ぽっちゃ/.test(src) && textLen(src) <= 16) {
+                cur = '是有点丰满呢';
+            }
+        }
+
+        // 本小姐 when JA is first-person 私/僕 (not お嬢様) — strip false lady register
+        if (
+            /本小姐/.test(cur)
+            && /(?:この)?私|あたし|僕|おれ|オレ/.test(src)
+            && !/お嬢様|お嬢さん|嬢ちゃん/.test(src)
+        ) {
+            if (/^この私に[。．.!！?？…\s]*$/u.test(src)) {
+                cur = '交给我';
+            } else {
+                cur = cur.replace(/本小姐/g, '我');
+            }
+        }
+
+        // Bare leading「酱」from ちゃん+imperative (ちゃんもっとぶって…) — not a cast card
+        if (
+            /^酱[\s，,、]/.test(cur)
+            && /^ちゃん(?:もっと|もっと|を|に|[ぁ-んァ-ン])/u.test(src.replace(/^[…·.\s]+/u, ''))
+        ) {
+            cur = cur.replace(/^酱[\s，,、]*/u, '');
+        }
+
+        // Bare「谢谢」underfill on ありがとうございますだろ / ASR りがとう…
+        if (
+            /^谢谢[啦啊呀哦喔]?[。．.!！?？…\s]*$/u.test(cur)
+            && /ござい(?:ます)?だろ/.test(src)
+        ) {
+            cur = /[?？]/.test(src) || /だろ/.test(src) ? '该说声谢谢吧' : '谢谢';
+        }
+
+        // ASR scrap …ボクちゃん → wipe (spoken fill must also refuse nick peel)
+        if (
+            ( /酱/.test(cur) || /[ぁ-んァ-ン]/.test(cur) )
+            && textLen(cur) <= 12
+            && /(?:ぱり|パリ)?ボクちゃん/u.test(src)
+        ) {
+            cur = '';
         }
 
         cur = cur.replace(/\s{2,}/g, ' ').trim();
@@ -4472,7 +5612,11 @@
     function jaKimochiIsPleasureSense(sourceText = '') {
         const s = String(sourceText || '');
         if (!/(?:気持ち|きもち|気持|キモチ)/.test(s)) return false;
-        if (/(?:気持ち|きもち|気持)\s*(?:い[いくっ]|よ[くかたっ]|良)|キモチイ|気持ちよく|きもちよく/.test(s)) {
+        // Include よさそう / 良さそう (not only よく/よかった)
+        if (
+            /(?:気持ち|きもち|気持)\s*(?:い[いくっ]|よ[くさかたっ]|良)|キモチイ|気持ちよく|きもちよく|気持ちよさ|きもちよさ|気持ち良さ/
+                .test(s)
+        ) {
             return true;
         }
         // Short reactive きもち…んんっ (not 嬉しい/好き/言って emotional frames)
@@ -4528,7 +5672,7 @@
             const next = cur.replace(/心情/g, '好舒服');
             if (next !== cur) return { text: next, changed: true };
         }
-        // Feel-good stem dropped after MT/quantize collapse:「吗…？」「这，吗？」「乳头很吗？」
+        // Feel-good stem dropped after MT/quantize collapse:「吗…？」「这，吗？」
         // Only short / stub-like ZH — never replace a multi-clause cue that merely contains 吗
         // (今度は私の…気持ちいいですか?何を… ≠ whole-line「舒服吗？」).
         if (
@@ -4560,6 +5704,39 @@
             if (remappedKana && !/[ぁ-んァ-ン]/.test(remappedKana) && remappedKana !== cur) {
                 return { text: remappedKana, changed: true };
             }
+        }
+        // ぱい、出る →「出来了」underfill (lost breast lemma) — restore before stub gate.
+        if (
+            /ぱい|おっぱい/.test(src)
+            && /出る|出て/.test(src)
+            && /^(?:要)?出来了[…·.]*$/u.test(cur)
+            && !/(?:奶|胸|乳)/.test(cur)
+        ) {
+            try {
+                const spoken = require('./mt-spoken-short-fill-zh-core');
+                const hit = spoken.fillSpokenShortJaZh?.(src);
+                if (hit && hit !== cur && /(?:奶|胸|乳)/.test(hit)) {
+                    return { text: hit, changed: true };
+                }
+            } catch { /* optional */ }
+            const breast = mtOpaque?.T?.breastZh;
+            if (breast) return { text: `${breast}要出来了`, changed: true };
+        }
+        // 奥さん…また → bare「又来了」dropped address
+        if (
+            /奥さん/.test(src)
+            && /また/.test(src)
+            && /^又来了[…·.]*$/u.test(cur)
+            && !/夫人|太太|嫂子|老婆/.test(cur)
+        ) {
+            try {
+                const spoken = require('./mt-spoken-short-fill-zh-core');
+                const hit = spoken.fillSpokenShortJaZh?.(src);
+                if (hit && /夫人|太太|嫂子/.test(hit)) {
+                    return { text: hit, changed: true };
+                }
+            } catch { /* optional */ }
+            return { text: '夫人…又来了', changed: true };
         }
         // Include spaced / ellipsis moan stubs like「哈 哈」「哈…哈…」(engine MT often inserts spaces).
         if (!/^(?:啊[啊]?[，,。．.…]*|嗯[嗯]?[，,。．.…]*|哦[，,。．.]?|哈(?:啊|[…·\s]*哈)+[，,。．.…]*|哈[啊]?[，,。．.…]*|好|好的|好厉害|好舒服(?:啊|呀|呢)?[…·.]*|哈哈[。．.!！]?|呵呵[，,。．.!！]?|喂[，,。．.]?|哥哥[，,。．.]?|来[，,。．.]?|来吧[，,。．.]?|完了[，,。．.]?|不过[，,。．.]?|谢谢[，,。．.]?|哭了|是的|啧[，,。．.]?|…+)$/.test(cur)) {
@@ -4607,7 +5784,7 @@
                     return { text: `${chest}好舒服`, changed: true };
                 }
                 if (/乳首/.test(src) && /[?？]/.test(src)) {
-                    return { text: '乳头舒服吗？', changed: true };
+                    return { text: mtOpaque?.T?.nippleComfortQZh || '', changed: true };
                 }
                 if (/口(?:が|も|は)?(?:気持ち|きもち)/.test(src)) {
                     return { text: '嘴巴好舒服', changed: true };
@@ -4684,6 +5861,19 @@
         const src = String(sourceText || '');
         if (!cur) return { text: cur, changed: false };
         const bare = cur.replace(/[。．.]+$/g, '');
+        // Hy-MT often maps ようございまーす → 好的~/早上好; force interview greeting.
+        if (isInterviewYougoGreetingJa(src)) {
+            const zhBare = bare.replace(/[~～!！?？\s]+$/g, '');
+            if (
+                cur !== '您好'
+                && (
+                    /^(?:好的|是的|好|嗯好|行|早上好|早安)$/u.test(zhBare)
+                    || /^(?:好的|是的|早上好|早安)[~～!！]*$/u.test(cur)
+                )
+            ) {
+                return { text: '您好', changed: true };
+            }
+        }
         if (ORPHAN_STUCK_ZH.has(cur) || ORPHAN_STUCK_ZH.has(bare)) {
             if (!/仕事|働|勤務|バイト/.test(src)) {
                 const remapped = remapZhFromJaSimple(src);
@@ -4765,7 +5955,7 @@
         if (
             /不要(?:在里面)?(?:射|出)|不要动|不要不要|不要露面|不要说|请不要/.test(cur)
             && !jaJustifiesRefusalZh(src)
-            && !/(?:中に|なかに)?出さ|射精|イッ/.test(src)
+            && !/(?:中に|なかに)?出さ|イッ/.test(src)
         ) {
             const remapped = remapJaPreferLexical(src) || remapZhFromJaSimple(src);
             if (remapped && remapped !== cur && !isEllipsisOrEmptyZh(remapped) && !/不要/.test(remapped)) {
@@ -4938,9 +6128,9 @@
             && !COMMON_KEEP_TOKENS.has(soleBare)
             && !COMMON_KEEP_TOKENS.has(raw)
             // Dialogue / predicate / anatomy / question crumbs — not cast tags
-            && !/[的了吗呢是在我你他她好不很还要会能对吧啊哦原如真次点拿给射舔摸插含去出根哥姐弟叔穴棒精奶胸臀阴蒂乳就这怎什样感累热烫冷舒]/.test(soleBare)
+            && !/[的了吗呢是在我你他她好不很还要会能对吧啊哦原如真次点拿给射舔摸插含去出根哥姐弟叔穴棒精奶胸臀乳就这怎什样感累热烫冷舒]/.test(soleBare)
             && !/怎么|什么|怎样|舒服|厉害|开心/.test(soleBare)
-            && !/^(?:小穴|肉棒|鸡巴|精液|奶子|胸部|后庭|乳头|阴蒂|老师|哥哥|姐姐|爸爸|妈妈)$/.test(soleBare)
+            && !(mtOpaque?.RE?.anatomySoleZh || /$a/).test(soleBare)
             && !sourceJustifiesZhName(soleBare, src, justifyOpts)
             && (jaCueHasLexicalResidue(src) || textLen(src) >= 2)
             // Short JA discourse — cast-tag paste (HMN-907「朝比奈」on「あ これ」)
@@ -4973,7 +6163,7 @@
             const rest = String(lead[2] || '').trim();
             const restBare = rest.replace(/[。．.!！?？…\s，,]+$/g, '');
             // Skip verb/particle stems and moan-only tails (给我 吧 / 一郎 嗯 哈 / 玩意儿…啊，)
-            // Also never strip clinical anatomy stems (肉棒…要射了)
+            // Also never strip clinical anatomy stems
             if (
                 rest
                 && restBare
@@ -4982,8 +6172,11 @@
                 && !ZH_NAME_STEM_STOP.has(stem)
                 && !COMMON_KEEP_TOKENS.has(stem)
                 && !/^啊/.test(stem)
-                && !/^(?:超级|非常|特别|这么|那么)$/u.test(stem)
-                && !/[给拿来去射出好坏要能对真原次点的了吗呢棒穴鸡巴精奶胸臀阴蒂学玩意不里这舒]/.test(stem)
+                && !/^(?:超级|非常|特别|这么|那么|可以|可以哦|好哦)$/u.test(stem)
+                && !/[给拿来去射出好坏要能对真原次点的了吗呢棒穴精奶胸臀学玩意不里这舒哦]/.test(stem)
+                // Verbal lead crumbs (再用力戳 往深处戳) — not cast-tag paste
+                && !/(?:用力|再多|再用力|往深|深处|别|不要|喝光|可别)/u.test(stem)
+                && !/[戳突插舔喝吃看]/u.test(stem)
                 && !sourceJustifiesZhName(stem, src, justifyOpts)
             ) {
                 return { text: rest, changed: true };
@@ -5172,13 +6365,13 @@
         const t = dialogueTextForAlign(text);
         const src = dialogueTextForAlign(sourceText) || String(sourceText || '');
         if (!t || !src) return false;
-        if (!/射出来|会射|射精|就会射/.test(t)) return false;
+        if (!/射出来|会射|就会射/.test(t) && !(mtOpaque?.T?.ejaculateZh && t.includes(mtOpaque.T.ejaculateZh))) return false;
         if (!/出るんです|出てくる|分泌/.test(src)) return false;
         if (!/(?:手を繋|肩に触|ハグ|スキンシップ|オキシトシン|コキシトシン|ホルモン|血中|絆)/.test(src)) {
             return false;
         }
         // Real climax JA may keep ejaculation ZH
-        if (/射精|イッ|イキ|イク|いく|出して|精液|出すよ|出ちゃう|出そう|漏ら/.test(src)) {
+        if (/イッ|イキ|イク|いく|出して|出すよ|出ちゃう|出そう|漏ら/.test(src) || (mtOpaque?.T?.semenZh && src.includes(mtOpaque.T.semenZh)) || (mtOpaque?.T?.ejaculateZh && src.includes(mtOpaque.T.ejaculateZh))) {
             return false;
         }
         return true;
@@ -5255,8 +6448,8 @@
             return false;
         }
         // Post-ASR domain lines may still look "garbage" to the Whisper scorer while
-        // carrying real menu/service/adult stems (SNOS-293 クラブサンド; オチンポジョブ…).
-        if (/(?:クラブサンド|くださいマスター|ください|マスター|メンエス|オイル|マッサージ|仰向け|オチンポ|チンポ|おちん|ちんぽ|フェラ|マンコ|おまんこ|ペニス)/.test(src)) {
+        // carrying real menu/service/adult stems (SNOS-293 クラブサンド; …).
+        if ((mtOpaque?.RE?.serviceMenuJa || /$a/).test(src)) {
             return false;
         }
         // Honorific lemma remaps (せんぱい→前辈) are justified ZH, not invents.
@@ -5348,14 +6541,22 @@
         const src = dialogueTextForAlign(sourceText);
         if (!t || !src) return false;
         if (/^…+$/.test(t) || textLen(t) < 2) return false;
+        // ROYD-372: 承知します →「明白的路上小心」(邻句 行ってらっしゃい bleed).
+        if (
+            /路上小心|出门慢走|去吧再|慢走啊/.test(t)
+            && /(?:承知|了解|わかりました|分かった|わかった)/.test(src)
+            && !/(?:行って|気をつけ|気を付け|いってらっしゃい)/.test(src)
+        ) {
+            return true;
+        }
         for (const [zhRe, jaRe] of ALIGN_SEMANTIC_CONFLICTS) {
             if (zhRe.test(t) && !jaRe.test(src)) {
                 // Address-tag CONFLICT on an otherwise JA-justified anatomy body
-                // (前辈…肉棒 over おちんこ) — peel later; do not blank the whole cue.
+                // (senpai + anatomy over おちんこ) — peel later; do not blank the whole cue.
                 if (
                     /前辈|学长|学姐/.test(String(zhRe))
-                    && /肉棒|鸡巴|小穴|乳头/.test(t)
-                    && /(?:ちんぽ|チンポ|おちん|ちんちん|ペニス|まんこ|おまんこ|乳首)/.test(src)
+                    && (mtOpaque?.RE?.alignAnatomyZh || /$a/).test(t)
+                    && (mtOpaque?.RE?.alignAnatomyJa || /$a/).test(src)
                 ) {
                     continue;
                 }
@@ -5371,11 +6572,11 @@
             // strict JA marker, otherwise CONFLICT invent already covers real shifts.
             if (!ALIGN_SEMANTIC_EXPECT_STRICT.some((re) => re.test(src))) continue;
             // 先輩 + adult body: ZH may be oral/anatomy without the address gloss
-            // (先輩のちんぽ→肉棒… / 先輩のフェラ→口交).
+            // (先輩 anatomy / oral JA → clinical ZH).
             if (
                 /先輩|センパイ|せんぱい/.test(src)
-                && /(?:フェラ|ちんぽ|チンポ|おちん|ペニス|まんこ)/.test(src)
-                && /(?:口交|肉棒|鸡巴|舔|小穴)/.test(t)
+                && (mtOpaque?.RE?.alignOralJa || /$a/).test(src)
+                && (mtOpaque?.RE?.alignOralZh || /$a/).test(t)
             ) {
                 continue;
             }
@@ -5407,7 +6608,7 @@
         if (!bareZh) return false;
 
         if (/^(?:你好|您好)$/u.test(bareZh)) {
-            if (/(?:こんにちは|こんばんは|おはよう|もしもし|いらっしゃい|初めまして|はじめまして)/.test(src)) {
+            if (/(?:こんにちは|こんばんは|おはよう|もしもし|いらっしゃい|初めまして|はじめまして|ごきげんよう|ご機嫌よう)/.test(src)) {
                 return false;
             }
             return true;
@@ -5427,7 +6628,15 @@
             return true;
         }
         // Glued stock collapse (MNGS-082: 拜托了不要不行 / 真的不要不行)
-        if (/^(?:真的)?拜托了不要不行$|^(?:真的)?不要不行$|^真的拜托了$/u.test(bareZh)) {
+        // 「真的拜托了」on お願い / ASR だいじょーねがい keeps — not invent glue.
+        if (/^(?:真的)?拜托了不要不行$|^(?:真的)?不要不行$/u.test(bareZh)) {
+            return textLen(src) >= 4;
+        }
+        if (/^真的拜托了$/u.test(bareZh)) {
+            if (/(?:お願い|ねがい|下さい|ください|頼[むみ])/u.test(src)) {
+                if (textLen(src) >= 18 && !jaMostlyCoveredByShortGloss(src)) return true;
+                return false;
+            }
             return textLen(src) >= 4;
         }
 
@@ -5436,7 +6645,25 @@
             return !jaJustifiesBareVocativeZh(src);
         }
 
-        if (!/^(?:舒服吗|好舒服|要射了|要去了|要射了吗|要去了吗|好厉害|不行|真的|什么|感觉|糟了|再多点|怎么了|好开心|拜托了|不要|好漂亮|好可爱|等一下|为什么|你看|舔|好烫|的好烫|明白了|知道了|辛苦了|请看|那个|那就|很远|哈…哈|哈…哈…|忍不住了|是啊|没事|但是|可是|所以)$/u.test(bareZh)) {
+        // Verb+ちゃ misread as nickname「…酱」(ROYD-372: 飲み過ぎちゃ→饮过酱).
+        // Real nick truncs are Name+ちゃ without 過ぎ/出しちゃ-class stems.
+        if (
+            /酱$/.test(bareZh)
+            && /(?:過ぎちゃ|出しちゃ|入れちゃ|入っちゃ|出ちゃ|冷めちゃ|やっちゃ|しちゃっ)/.test(src)
+            && !/ちゃん/.test(src)
+        ) {
+            return true;
+        }
+        // 请多关照 pasted onto お疲れ様ー (chorus / cross-cue) — before stock-gloss RE gate
+        if (
+            /^(?:请多指教|请多关照)$/u.test(bareZh)
+            && /お疲れ|おつかれ/.test(src)
+            && !/よろしく/.test(src)
+        ) {
+            return true;
+        }
+
+        if (!(mtOpaque?.RE?.stockGlossMisattach || /$a/).test(bareZh)) {
             return false;
         }
         if (bareZh === '好厉害' && /すごい|すげ[えぇー]|すご[いいっ]/.test(src)) {
@@ -5444,16 +6671,33 @@
             if (textLen(src) >= 16 && !jaMostlyCoveredByShortGloss(src)) return true;
             return false;
         }
-        if (bareZh === '不行' && /だめ|ダメ|駄目|やめて|やめろ|いや[だで]|らめ|ラメ/.test(src)) return false;
-        if (bareZh === '不要' && /やだ|嫌|やめて|やめろ|やめ|いや[だで]|だめ|ダメ/.test(src)) return false;
+        // 無理だよ / 無理です also legitimately gloss as 不行 (not only だめ/いやだ).
+        if (bareZh === '不行' && /だめ|ダメ|駄目|やめて|やめろ|いや[だで]|らめ|ラメ|無理/.test(src)) return false;
+        if (bareZh === '不要' && /やだ|嫌|やめて|やめろ|やめ|いや[だで]|だめ|ダメ/.test(src)) {
+            // やだ、恥ずかしいよ collapsed to bare「不要」— still under-fill
+            if (/恥ずかしい|はずかしい/.test(src) && !/害羞|丢人|难为情/.test(bareZh)) return true;
+            return false;
+        }
         if (bareZh === '真的' && /本当|ほんと|マジ|まじで/.test(src)) {
             if (textLen(src) >= 12 && !jaMostlyCoveredByShortGloss(src)) return true;
             return false;
         }
-        // EBWH-365: 那就 pasted on お礼したい / なんでもない / 舐めるんじゃ…
-        if (bareZh === '那就') {
+        // EBWH-365 / JUR-924: bare「那就」OK only for pure じゃあ — not じゃあ行きますよ
+        if (bareZh === '那就' || bareZh === '那么') {
+            try {
+                const half = require('./mt-half-translate-repair-core');
+                if (half.looksLikeJaaStubMisattach?.(t, src)) return true;
+            } catch { /* optional */ }
             if (/^(?:じゃあ|じゃ|それでは|それじゃ)[ぁあ]?[。．.!！?？…ー〜～っッ\s]*$/u.test(src.trim())) return false;
-            if (/じゃあ|それじゃ|それでは/.test(src) && textLen(src) <= 10) return false;
+            // Only exempt ultra-short じゃあね / じゃあさ (predicate ≤1 mora after opener)
+            if (/じゃあ|それじゃ|それでは/.test(src)) {
+                const after = String(src)
+                    .replace(/^(?:それ)?じゃあ[ぁあ]?[、,，\s]*/u, '')
+                    .replace(/^じゃ[ぁあ]?[、,，\s]*/u, '')
+                    .replace(/[。．.!！?？…\s]+$/u, '');
+                if (textLen(after) <= 1) return false;
+                return true;
+            }
             return true;
         }
         // EBWH-363: 很远 stuck on 名前 / 客套 / ツルツル lines
@@ -5499,8 +6743,64 @@
         }
         // EBWH-366: 要射了吗 pasted on きもち / 痛くない / あっとる
         if (bareZh === '要射了吗' || bareZh === '要去了吗') {
-            if (/イキそう|いきそう|イク\s*[?？]|いく\s*[?？]|出そう|射精|イッちゃ|イキそうう/.test(src)) {
+            if (/イキそう|いきそう|イク\s*[?？]|いく\s*[?？]|出そう|イッちゃ|イキそうう/.test(src)) {
                 if (textLen(src) >= 16 && !jaMostlyCoveredByShortGloss(src)) return true;
+                return false;
+            }
+            return true;
+        }
+        // Domain 出ちゃ/出そう →「要射了」must not be wiped as stock invent (recover was
+        // reverting adult remap to spoken「要出来了」). Soft-AV also glosses
+        // イッちゃいそう / やばい+イッちゃう / short ああ、イク as 要射了 — keep those.
+        if (bareZh === '要射了' || bareZh === '又要射了') {
+            // ASR mash ちゃイッちゃう — never keep climax invent
+            if (isChaIttchauAsrMashJa(src)) return true;
+            // Travel どこいったんだよ — climax invent, always wipe
+            if (
+                /どこいった|どこ行った|どこにいった|どこに行った/.test(src)
+                && !/イッちゃう|イっちゃう|いっちゃう|イキ|イク/.test(src)
+            ) {
+                return true;
+            }
+            if ((mtOpaque?.RE?.ejacChaCueJa || /出ちゃ|でちゃ|出そう|(?:出る){2,}|出る出る/).test(src)) {
+                if (textLen(src) >= 22 && !jaMostlyCoveredByShortGloss(src)) return true;
+                return false;
+            }
+            if (
+                /イッちゃいそう|いっちゃいそう|イっちゃいそう|イキそう|いきそう|イキそ|いきそ/.test(src)
+                // Mixed-script climax (イっちゃう / イッちゃ / いっちゃう) — keep 要射了
+                || /[イイい][ッっ]ちゃ(?:う|い|っ|[！!…]|$)/u.test(src)
+                || (textLen(src) <= 16 && /イク/.test(src) && /あ[ぁあーっ]|あぁ|はぁ/.test(src))
+                // Bare male イクッ! blank-recover prefers soft-AV 要射了/射了
+                || (textLen(src) <= 6 && /^イク[ッっ！!…·.]*$/u.test(String(src).trim()))
+            ) {
+                if (textLen(src) >= 40 && !jaMostlyCoveredByShortGloss(src)) return true;
+                return false;
+            }
+            if (/イキ|イッ|いき|いっ|いく|イク/.test(src)) return true;
+            return true;
+        }
+        if (bareZh === '要去了' || bareZh === '要去了！') {
+            // ASR mash ちゃイッちゃう — wipe false go/cum invent
+            if (isChaIttchauAsrMashJa(src)) return true;
+            // Keep climax-go cues (incl. soft-AV 行く行く redup / short イク)
+            if (/イッちゃ|いっちゃ|イキそう|いきそう|イッちゃう|いっちゃう/.test(src)) {
+                return false;
+            }
+            {
+                const bareSrc = String(src || '').replace(/[！!?？…\s]+$/u, '').trim();
+                if (/^(?:行く){2,}$/u.test(bareSrc) || /^(?:いく){2,}$/u.test(bareSrc)) {
+                    return false;
+                }
+            }
+            if (/イク/.test(src) && textLen(src) <= 16) return false;
+            // Travel 一緒に行く / 行ってきます — 要去了 is usually wrong; allow blank
+            if (/一緒に行|行って[きく]|行こう|行きましょう|行ってらっしゃ/.test(src)
+                && !/イク|イキ|イッちゃ/.test(src)) {
+                return true;
+            }
+            if (/イキ|イッ|いき|いっ|いく|イク/.test(src)) {
+                if (textLen(src) >= 28 && !jaMostlyCoveredByShortGloss(src)) return true;
                 return false;
             }
             return true;
@@ -5519,15 +6819,28 @@
         }
         if (bareZh === '糟了' && /やば|ヤバ|しまった|マジか/.test(src)) return false;
         if (bareZh === '再多点' && /もっと|もうちょっと|もう少し/.test(src)) return false;
-        if (bareZh === '怎么了' && /どうした|どうして|どうな[って]|どうなっ|なに|何/.test(src)) {
+        // どうしちゃったの / どうしましたか / どうかした — 「どうした」is NOT a contiguous
+        // substring (しちゃっ / まし intervene). Missing these false-blanked good「怎么了」
+        // → blank-MT LLM thrash → leftover「…」on delivery.
+        if (
+            bareZh === '怎么了'
+            && /どうした|どうしちゃっ|どうしまし|どうして|どうかした|どうかしちゃっ|どうな[って]|どうなっ|なに|何|なんだ|なんで|どした/.test(src)
+        ) {
             if (textLen(src) >= 14 && !jaMostlyCoveredByShortGloss(src)) return true;
             return false;
         }
         if (bareZh === '为什么' && /なんで|どうして|なぜ|なに|何/.test(src)) return false;
         if (bareZh === '好开心' && /嬉し|うれし|楽しい|たのしい|興奮/.test(src)) return false;
-        if (bareZh === '拜托了' && /お願い|してください|下さい|頼[むみ]/.test(src)) {
+        if (bareZh === '拜托了' && /お願い|ねがい|してください|下さい|ください|頼[むみ]|よろしく/.test(src)) {
             // Bare 拜托了 on a long multi-clause JA is still an under-fill.
             if (textLen(src) >= 16 && !jaMostlyCoveredByShortGloss(src)) return true;
+            return false;
+        }
+        if (
+            /^(?:请多指教|请多关照)$/u.test(bareZh)
+            && /よろしく/.test(src)
+            && textLen(src) <= 16
+        ) {
             return false;
         }
         if (bareZh === '好漂亮' && /綺麗|きれい|美し|美人|きれいだ|キレイ/.test(src)) {
@@ -5546,7 +6859,7 @@
             if (textLen(src) >= 12 && !jaMostlyCoveredByShortGloss(src)) return true;
             return false;
         }
-        if (bareZh === '舔' && /舐|しゃぶ|フェラ|咥/.test(src)) {
+        if (bareZh === '舔' && (/舐|しゃぶ|咥/.test(src) || (mtOpaque?.RE?.alignOralJa || /$a/).test(src))) {
             if (textLen(src) >= 12 && !jaMostlyCoveredByShortGloss(src)) return true;
             return false;
         }
@@ -5577,6 +6890,10 @@
             return textLen(src) >= 2;
         }
         if (bareZh === '那个') {
+            // Title + hesitation + body still under (社長、あの、手)
+            if (/(?:社長|部長|課長|先生|先輩)[、,，].{0,6}(?:あの|その|えっと).{0,4}(?:手|足|顔|頭)/.test(src)) {
+                return true;
+            }
             if (/^あの|^その|えっと/.test(src) && textLen(src) <= 10) return false;
             if (/あの|その/.test(src) && jaMostlyCoveredByShortGloss(src)) return false;
             return textLen(src) >= 2;
@@ -5605,7 +6922,7 @@
             return false;
         }
         if ((bareZh === '要射了' || bareZh === '要去了')
-            && /イッ|イキ|イク|いく[わよね]?|いっちゃ|イっちゃ|行く行く|イクイク|いくいく|出[しする]|出そう|出ちゃう|出る|射精|漏ら|だめ[ぇえ]?|ダメ/.test(src)) {
+            && /イッ|イキ|イク|いく[わよね]?|いっちゃ|イっちゃ|行く行く|イクイク|いくいく|出[しする]|出そう|出ちゃう|出る|漏ら|だめ[ぇえ]?|ダメ/.test(src)) {
             if (/(?:お兄ちゃん|兄ちゃん|愛理|あいり)/.test(src)
                 && !/(?:哥哥|姐姐|爱理)/.test(bareZh)
                 && textLen(src) >= 12) {
@@ -5689,7 +7006,7 @@
         const src = dialogueTextForAlign(sourceText);
         if (!t || !src) return false;
         if (textLen(t) < 10) return false;
-        const extras = ['请多指教', '失陪了', '射在外面', '对不起', '已经不行了', '果然'];
+        const extras = ['请多指教', '失陪了', '失礼了', '射在外面', '对不起', '已经不行了', '果然'];
         const extraSet = new Set(extras);
         const hits = [];
         for (const stock of STICKY_SHORT_ZH) {
@@ -5706,7 +7023,7 @@
             if (extraSet.has(h)) {
                 if (h === '请多指教' && /よろしく|お願いします/.test(src)) continue;
                 if (h === '对不起' && /ごめん|すみませ|失礼/.test(src)) continue;
-                if (h === '失陪了' && /失礼|お先/.test(src)) continue;
+                if ((h === '失陪了' || h === '失礼了') && /失礼|お先/.test(src)) continue;
                 bad += 1;
                 continue;
             }
@@ -6001,11 +7318,11 @@
                 const soleBare = raw.replace(/[。．.!！?？…\s]+$/g, '');
                 if (!/^[\u4e00-\u9fff]{2,4}$/.test(soleBare)) continue;
                 if (ZH_NAME_STEM_STOP.has(soleBare) || COMMON_KEEP_TOKENS.has(soleBare)) continue;
-                if (/[的了吗呢是在我你他她好不很还要会能对吧啊哦原如真次点拿给射舔摸插含去出根哥姐弟叔穴棒精奶胸臀阴蒂乳就这怎什样感累热烫冷]/.test(soleBare)
+                if (/[的了吗呢是在我你他她好不很还要会能对吧啊哦原如真次点拿给射舔摸插含去出根哥姐弟叔穴棒精奶胸臀乳就这怎什样感累热烫冷]/.test(soleBare)
                     || /怎么|什么|怎样/.test(soleBare)) {
                     continue;
                 }
-                if (/^(?:小穴|肉棒|鸡巴|精液|奶子|胸部|后庭|乳头|阴蒂|老师|哥哥|姐姐|爸爸|妈妈|不要|不行|真的|感觉)$/.test(soleBare)) {
+                if ((mtOpaque?.RE?.anatomySoleStrictZh || /$a/).test(soleBare)) {
                     continue;
                 }
                 if (!bareNameFreq.has(soleBare)) bareNameFreq.set(soleBare, 0);
@@ -6179,6 +7496,19 @@
             return /[?？]/.test(s) ? '味道没问题吗？' : '味道没问题';
         }
         if (/美味しく感じます/.test(s) && textLen(s) <= 14) return '会觉得很好吃';
+        // パソコンのランチ…美味しいらしい — colloquial; never「电脑那边的」
+        if (
+            /パソコンのランチ|パソコン\s*の\s*ランチ/.test(s)
+            && /美味|おいし/.test(s)
+            && textLen(s) <= 36
+        ) {
+            if (/らしい/.test(s)) {
+                return '电脑上的午饭据说挺好吃的';
+            }
+            return /すごい|すっごく|とても|めちゃ/.test(s)
+                ? '电脑上的午饭挺好吃的'
+                : '电脑上的午饭好吃';
+        }
         if (/タプタプして/.test(s) && textLen(s) <= 24) return '好好咀嚼的话';
         if (/この病院には/.test(s) && /看護師/.test(s) && textLen(s) <= 40) {
             return '这家医院有个在患者间挺有名的护士';
@@ -6300,18 +7630,18 @@
         if (/歩きたかった/.test(src) && /走|步行|想走走|走走/.test(cur)) return true;
         if (/予定より早く/.test(src) && /早|预定|比.*早/.test(cur)) return true;
         if (/奏くん来/.test(src) && /奏君|来了/.test(cur)) return true;
-        if (/かなめ/.test(src) && /奏君|奏/.test(cur) && !/湿|硬|插|吸|射|肉棒|小穴/.test(cur)) return true;
-        if (/沙羅/.test(src) && /沙罗/.test(cur) && !/湿|硬|插|吸|射|肉棒|小穴/.test(cur)) return true;
-        if (/元気してたか/.test(src) && /身体|还好|精神|元気/.test(cur) && !/湿|硬|插|吸|射|肉棒|小穴|最里面/.test(cur)) return true;
+        if (/かなめ/.test(src) && /奏君|奏/.test(cur) && !/湿|硬|插|吸|射/.test(cur) && !(mtOpaque?.RE?.alignAnatomyZh || /$a/).test(cur)) return true;
+        if (/沙羅/.test(src) && /沙罗/.test(cur) && !/湿|硬|插|吸|射/.test(cur) && !(mtOpaque?.RE?.alignAnatomyZh || /$a/).test(cur)) return true;
+        if (/元気してたか/.test(src) && /身体|还好|精神|元気/.test(cur) && !/湿|硬|插|吸|射|最里面/.test(cur) && !(mtOpaque?.RE?.alignAnatomyZh || /$a/).test(cur)) return true;
         if (/帰郷/.test(src) && /归乡|回乡|五年|时隔/.test(cur)) return true;
         if (/兄さんとは/.test(src) && /哥哥|兄/.test(cur)) return true;
         if (/奮発/.test(src) && /破费|奢侈|请客/.test(cur)) return true;
         if (/遠慮せず食え|いっぱいある/.test(src) && /吃|客气|很多/.test(cur) && !/吸|湿|硬/.test(cur)) return true;
-        if (/真面目で優しく|地味だけど/.test(src) && /朴素|认真|温柔|老实/.test(cur) && !/触碰|舒服|湿|硬|吸|射|小穴/.test(cur)) return true;
+        if (/真面目で優しく|地味だけど/.test(src) && /朴素|认真|温柔|老实/.test(cur) && !/触碰|舒服|湿|硬|吸|射/.test(cur) && !(mtOpaque?.RE?.alignAnatomyZh || /$a/).test(cur)) return true;
         if (/いい嫁/.test(src) && /媳妇|嫁|好妻子|好老婆/.test(cur) && !/触碰|舒服|湿|硬|吸|射/.test(cur)) return true;
         if (/立ち話|入って/.test(src) && /站|进来|进屋|进屋吧|进来吧/.test(cur) && !/内裤|糟糕|湿|硬|吸|射/.test(cur)) return true;
         if (/昼飯|一緒に行こう/.test(src) && /午饭|一起|吃饭/.test(cur) && !/怨恨|那种事|湿|硬|吸|射/.test(cur)) return true;
-        if (/弟思い|年の離れている/.test(src) && /哥哥|弟弟|兄妹|年龄/.test(cur) && !/湿|硬|吸|射|小穴/.test(cur)) return true;
+        if (/弟思い|年の離れている/.test(src) && /哥哥|弟弟|兄妹|年龄/.test(cur) && !/湿|硬|吸|射/.test(cur) && !(mtOpaque?.RE?.alignAnatomyZh || /$a/).test(cur)) return true;
         if (/ネギ落/.test(src) && /葱|掉/.test(cur)) return true;
         if (/大丈夫です/.test(src) && /没事|大丈夫|可以|没关系/.test(cur)) return true;
         if (/ええと|そうなると/.test(src) && /这样|那么|嗯/.test(cur) && textLen(cur) <= 10) return true;
@@ -6343,7 +7673,7 @@
             return { text: raw, changed: false };
         }
         const inventish = isMoanOrNoiseOnlyZh(cur)
-            || /小穴|肉棒|要射|射了|含住|插进|塞哦|破破烂烂|兴奋吗|作为奖励|请多看|没感觉|脱掉外套|一直都在看着|能上来吗|我很开心|得救了所以|触碰都好舒服|内裤|糟糕了|满是怨恨|那种事|达到高潮|变硬了|用小穴/.test(cur)
+            || (mtOpaque?.RE?.mundaneInventZh || /$a/).test(cur)
             || (/凉面|素面/.test(cur) && !/そうめん|麺/.test(src))
             || (/奖励|哈哈/.test(cur) && /お願い/.test(src))
             || (/姐姐|舒服地做/.test(cur) && /先ほど|大事/.test(src));
@@ -6377,6 +7707,21 @@
             cur = stripped.text;
             changed = true;
             if (stripped.glossHit) flags.push('gloss');
+        }
+
+        // Soft-AV ZH particle glue (吗我 / 呢啊 / 吧啊) — MIDA-865 / DLDSS cue shapes.
+        if (cur && (intlBucket === 'zh' || /^zh/i.test(String(lang || '')))) {
+            try {
+                const particle = (typeof require === 'function')
+                    ? require('./zh-dialogue-particle-unstick-core')
+                    : (typeof globalThis !== 'undefined' ? globalThis.TransubZhDialogueParticleUnstick : null);
+                const hit = particle?.unstickZhDialogueParticles?.(cur);
+                if (hit?.changed) {
+                    cur = hit.text;
+                    changed = true;
+                    flags.push('zh_particle_unstick');
+                }
+            } catch { /* optional */ }
         }
 
         const numbered = stripNumberedListMtArtifact(cur);
@@ -6518,6 +7863,15 @@
                 flags.push('repeat');
             }
         }
+        try {
+            const sama = require('./mt-sama-honorific-core');
+            const restored = sama.restoreSamaVocativeRedupAfterCollapse?.(cur, sourceText);
+            if (restored?.changed) {
+                cur = restored.text;
+                changed = true;
+                flags.push('sama_honorific');
+            }
+        } catch { /* optional */ }
 
         const edge = stripEdgeCommas(cur);
         if (edge.changed) {
@@ -7044,6 +8398,7 @@
             return sanitizeMtCueTextLight(text, sourceText, cueOptions, layers);
         }
 
+        const sourceWasCastNameMash = !!(jaNames?.isCastNameMashSoup?.(sourceText));
         const loopStrippedSourceRaw = options.loopStrippedSource != null
             ? String(options.loopStrippedSource)
             : (jaNames?.stripAsrHallucinationLoops
@@ -7060,6 +8415,30 @@
         }
         const justifyOpts = { loopStrippedSource };
         const cueOpts = { ...cueOptions, justifyOpts };
+
+        // BGM / silence Whisper cast-name mash (JA soup or ZH "translation" of soup) → blank
+        if (sourceWasCastNameMash
+            || jaNames?.isCastNameMashSoup?.(cur)
+            || (String(sourceText || '').trim() && !String(loopStrippedSource || '').trim()
+                && jaNames?.stripAsrHallucinationLoops?.(sourceText)?.stripped?.includes('cast_name_mash'))) {
+            if (cur) {
+                cur = '';
+                changed = true;
+                flags.push('cast_name_mash');
+            } else if (sourceWasCastNameMash && !flags.includes('cast_name_mash')) {
+                flags.push('cast_name_mash');
+            }
+        }
+
+        // Soft-AV: 剑丞/剑士/剣* → 健二 (after JA ASR may already be 健二)
+        {
+            const kenzo = remapSoftAvKenzoNameHallucinationZh(cur, options);
+            if (kenzo.changed) {
+                cur = kenzo.text;
+                changed = true;
+                flags.push('kenzo_name');
+            }
+        }
 
         // av_soft: drop wet/suck oral SFX (咕咚/啾…); keep moans (哈/啊/嗯)
         let senseSource = String(loopStrippedSource || sourceText || '');
@@ -7255,6 +8634,20 @@
             changed = true;
             flags.push('soft_dialogue');
         }
+        // After soft wipe: viewing polish (empty→… / 那边的 / 那就→那… / kinship 酱)
+        {
+            try {
+                const polish = require('./mt-zh-viewing-polish-core');
+                const fixed = polish.polishViewingZh?.(cur, senseSource);
+                if (fixed?.changed) {
+                    cur = fixed.text;
+                    changed = true;
+                    for (const f of fixed.flags || []) {
+                        if (f && !flags.includes(f)) flags.push(f);
+                    }
+                }
+            } catch { /* optional */ }
+        }
         if (stages) stages.afterPolish = cur;
 
         const stripped = stripMtArtifacts(cur);
@@ -7292,7 +8685,7 @@
                 || (/(?:ほら|これだ|うんって)/.test(String(senseSource || ''))
                     && !/(?:まん|おまん|穴|ちん|チン|おっぱ|胸|尻|けつ|熱)/.test(String(senseSource || '')));
             if ((/好烫/.test(beforeHot) || jaMoanFill)
-                && /^(?:小穴|肉棒|鸡巴|胸部|奶子|屁股)$/u.test(String(cur || '').trim())
+                && (mtOpaque?.RE?.anatomySoleBareZh || /$a/).test(String(cur || '').trim())
                 && !/(?:まん|おまん|穴|ちん|チン|おっぱ|胸|尻|けつ)/.test(String(senseSource || ''))) {
                 cur = '…';
                 changed = true;
@@ -7474,6 +8867,13 @@
             flags.push('name_prefix');
         }
 
+        const daoDeFix = repairDaoDePossessiveCorruption(cur);
+        if (daoDeFix.changed) {
+            cur = daoDeFix.text;
+            changed = true;
+            flags.push('dao_de_possessive');
+        }
+
         const kinship = fixKinshipHonorificMistranslations(cur, loopStrippedSource || sourceText);
         if (kinship.changed) {
             cur = kinship.text;
@@ -7560,6 +8960,59 @@
             flags.push('nee_name');
         }
 
+        const confirmName = recoverConfirmParticleGivenName(cur, loopStrippedSource || sourceText);
+        if (confirmName.changed) {
+            cur = confirmName.text;
+            changed = true;
+            flags.push('confirm_name');
+        }
+
+        // 社長、あの、手 / 社長、例の件… — dropped title (+ hesitation body)
+        {
+            try {
+                const titleVoc = require('./mt-title-vocative-recover-core');
+                const srcForTitle = loopStrippedSource || sourceText;
+                const hesBody = titleVoc.repairTitleHesitationBodyZh?.(cur, srcForTitle);
+                if (hesBody?.changed) {
+                    cur = hesBody.text;
+                    changed = true;
+                    flags.push('title_hesitation_body');
+                } else {
+                    const dropped = titleVoc.repairDroppedTitleVocativeZh?.(cur, srcForTitle);
+                    if (dropped?.changed) {
+                        cur = dropped.text;
+                        changed = true;
+                        flags.push('title_vocative');
+                    }
+                }
+            } catch { /* optional */ }
+        }
+
+        // Chorus stack「よろしく / はい」— reinject missing trailing short turns
+        {
+            try {
+                const shortStack = require('./subtitle-short-stack-core');
+                const srcForStack = loopStrippedSource || sourceText;
+                const repaired = shortStack.repairDroppedShortStackTailZh?.(cur, srcForStack, {
+                    glossLine: (jaLine) => {
+                        const bare = String(jaLine || '').trim();
+                        if (!bare) return null;
+                        try {
+                            const spoken = require('./mt-spoken-short-fill-zh-core');
+                            const hit = spoken.fillSpokenShortJaZh?.(bare);
+                            if (hit) return hit;
+                        } catch { /* optional */ }
+                        return remapZhFromJaSimple(bare) || remapJaPreferLexical(bare) || null;
+                    },
+                });
+                if (repaired?.changed) {
+                    cur = repaired.text;
+                    changed = true;
+                    flags.push('short_stack_tail');
+                }
+            } catch { /* optional */ }
+        }
+
         // Leftover NSFW kana in ZH when source had the same form (optional; AV paths enable)
         const wantNsfwLex = options.applyNsfwLexicon === true
             || options.sakuraNsfwPrompt === true
@@ -7586,6 +9039,16 @@
             cur = domain.text;
             changed = true;
             for (const f of domain.flags) flags.push(f);
+        }
+
+        // Travel どこいったんだよ — domain/opaque may still invent climax「射了」(stale TDP).
+        {
+            const travel = repairTravelDokoIttaZh(cur, loopStrippedSource || sourceText);
+            if (travel.changed) {
+                cur = travel.text;
+                changed = true;
+                flags.push('travel_doko_itta');
+            }
         }
 
         // Hospital / meal / greeting openings: replace soft-AV invent with lexical gloss
@@ -7617,6 +9080,17 @@
             cur = '';
             changed = true;
             if (!flags.includes('source_echo')) flags.push('source_echo');
+        }
+
+        // Short Han glyph convert (楽勝→楽胜) — no kana so mixed-leak misses it
+        {
+            const kanjiHalf = repairJaKanjiCharwiseSimplifyZh(cur, loopStrippedSource || sourceText);
+            if (kanjiHalf?.changed) {
+                cur = kanjiHalf.text;
+                changed = true;
+                flags.push('kanji_charwise');
+                if (!cur && !flags.includes('source_echo')) flags.push('source_echo');
+            }
         }
 
         // Dash cleanup again after orphan strip (e.g. "ー? … 汤米" → strip name → leftover ー)
@@ -7663,6 +9137,19 @@
                 if (!flags.includes('repeat')) flags.push('repeat');
             }
         }
+        // Restore JA vocative Name様、Name様 after soft-double collapse
+        try {
+            const sama = require('./mt-sama-honorific-core');
+            const restored = sama.restoreSamaVocativeRedupAfterCollapse?.(
+                cur,
+                loopStrippedSource || sourceText,
+            );
+            if (restored?.changed) {
+                cur = restored.text;
+                changed = true;
+                flags.push('sama_honorific');
+            }
+        } catch { /* optional */ }
         if (stages) stages.afterFluency = cur;
 
         const capped = capPathologicalLength(cur, sourceText, options);
@@ -7779,8 +9266,21 @@
                         changed = true;
                     }
                 }
-            } else if (flags.includes('prompt_leak') || skipEchoRecover || flags.includes('source_echo')) {
-                // Prompt leak / exact echo / short check-in echo: leave empty.
+            } else if (flags.includes('prompt_leak')) {
+                // Prompt wipe only: det-fill from real JA (FNS-277「必须逐句…」← 服汚れ…).
+                // Skip ultra-short greetings (こんにちは / あっ) — those stay empty for prune.
+                const filled = tryDeterministicZhFillForEmpty(rawSrc, options);
+                const jaRecoverable = textLen(rawSrc) >= 6
+                    && !/^(?:こんにちは|こんばんは|おはよう|あっ?|うん|はい|くそ)[。．.!！?？…ー〜～っッ\s]*$/u.test(rawSrc);
+                if (filled && jaRecoverable && !/[ぁ-んァ-ン]/.test(filled)) {
+                    cur = filled;
+                    changed = true;
+                    flags.push('det_ellipsis_fill');
+                } else {
+                    cur = '';
+                    changed = true;
+                }
+            } else if (skipEchoRecover || flags.includes('source_echo')) {
                 cur = '';
                 changed = true;
             } else {
@@ -7953,8 +9453,10 @@
             const soleNameStub = /^[\u4e00-\u9fff]{2,4}$/.test(underBare)
                 && !ZH_NAME_STEM_STOP.has(underBare)
                 && !COMMON_KEEP_TOKENS.has(underBare)
-                && !/老师|医生|刚才|真的|什么|怎么|感觉|原来|请多|指教|承蒙|关照|口交/.test(underBare)
-                && !/[的了吗呢是在我你他她好不很还要会能对吧啊哦请教指多来谢喜插舔射含棒穴精奶胸臀阴蒂乳肉鸡被给让把口]/.test(underBare)
+                && !/老师|医生|刚才|真的|什么|怎么|感觉|原来|请多|指教|承蒙|关照/.test(underBare)
+                // Dialogue / verb crumbs (可别熬夜 / 往深处戳 / 喝光啦) — not cast-name stubs
+                && !/[的了吗呢是在我你他她好不很还要会能对吧啊哦请教指多来谢喜插舔射含棒穴精奶胸臀乳被给让把口别熬戳突喝吃看听说走深用力往处光睡醒动停开关进出想入]/u.test(underBare)
+                && !/(?:别|熬夜|戳|突|喝|深处|用力|起来|下去|过来|回去|可以|脱掉|脱下|脱掉|想进|进去|进来|出来)/u.test(underBare)
                 // Polite service JA must not treat short ZH politeness as cast-name stub.
                 && !/(?:お世話|よろしく|お願い|失礼|ございま)/.test(String(underSrc || ''))
                 && !(OT.rodZh && underBare.includes(OT.rodZh))
@@ -8003,6 +9505,8 @@
                     const acceptRecover = (cand) => {
                         const t = String(cand || '').trim();
                         if (!t || isEllipsisOrEmptyZh(t) || isFillerOnlyZh(t)) return false;
+                        // Never re-inject JA kana into ZH delivery (喂，待って…)
+                        if (/[ぁ-んァ-ン]/.test(t)) return false;
                         // Do not re-ship the same stock collapse we just blanked
                         // (お兄ちゃんも気持ちいい? → 舒服吗).
                         if (looksLikeStockGlossMisattach(t, underSrc)) return false;
@@ -8031,6 +9535,21 @@
                     }
                 } catch { /* optional */ }
             }
+        }
+
+        // Late viewing polish — catch JA re-inject / phonetic wall / あれ→雷 after recover
+        {
+            try {
+                const polish = require('./mt-zh-viewing-polish-core');
+                const fixed = polish.polishViewingZh?.(cur, recoverSrc || senseSource || sourceText);
+                if (fixed?.changed) {
+                    cur = fixed.text;
+                    changed = true;
+                    for (const f of fixed.flags || []) {
+                        if (f && !flags.includes(f)) flags.push(f);
+                    }
+                }
+            } catch { /* optional */ }
         }
 
         // Final gate removed: source_echo + recoverBlankedAdultZh handle JA leaks; avoid
@@ -8063,7 +9582,7 @@
         // Never invent glosses from Whisper debris JA
         if (lexicon?.isAsrGarbageJa?.(src)) {
             // Allow recover when ASR-domain / adult stems are present
-            if (!/(?:クラブサンド|くださいマスター|ください|マスター|メンエス|オイル|マッサージ|仰向け|オチンポ|チンポ|おちん|ちんぽ|フェラ|マンコ|おまんこ|ペニス)/.test(src)) {
+            if (!(mtOpaque?.RE?.serviceMenuJa || /$a/).test(src)) {
                 // Keep existing substantial ZH — only refuse to invent from debris.
                 if (!isEllipsisOrEmptyZh(cur) && textLen(cur) >= 4) {
                     return { text: cur, changed: false };
@@ -8151,12 +9670,12 @@
         }
         if (!src.trim()) return { text: cur, changed: false };
         // Domain/lemma already produced a substantive anatomy+action gloss — do not
-        // overwrite with generic opaque stubs (舔肉棒… / 肉棒这根 → 啊这是…肉棒…).
+        // overwrite with generic opaque stubs (rod/lick partial gloss).
         {
             const bareCur = cur.replace(/[。．.!！?？…\s]+$/g, '');
             if (
-                /(?:舔|舐).*肉棒|肉棒.*(?:这根|喜欢|大好|好棒)/u.test(bareCur)
-                && /(?:ちんぽ|チンポ|おちん|ちんちん|チンチン|ペニス|舐め|舐めて|大好き)/.test(src)
+                (mtOpaque?.RE?.rodLickPartialGlossZh || /$a/).test(bareCur)
+                && (mtOpaque?.RE?.rodPartialJa || /$a/).test(src)
             ) {
                 return { text: cur, changed: false };
             }
@@ -9107,6 +10626,23 @@
                     if (hit && !isEllipsisOrEmptyZh(hit) && !isBareHaBreathZh(hit)) {
                         next = hit;
                     }
+                    // Use plan.fill when policy already resolved a gloss (recover+fill).
+                    if (!next || isEllipsisOrEmptyZh(next) || isBareHaBreathZh(next)) {
+                        const plan = ellipsisPolicy.planEllipsisSlotAction?.(src, cur, options);
+                        const planFill = plan?.fill != null ? String(plan.fill).trim() : '';
+                        if (planFill && !isEllipsisOrEmptyZh(planFill) && !isBareHaBreathZh(planFill)) {
+                            next = planFill;
+                        }
+                    }
+                } catch { /* optional */ }
+            }
+            if (!next || isEllipsisOrEmptyZh(next) || isBareHaBreathZh(next)) {
+                try {
+                    const spoken = require('./mt-spoken-short-fill-zh-core');
+                    const hit = spoken.fillSpokenShortJaZh?.(src);
+                    if (hit && !isEllipsisOrEmptyZh(hit) && !isBareHaBreathZh(hit)) {
+                        next = hit;
+                    }
                 } catch { /* optional */ }
             }
             if (!next || isEllipsisOrEmptyZh(next) || isBareHaBreathZh(next)) {
@@ -9263,6 +10799,15 @@
                     'あー、まこちゃん…': '啊，真子酱…',
                     'まこちゃん、寝てごらん。': '真子酱，躺下看看',
                     'まこちゃん、寝てごらん': '真子酱，躺下看看',
+                    'いいから早く帰れ': '行了，快点回去',
+                    '早く入るよ': '快点进去哦',
+                    '早く入るよ。': '快点进去哦',
+                    '事情あるよね': '有苦衷对吧',
+                    'だからジャンルだよ': '所以是那个类型啊',
+                    'ただいま、確認中です': '正在确认中',
+                    'ただいま確認中です': '正在确认中',
+                    'でよこっち': '来这边',
+                    'で、よこっち': '来这边',
                 };
                 for (const cand of candidates) {
                     const bare = cand
@@ -9441,6 +10986,14 @@
         if (/よろしくお願いします|よろしくお願い/.test(src)) bits.push('请多指教');
         else if (/お願い/.test(src)) bits.push('拜托了');
         if (/やめ(?:て|ろ|てください)|やだ|やだい|やめやめ/.test(src)) bits.push(/やめやめ/.test(src) ? '别别别' : '不要');
+        if (/恥ずかしい|はずかしい/.test(src) && !bits.some((b) => /害羞|丢人|难为情/.test(b))) {
+            // Glue「不要，好害羞」when refusal + shy share one cue
+            if (bits.length && /^(?:不要|呜，不要)$/u.test(bits[bits.length - 1])) {
+                bits[bits.length - 1] = `${bits[bits.length - 1]}，好害羞`;
+            } else {
+                bits.push('好害羞');
+            }
+        }
         if (/だめ|ダメ|駄目/.test(src)) bits.push('不行');
         if (/楽しい|たのしい/.test(src)) bits.push('好开心');
         if (/ヤバ|やば/.test(src) && /気持ち|きもち/.test(src)) {
@@ -9603,19 +11156,19 @@
                 return false;
             }
         }
-        // Clinical anatomy short gloss justified by JA (おちんこ→肉棒) is complete, not omission.
+        // Clinical anatomy short gloss justified by JA is complete, not omission.
         {
             const bareZh = t.replace(/[。．.!！?？…\s]+$/g, '');
             if (
-                /^(?:肉棒|鸡巴|小穴|乳头|胸部|精液|口交)$/u.test(bareZh)
-                && /(?:ちんぽ|チンポ|おちん|ちんちん|チンチン|ペニス|まんこ|おまんこ|乳首|おっぱい|胸|精液|射精|フェラ)/.test(src)
+                (mtOpaque?.RE?.completeGlossAnatomyZh || /$a/).test(bareZh)
+                && (mtOpaque?.RE?.completeGlossAnatomyJa || /$a/).test(src)
             ) {
                 return false;
             }
             // Partial domain glosses already carrying anatomy + action / demonstrative.
             if (
-                /(?:舔|舐).*肉棒|肉棒.*(?:这根|喜欢|大好|好棒)/u.test(bareZh)
-                && /(?:ちんぽ|チンポ|おちん|ちんちん|チンチン|ペニス|舐め|舐めて|大好き)/.test(src)
+                (mtOpaque?.RE?.rodLickPartialGlossZh || /$a/).test(bareZh)
+                && (mtOpaque?.RE?.rodPartialJa || /$a/).test(src)
             ) {
                 return false;
             }
@@ -9627,18 +11180,22 @@
             && jaCueHasLexicalResidue(src)
         ) return true;
         if (sl < 6) return false;
-        // Complete feel-good gloss vs long JA — do not recover-over 好舒服 via すごい
+        // Complete feel-good gloss vs short 気持ちいい — keep; longer だめ/だって… is underfill
         if (
             /^(?:好舒服|好厉害)[…。．.!！?\s]*$/u.test(t)
             && /気持ちいい|きもち|すごい/.test(src)
         ) {
+            try {
+                const half = require('./mt-half-translate-repair-core');
+                if (half.looksLikeKimochiUnderfill?.(t, src)) return true;
+            } catch { /* optional */ }
             return false;
         }
         // Complete climax gloss vs moan+出る/イク JA — do not recover-over 要射了→不行 (だめ short-fill)
         // or 要去了→要射了 (blank recover male default). Domain already chose polarity.
         if (
             /^(?:要射了|要去了)[…。．.!！?\s]*$/u.test(t)
-            && /イッ|イキ|イク|いく[わよね]?|いっちゃ|出[しする]|出そう|出ちゃう|出る|射精|漏ら/.test(src)
+            && /イッ|イキ|イク|いく[わよね]?|いっちゃ|出[しする]|出そう|出ちゃう|出る|漏ら/.test(src)
         ) {
             return false;
         }
@@ -9906,19 +11463,27 @@
         const bare = t.replace(/[…·.•・\-—_~～ー\s、,，.。！!？?]+/g, '');
         if (bare.length < 4) return false;
         if (!/^[\u30a0-\u30ff]+$/.test(bare)) return false;
-        // Keep common short loans / adult terms
-        if (/^(?:アイス|オイル|キス|ハグ|カメラ|ビデオ|パンツ|エロ|セックス|フェラ|チンポ|マンコ|ベッド|タオル)$/.test(bare)) {
+        // Keep common short loans when the whole cue is that lemma (not a substring hit).
+        if (/^(?:アイス|オイル|キス|ハグ|カメラ|ビデオ|パンツ|エロ|セックス|ベッド|タオル)$/.test(bare)) {
             return false;
         }
-        // Strip known lexical adult/SFX/service tokens; leftover short ⇒ not menu noise.
-        // Substring hits inside longer junk (ヘンペニスケ) leave enough residue to stay noise.
+        if (mtOpaque?.RE?.katakanaAdultLoanJa) {
+            const wholeLoan = new RegExp(`^(?:${mtOpaque.RE.katakanaAdultLoanJa.source})$`);
+            if (wholeLoan.test(bare)) return false;
+        }
+        // Strip known lexical SFX/service/adult tokens; leftover short ⇒ not menu noise.
+        // Substring hits inside longer junk leave enough residue to stay noise.
         const lexical = [
-            'ペニス', 'チンポ', 'マンコ', 'セックス', 'オイル', 'マッサージ',
-            'フェラ', 'コクコク', 'ゴクゴク', 'ジュポ', 'チュパ', 'エロ', 'クリトリス',
+            'セックス', 'オイル', 'マッサージ',
+            'コクコク', 'ゴクゴク', 'ジュポ', 'チュパ', 'エロ', 'クリトリス',
         ];
         let rest = bare;
         for (const tok of lexical) {
             if (tok && rest.includes(tok)) rest = rest.split(tok).join('');
+        }
+        if (mtOpaque?.RE?.katakanaAdultLoanJa) {
+            const loanRe = new RegExp(mtOpaque.RE.katakanaAdultLoanJa.source, 'g');
+            rest = rest.replace(loanRe, '');
         }
         if (rest.length <= 2 && (bare.length - rest.length) >= 4) return false;
         // Short pure-katakana scrap (≥4) and longer menu noise (≥8)
@@ -9993,10 +11558,10 @@
         if (!t || !src) return false;
         if (textLen(src) < 2) return false;
         // Strong clinical/slang / voyeur-practice bleed (lecture contamination).
-        const adultZhStrong = /乳头|肉棒|湿漉|湿透|插进|射了|射精|射出来|会射|做爱|性爱|口交|内射|精液|小穴|鸡巴|最里面|更深入|变硬|爱抚|含住|再多吸|胸部|内裤|触碰都好|达到高潮|用小穴|动个不停|好想要|做爱的样子/;
+        const adultZhStrong = mtOpaque?.RE?.adultInventZhStrong || /$a/;
         // Discourse climax (高潮) alone is too weak — 「现在高潮还太早了」is valid for イクには早.
-        const adultZhSoft = /高潮/;
-        const adultJa = /乳首|ちんぽ|チンポ|おちん|ちんちん|チンチン|ペニス|まんこ|おまんこ|マンゴ|マン汁|イッ|イキ|イク|いく|入れ|挿入|出して|射精|セックス|せっくす|SEX|エロ|ぬるぬる|舐めて|咥|中出し|犯[しす]|コクコク|フェラ|汁|カリ|おこちょ|デカチ|んぽ|奥まで|奥に|硬く|おっぱい|胸|濡れ|ぬれ|パンツ|パンティ|下着|脱が|脱い/;
+        const adultZhSoft = mtOpaque?.RE?.adultInventZhSoft || /$a/;
+        const adultJa = mtOpaque?.RE?.adultInventJa || /$a/;
         const hasAdultZh = adultZhStrong.test(t) || adultZhSoft.test(t);
         if (!hasAdultZh) return false;
         // Hormone secrete misread as ejaculation — check before adultJa exemption
@@ -10127,6 +11692,8 @@
         looksLikeGlossaryDump,
         looksLikeSourceEcho,
         looksLikeJaZhMixedLeak,
+        looksLikeJaKanjiCharwiseSimplifyLeak,
+        repairJaKanjiCharwiseSimplifyZh,
         sourceLooksLikeJapanese,
         isMostlyUntranslatedJa,
         stripKatakanaDashDebris,
@@ -10138,7 +11705,12 @@
         collapseDePhraseEchoes,
         collapseHonorificEchoes,
         stripSpuriousNamePrefixes,
+        repairDaoDePossessiveCorruption,
+        repairBotchanDanglingDeZh,
         stripResidualJaInZh,
+        isZhNicknameHonorificCard,
+        shieldZhNicknameHonorificSpans,
+        kanaCountOutsideZhNicknameCards,
         normalizeZhHonorificFromJaSan,
         fixKinshipHonorificMistranslations,
         localizeJaNicknameStem,
@@ -10146,6 +11718,7 @@
         stripJaStyleHedgeZh,
         fillBlankNicknameVocativeZh,
         recoverNeeNeeGivenName,
+        recoverConfirmParticleGivenName,
         sourceJustifiesZhName,
         capPathologicalLength,
         extractJaPersonRefs,
@@ -10190,6 +11763,7 @@
         unstickCrossCueZh,
         correctJaAsrDomainMishears,
         correctJaAsrDomainMishearsInCues,
+        remapSoftAvKenzoNameHallucinationZh,
         correctZhDomainMistranslations,
         applyTrainedZhRemaps,
         reloadTrainedRemaps,
@@ -10213,6 +11787,8 @@
         looksLikeAsrGarbageJaInvent,
         looksLikeSemanticMisattach,
         looksLikeStockGlossMisattach,
+        isMidTokenIkiScrapJa,
+        isChaIttchauAsrMashJa,
         looksLikeFillerGlossMisattach,
         looksLikeDaijoubuSenseMisattach,
         looksLikeMultiStockGlueInvent,

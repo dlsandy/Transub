@@ -71,4 +71,16 @@ describe('subtitle-merge-core', () => {
         expect(plan.cues[0].text).toBe('会融化的');
         expect(plan.cues[1].text).toBe('下一句');
     });
+
+    it('merge keeps short greeting chorus as bulleted newline lines', () => {
+        expect(dedupeJoinCueTexts(['早上好', '早上好'])).toBe('- 早上好\n- 早上好');
+        const list = [
+            { startMs: 0, endMs: 1000, text: '早上好' },
+            { startMs: 1000, endMs: 2000, text: '早上好' },
+            { startMs: 2000, endMs: 3000, text: '下一句' },
+        ];
+        const plan = planMergeSelectedCues(list, [0, 1]);
+        expect(plan.cues[0].text).toBe('- 早上好\n- 早上好');
+        expect(plan.cues[0].endMs).toBe(2000);
+    });
 });

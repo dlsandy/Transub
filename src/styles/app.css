@@ -3785,6 +3785,36 @@ body.factory-shell .factory-models-panel .models-filter-tabs .models-refresh-btn
     cursor: pointer;
     flex-shrink: 0;
 }
+body.factory-shell .factory-models-panel .models-compact-btn {
+    box-sizing: border-box;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: 28px !important;
+    border-radius: 999px !important;
+    border: 1px solid var(--fx-line) !important;
+    background: var(--fx-surface) !important;
+    color: var(--fx-muted) !important;
+    padding: 0 0.75rem !important;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    cursor: pointer;
+    flex: 0 0 auto;
+    font-size: 0.75rem;
+    line-height: 1;
+    white-space: nowrap;
+}
+body.factory-shell .factory-models-panel .models-compact-btn:hover {
+    border-color: color-mix(in srgb, var(--fx-accent) 55%, var(--fx-line)) !important;
+    color: var(--fx-accent-mute) !important;
+}
+body.factory-shell .factory-models-panel .models-compact-btn.is-on {
+    border-color: color-mix(in srgb, var(--fx-accent) 50%, var(--fx-line)) !important;
+    background: color-mix(in srgb, var(--fx-accent-soft, #fee2e2) 65%, var(--fx-surface)) !important;
+    color: var(--fx-accent-mute, #b01022) !important;
+}
 body.factory-shell .factory-models-panel .models-lab-btn {
     box-sizing: border-box;
     width: auto !important;
@@ -3929,6 +3959,139 @@ body.factory-shell .factory-models-panel .engine-model-badge.is-fit-ok {
 body.factory-shell .factory-models-panel .engine-model-badge.is-lab {
     background: color-mix(in srgb, #7c3aed 14%, var(--fx-surface, #fff));
     color: #6d28d9;
+}
+/* Series variant picker — also unscoped so settings modal host gets the same look */
+.engine-model-series-card .engine-model-variants,
+body.factory-shell .factory-models-panel .engine-model-series-card .engine-model-variants {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin: 0.55rem 0 0.25rem;
+    padding: 0.55rem 0.6rem;
+    border: 1px solid var(--fx-line-soft, #d8dee6);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--fx-surface-2, #f3f5f7) 78%, var(--fx-surface, #fff));
+}
+.engine-model-variants-row,
+body.factory-shell .factory-models-panel .engine-model-variants-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.55rem;
+}
+.engine-model-variants-kicker,
+body.factory-shell .factory-models-panel .engine-model-variants-kicker {
+    flex: 0 0 auto;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--fx-muted, #5f6670);
+    opacity: 0.9;
+}
+.engine-model-variant-chips,
+body.factory-shell .factory-models-panel .engine-model-variant-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.engine-model-variant-chip,
+body.factory-shell .factory-models-panel .engine-model-variant-chip {
+    position: relative;
+    box-sizing: border-box;
+    border: 1.5px solid var(--fx-line, #cfd5dc);
+    border-radius: 999px;
+    background: var(--fx-surface, #fff);
+    color: var(--fx-text, #1f2933);
+    font-size: 0.8rem;
+    font-weight: 600;
+    line-height: 1.2;
+    min-height: 1.85rem;
+    padding: 0.28rem 0.75rem;
+    cursor: pointer;
+    box-shadow: 0 1px 0 color-mix(in srgb, #000 4%, transparent);
+}
+.engine-model-variant-chip:hover,
+body.factory-shell .factory-models-panel .engine-model-variant-chip:hover {
+    border-color: color-mix(in srgb, var(--fx-accent, #c41e3a) 40%, var(--fx-line, #cfd5dc));
+    color: var(--fx-accent-mute, #b01022);
+}
+.engine-model-variant-chip.is-on,
+body.factory-shell .factory-models-panel .engine-model-variant-chip.is-on {
+    border-color: var(--fx-accent, #c41e3a);
+    background: color-mix(in srgb, var(--fx-accent-soft, #fee2e2) 85%, #fff);
+    color: var(--fx-accent-mute, #b01022);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--fx-accent, #c41e3a) 28%, transparent);
+}
+.engine-model-variant-chip.is-installed:not(.is-on),
+body.factory-shell .factory-models-panel .engine-model-variant-chip.is-installed:not(.is-on) {
+    border-color: color-mix(in srgb, #059669 35%, var(--fx-line, #cfd5dc));
+}
+.engine-model-variant-chip .engine-model-variant-dot,
+body.factory-shell .factory-models-panel .engine-model-variant-chip .engine-model-variant-dot {
+    display: inline-block;
+    width: 0.4rem;
+    height: 0.4rem;
+    margin-left: 0.35rem;
+    border-radius: 999px;
+    background: #059669;
+    vertical-align: middle;
+}
+.engine-model-quant-field,
+body.factory-shell .factory-models-panel .engine-model-quant-field {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.55rem;
+    padding-top: 0.15rem;
+    border-top: 1px dashed color-mix(in srgb, var(--fx-line, #cfd5dc) 70%, transparent);
+}
+.engine-model-quant-label,
+body.factory-shell .factory-models-panel .engine-model-quant-label {
+    flex: 0 0 auto;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--fx-muted, #5f6670);
+}
+.engine-model-quant-select,
+body.factory-shell .factory-models-panel .engine-model-quant-select {
+    border: 1.5px solid var(--fx-line, #cfd5dc);
+    border-radius: 8px;
+    background: var(--fx-surface, #fff);
+    color: var(--fx-text, #1f2933);
+    font-size: 0.8rem;
+    font-weight: 600;
+    min-height: 1.85rem;
+    padding: 0.22rem 0.55rem;
+    min-width: 7.5rem;
+    max-width: 12rem;
+}
+.engine-model-series-more,
+body.factory-shell .factory-models-panel .engine-model-series-more {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: center;
+    padding: 0.35rem 0 0.15rem;
+}
+.engine-model-series-more-btn,
+body.factory-shell .factory-models-panel .engine-model-series-more-btn {
+    border: 1px dashed var(--fx-line, #cfd5dc);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--fx-muted, #5f6670);
+    font-size: 0.78rem;
+    padding: 0.35rem 0.9rem;
+    cursor: pointer;
+}
+.engine-model-series-more-btn:hover,
+body.factory-shell .factory-models-panel .engine-model-series-more-btn:hover {
+    border-style: solid;
+    color: var(--fx-accent-mute, #b01022);
+    border-color: color-mix(in srgb, var(--fx-accent, #c41e3a) 45%, var(--fx-line, #cfd5dc));
 }
 
 .engine-models-lab-modal {
@@ -5737,9 +5900,17 @@ body.recipe-expert #recipeCapsuleBtn .fa-caret-down {
     background: var(--fx-accent);
     border-radius: 99px;
 }
+.task-card-name-row {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+}
 .task-card-name,
 .task-card-name-link {
     display: block;
+    flex: 1 1 auto;
+    min-width: 0;
     font-size: 0.8125rem;
     font-weight: 600;
     color: var(--fx-text);
@@ -5754,6 +5925,26 @@ body.recipe-expert #recipeCapsuleBtn .fa-caret-down {
 }
 .task-card-name-link { cursor: pointer; color: var(--fx-accent); }
 .task-card-name-link:hover { text-decoration: underline; }
+.task-card-sep-icon {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.05rem;
+    height: 1.05rem;
+    border-radius: 999px;
+    color: var(--fx-accent-mute, var(--fx-accent));
+    background: var(--fx-accent-soft, rgba(59, 130, 246, 0.12));
+    font-size: 0.62rem;
+    line-height: 1;
+    cursor: help;
+}
+.task-card-sep-icon .task-card-sep-voice {
+    display: block;
+    width: 0.78rem;
+    height: 0.78rem;
+    flex: 0 0 auto;
+}
 .task-card-meta {
     display: flex;
     flex-wrap: wrap;
@@ -6013,31 +6204,54 @@ body.factory-shell #recipeSheet .params-chips-row > #paramsChips {
     flex: 1 1 auto !important;
     min-width: 0;
 }
-.models-pick-foot #comboPlanChipBtn {
+.models-pick-foot-start {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin-right: auto;
+}
+.models-pick-foot #comboPlanChipBtn,
+.models-pick-foot #modelsPickHelpBtn {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     margin: 0;
     min-height: 28px;
     padding: 0 10px;
-    border: 1px solid var(--fx-accent-line, #ddd6fe);
     border-radius: 999px;
-    background: var(--fx-accent-soft, #f5f3ff);
-    color: var(--fx-accent-mute, #5b21b6);
     font-size: 12px;
     font-weight: 600;
     line-height: 1;
     cursor: pointer;
 }
+.models-pick-foot #comboPlanChipBtn {
+    border: 1px solid var(--fx-accent-line, #ddd6fe);
+    background: var(--fx-accent-soft, #f5f3ff);
+    color: var(--fx-accent-mute, #5b21b6);
+}
+.models-pick-foot #modelsPickHelpBtn {
+    border: 1px solid #e5e7eb;
+    background: #fff;
+    color: #4b5563;
+}
 .models-pick-foot #comboPlanChipBtn[hidden],
 .models-pick-foot #comboPlanChipBtn.hidden,
+.models-pick-foot #modelsPickHelpBtn[hidden],
+.models-pick-foot #modelsPickHelpBtn.hidden,
 .models-pick-foot #modelsPickFootHint[hidden],
 .models-pick-foot #modelsPickFootHint.hidden {
     display: none !important;
 }
-.models-pick-foot #comboPlanChipBtn .combo-plan-entry-icon {
+.models-pick-foot #comboPlanChipBtn .combo-plan-entry-icon,
+.models-pick-foot #modelsPickHelpBtn .models-pick-help-icon {
     font-size: 11px;
+}
+.models-pick-foot #comboPlanChipBtn .combo-plan-entry-icon {
     color: var(--fx-accent, #7c3aed);
+}
+.models-pick-foot #modelsPickHelpBtn .models-pick-help-icon {
+    color: #6b7280;
 }
 .models-pick-foot #comboPlanChipBtn .param-chip-value {
     color: var(--fx-accent, #7c3aed);
@@ -6046,6 +6260,220 @@ body.factory-shell #recipeSheet .params-chips-row > #paramsChips {
 .models-pick-foot #comboPlanChipBtn:hover {
     border-color: color-mix(in srgb, var(--fx-accent, #7c3aed) 55%, #e5e7eb);
     background: color-mix(in srgb, var(--fx-accent-soft, #f5f3ff) 70%, #fff);
+}
+.models-pick-foot #modelsPickHelpBtn:hover {
+    border-color: #d1d5db;
+    background: #f9fafb;
+    color: #374151;
+}
+html.main-theme-dark .models-pick-foot #modelsPickHelpBtn {
+    border-color: #3f3f46;
+    background: #27272a;
+    color: #d4d4d8;
+}
+html.main-theme-dark .models-pick-foot #modelsPickHelpBtn .models-pick-help-icon {
+    color: #a1a1aa;
+}
+html.main-theme-dark .models-pick-foot #modelsPickHelpBtn:hover {
+    border-color: #52525b;
+    background: #3f3f46;
+    color: #f4f4f5;
+}
+.combo-plans-recommend {
+    display: flex;
+    flex-direction: column;
+}
+/* display:flex on view shells must not beat Tailwind .hidden / [hidden] */
+#comboPlansRecommendView.hidden,
+#comboPlansRecommendView[hidden],
+#comboPlansBrowseView.hidden,
+#comboPlansBrowseView[hidden],
+.combo-plans-recommend.hidden,
+.combo-plans-browse.hidden {
+    display: none !important;
+}
+#comboPlansModal.combo-plans-mode-recommend .bg-white {
+    max-width: 34rem;
+    max-height: min(92vh, 40rem);
+}
+#comboPlansModal.combo-plans-mode-browse .bg-white {
+    max-width: 72rem;
+    max-height: min(92vh, 48rem);
+}
+.combo-plans-recommend-inner {
+    width: 100%;
+    margin: 0 auto;
+    padding: 16px 18px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+.combo-rec-q-label {
+    margin: 0 0 6px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #111827;
+}
+.combo-rec-q-hint {
+    margin-left: 6px;
+    font-size: 11px;
+    font-weight: 500;
+    color: #6b7280;
+}
+.combo-rec-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.combo-rec-chip {
+    appearance: none;
+    border: 1px solid #e5e7eb;
+    background: #fff;
+    color: #374151;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 560;
+    line-height: 1.2;
+    padding: 6px 12px;
+    cursor: pointer;
+}
+.combo-rec-chip:hover {
+    border-color: #c4b5fd;
+    background: #f5f3ff;
+}
+.combo-rec-chip.is-active {
+    border-color: #8b5cf6;
+    background: #ede9fe;
+    color: #5b21b6;
+    font-weight: 700;
+}
+.combo-rec-chip.is-disabled {
+    opacity: 0.72;
+}
+.combo-rec-card {
+    border: 1px solid #ddd6fe;
+    background: linear-gradient(180deg, #faf5ff 0%, #fff 48%);
+    border-radius: 12px;
+    padding: 14px 14px 12px;
+}
+.combo-rec-card-kicker {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 650;
+    color: #7c3aed;
+    letter-spacing: 0.02em;
+}
+.combo-rec-card-title {
+    margin: 2px 0 0;
+    font-size: 15px;
+    font-weight: 750;
+    color: #111827;
+    line-height: 1.35;
+}
+.combo-rec-card-name {
+    margin: 8px 0 0;
+    font-size: 12px;
+    color: #6b7280;
+}
+.combo-rec-badge {
+    display: inline-block;
+    margin-left: 4px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    vertical-align: middle;
+    color: #5b21b6;
+    background: #ede9fe;
+    border: 1px solid #ddd6fe;
+}
+.combo-rec-badge-pro {
+    color: #b45309;
+    background: #fffbeb;
+    border-color: #fde68a;
+}
+.combo-rec-card-dl {
+    margin: 10px 0 0;
+    display: grid;
+    gap: 6px;
+}
+.combo-rec-card-dl > div {
+    display: grid;
+    grid-template-columns: 3rem minmax(0, 1fr);
+    gap: 8px;
+    font-size: 12px;
+}
+.combo-rec-card-dl dt {
+    color: #6b7280;
+}
+.combo-rec-card-dl dd {
+    margin: 0;
+    color: #111827;
+    word-break: break-word;
+}
+.combo-rec-reasons {
+    margin: 10px 0 0;
+    padding-left: 1.1rem;
+    font-size: 11px;
+    color: #4b5563;
+    line-height: 1.45;
+}
+.combo-rec-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    padding-top: 2px;
+}
+.combo-rec-secondary-btn {
+    appearance: none;
+    border: 1px solid #e5e7eb;
+    background: #fff;
+    color: #374151;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 8px 12px;
+    cursor: pointer;
+}
+.combo-rec-secondary-btn:hover {
+    background: #f9fafb;
+    border-color: #d1d5db;
+}
+.combo-plans-browse {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1 1 auto;
+}
+.combo-plans-browse-bar {
+    display: flex;
+    align-items: center;
+    padding: 8px 12px 0;
+}
+html.main-theme-dark .combo-rec-q-label,
+html.main-theme-dark .combo-rec-card-title,
+html.main-theme-dark .combo-rec-card-dl dd {
+    color: #f9fafb;
+}
+html.main-theme-dark .combo-rec-chip {
+    background: #111827;
+    border-color: #374151;
+    color: #e5e7eb;
+}
+html.main-theme-dark .combo-rec-chip.is-active {
+    background: #312e81;
+    border-color: #8b5cf6;
+    color: #ede9fe;
+}
+html.main-theme-dark .combo-rec-card {
+    background: linear-gradient(180deg, #1f1635 0%, #111827 55%);
+    border-color: #4c1d95;
+}
+html.main-theme-dark .combo-rec-secondary-btn {
+    background: #111827;
+    border-color: #374151;
+    color: #e5e7eb;
 }
 .combo-plans-split {
     display: flex;

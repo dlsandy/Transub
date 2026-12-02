@@ -313,6 +313,31 @@ describe('mt-sanitize-core', () => {
         assert.ok(!a.text.includes('到的'), a.text);
         assert.ok(a.text.includes('美羽'), a.text);
 
+        // Must NOT eat lexical「不到的 / 到的」noun phrases (MKMP-768 办不事 wreckage)
+        assert.strictEqual(
+            sanitize.stripSpuriousNamePrefixes('坚信只要努力就没有办不到的事', 'やればなんでもできる').text,
+            '坚信只要努力就没有办不到的事',
+        );
+        assert.strictEqual(
+            sanitize.stripSpuriousNamePrefixes('看到的人', '見ている人').text,
+            '看到的人',
+        );
+        assert.strictEqual(
+            sanitize.stripSpuriousNamePrefixes('想不到的事', '思いもよらないこと').text,
+            '想不到的事',
+        );
+        assert.strictEqual(
+            sanitize.sanitizeMtCueText(
+                '坚信只要努力就没有办不到的事',
+                '坊っちゃんはやればなんでもできると信じております',
+            ).text,
+            '坚信只要努力就没有办不到的事',
+        );
+        assert.strictEqual(
+            sanitize.repairDaoDePossessiveCorruption('我坚信只要想做就没有办不事').text,
+            '我坚信只要想做就没有办不到的事',
+        );
+
         // さん is gender-neutral → do not keep 小姐
         const san = sanitize.normalizeZhHonorificFromJaSan('美羽小姐多吃点哦', '美羽さんたくさん食べなさいね。');
         assert.strictEqual(san.text, '美羽多吃点哦');
@@ -376,6 +401,29 @@ describe('mt-sanitize-core', () => {
         const grip = sanitize.correctJaAsrDomainMishears('あたしが立ってる時に右ったら');
         assert.ok(grip.changed, grip);
         assert.ok(/握ったら/.test(grip.text), grip.text);
+    });
+
+    it('remaps soft-AV ASR 剣丞/剣士 → 健二 and ZH 剑丞/剑士 → 健二', () => {
+        const ja = sanitize.correctJaAsrDomainMishears('ねえ剣丞くん、剣士さんも');
+        assert.ok(ja.changed, ja);
+        assert.ok(ja.text.includes('健二くん'), ja.text);
+        assert.ok(ja.text.includes('健二さん'), ja.text);
+        assert.ok(!/剣丞|剣士/.test(ja.text), ja.text);
+
+        const zh = sanitize.sanitizeMtCueText(
+            '剑丞君，我也想要像剑士一样的男朋友',
+            'ねえ剣丞くん',
+            { contentProfile: 'av_soft' },
+        );
+        assert.ok(zh.flags.includes('kenzo_name') || zh.flags.includes('ja_asr_domain'), zh.flags);
+        assert.ok(zh.text.includes('健二君'), zh.text);
+        assert.ok(zh.text.includes('健二'), zh.text);
+        assert.ok(!/剑丞|剑士|剣丞|剣士/.test(zh.text), zh.text);
+
+        // Non soft-AV: do not rewrite literary 剑士
+        const lit = sanitize.remapSoftAvKenzoNameHallucinationZh('他想成为剑士', {});
+        assert.ok(!lit.changed, lit);
+        assert.strictEqual(lit.text, '他想成为剑士');
     });
 
     it('remaps neighbor mail ASR 指ゆき and leave-home pair; locks 爱实 / 手指', () => {
@@ -928,6 +976,29 @@ describe('mt-sanitize-core', () => {
         const good = '我是娱乐经纪公司入职第二年的经纪人。';
         assert.ok(!sanitize.looksLikeJaZhMixedLeak(good, src));
         assert.ok(!sanitize.looksLikeSourceEcho(good, src));
+    });
+
+    it('remaps 楽勝 half-simp 楽胜 / bare kanji echo to meaning gloss', () => {
+        assert.ok(sanitize.looksLikeJaKanjiCharwiseSimplifyLeak('楽胜', '楽勝?'));
+        assert.ok(sanitize.looksLikeJaKanjiCharwiseSimplifyLeak('楽勝', '楽勝?'));
+        assert.ok(!sanitize.looksLikeJaKanjiCharwiseSimplifyLeak('胜利', '勝利'));
+        assert.ok(!sanitize.looksLikeSourceEcho('胜利', '勝利'));
+
+        const half = sanitize.sanitizeMtCueText('楽胜', '楽勝?');
+        assert.ok(/稳了/.test(half.text) && !/楽胜|楽勝/.test(half.text), half.text);
+
+        const fullGlyph = sanitize.sanitizeMtCueText('乐胜', '楽勝?');
+        assert.ok(/稳了/.test(fullGlyph.text) && !/乐胜/.test(fullGlyph.text), fullGlyph.text);
+
+        const echo = sanitize.sanitizeMtCueText('楽勝', '楽勝?');
+        assert.ok(/稳了/.test(echo.text) && !/楽勝/.test(echo.text), echo.text);
+
+        const blank = sanitize.sanitizeMtCueText('…', '楽勝?');
+        assert.ok(/稳了/.test(blank.text), blank.text);
+
+        // Acceptable CN simp of unrelated stem must stay
+        const ok = sanitize.sanitizeMtCueText('胜利', '勝利');
+        assert.strictEqual(ok.text, '胜利');
     });
 
     it('sanitizeMtCues time-aligns JA source when cue counts differ', () => {
@@ -1921,7 +1992,7 @@ describe('mt-sanitize-core', () => {
             ['いや…', '不'],
             ['でも…', '但是'],
             ['だから…', '所以'],
-            ['じゃあ…', '那就'],
+            ['じゃあ…', '那'],
             ['じゃあ、どうぞ', '那就请'],
             ['ありがとね、君', '谢谢你啊'],
             ['聞こえないって…', '听不见'],
@@ -2045,6 +2116,63 @@ describe('mt-sanitize-core', () => {
         assert.strictEqual(
             sanitize.polishSoftDialogueArtifactsZh('喂，わたし', 'ねえ、わたし').text,
             '喂',
+        );
+        // Mixed kana+kanji nick (わた日酱) must not peel to 日酱 → remap わたひ酱
+        assert.strictEqual(
+            sanitize.polishSoftDialogueArtifactsZh('わた日酱', 'わたひちゃん').text,
+            'わた日酱',
+        );
+        assert.strictEqual(
+            sanitize.sanitizeMtCueText('わた日酱', 'わたひちゃん', { avSoft: true }).text,
+            'わた日酱',
+        );
+        assert.ok(
+            /わた日酱/.test(
+                sanitize.sanitizeMtCueText('请看这边，わた日酱', 'わたひちゃん見て', { avSoft: true }).text,
+            ),
+        );
+        // Same class: mixed さと美 / mid-cue pure-kana nick / false source_echo
+        assert.strictEqual(
+            sanitize.sanitizeMtCueText('さと美酱', 'さとみちゃん', { avSoft: true }).text,
+            'さと美酱',
+        );
+        assert.strictEqual(
+            sanitize.sanitizeMtCueText('さと美酱在吗', 'さとみちゃんいる？', { avSoft: true }).text,
+            'さと美酱在吗',
+        );
+        assert.strictEqual(
+            sanitize.sanitizeMtCueText('今天グマ酱来了', 'グマちゃんが来た', { avSoft: true }).text,
+            '今天グマ酱来了',
+        );
+        assert.strictEqual(
+            sanitize.sanitizeMtCueText('喂，グマ酱', 'ねえ、グマちゃん', { avSoft: true }).text,
+            '喂，グマ酱',
+        );
+        assert.strictEqual(
+            sanitize.sanitizeMtCueText('カキ桑来了', 'カキさんが来た', { avSoft: true }).text,
+            '卡基桑来了',
+        );
+        assert.strictEqual(
+            sanitize.sanitizeMtCueText('ルカ桑', 'ルカさん', { avSoft: true }).text,
+            '露卡桑',
+        );
+        assert.strictEqual(
+            sanitize.sanitizeMtCueText('まこ酱来了', 'まこちゃんが来た', { avSoft: true }).text,
+            'まこ酱来了',
+        );
+        // SFX / reduplicated kana mistranslated as「…酱」→ blank for re-MT
+        assert.strictEqual(
+            sanitize.recoverJaNicknameLeakZh('ぺちゃぺ酱', 'ぺちゃぺちゃ').text,
+            '',
+        );
+        assert.strictEqual(
+            sanitize.sanitizeMtCueText('ぺちゃぺ酱', 'ぺちゃぺちゃ', { avSoft: true }).text,
+            '',
+        );
+        // Real nickname with ちゃん must not be blanked
+        assert.strictEqual(
+            sanitize.recoverJaNicknameLeakZh('まこ酱', 'まこちゃん').text,
+            'まこ酱',
         );
         assert.strictEqual(
             sanitize.polishSoftDialogueArtifactsZh('最后唰唰', '最後しゃか').text,
@@ -2771,6 +2899,35 @@ describe('mt-sanitize-core', () => {
         );
         assert.ok(bleed.flags.includes('synopsis_bleed'));
         assert.strictEqual(bleed.text, '');
+
+        // PRED-908: Nameです false intro / ASR 甘くたり / short そう思い neighbor bleed
+        const ninki = sanitize.sanitizeMtCueText('我是大人気', '大人気です', { avSoft: true });
+        assert.ok(ninki.flags.includes('false_name_desu'), ninki.flags);
+        assert.strictEqual(ninki.text, '非常受欢迎');
+        const amaku = sanitize.sanitizeMtCueText(
+            '最近从关联公司那边拿甜品越来越甜了',
+            '最近関連会社から甘くたりしてきた',
+            { avSoft: true },
+        );
+        assert.ok(amaku.flags.includes('asr_domain') || amaku.flags.includes('ja_asr_domain'), amaku.flags);
+        assert.strictEqual(amaku.text, '最近从关联公司转过来的');
+        const souomoi = sanitize.sanitizeMtCueText(
+            '我就是这么想的接受这个提议完全是个错误决定',
+            'そう思い',
+            { avSoft: true },
+        );
+        assert.ok(souomoi.flags.includes('neighbor_bleed'), souomoi.flags);
+        assert.strictEqual(souomoi.text, '这么想着');
+        const itazura = sanitize.sanitizeMtCueText('我是いたずら', 'いたずらです。', { avSoft: true });
+        assert.ok(itazura.flags.includes('false_name_desu'), itazura.flags);
+        assert.strictEqual(itazura.text, '是恶作剧');
+        const mucha = sanitize.sanitizeMtCueText('むちゃく酱', 'むちゃくちゃ', { avSoft: true });
+        assert.ok(
+            mucha.flags.includes('intensifier_nick') || mucha.flags.includes('blank_adult_recover'),
+            mucha.flags,
+        );
+        assert.strictEqual(mucha.text, '乱七八糟');
+        assert.ok(!/酱/.test(mucha.text));
     });
 
     it('sanitizeMtCueText applies domain fixes end-to-end', () => {
@@ -3029,6 +3186,54 @@ describe('mt-sanitize-core', () => {
         assert.ok(sanitize.looksLikeStockGlossMisattach('舔', 'でもいいよね'));
         assert.ok(sanitize.looksLikeStockGlossMisattach('你看', 'じゃ 頑張って'));
         assert.ok(sanitize.looksLikeStockGlossMisattach('等一下', 'どうしてくるの?'));
+        // ROYD-372: 承知します + neighbor「路上小心」bleed
+        assert.ok(sanitize.looksLikeSemanticMisattach('明白的路上小心', '承知します。'));
+        {
+            const ack = sanitize.sanitizeMtCueText(
+                '明白的路上小心',
+                '承知します。',
+                { contentProfile: 'av_soft', smartTranslateFaithfulTone: true },
+            );
+            assert.ok(!/路上小心/.test(ack.text), ack.text);
+        }
+        // Verb+ちゃ mis-nick「饮过酱」→ wipe then spoken fill「喝多了」
+        assert.ok(sanitize.looksLikeStockGlossMisattach('饮过酱', '飲み過ぎちゃ'));
+        {
+            const drink = sanitize.sanitizeMtCueText(
+                '饮过酱',
+                '飲み過ぎちゃ',
+                { contentProfile: 'av_soft', smartTranslateFaithfulTone: true },
+            );
+            assert.ok(!/酱/.test(drink.text), drink.text);
+            assert.ok(/喝多了|喝多/.test(drink.text) || drink.blankHint, drink.text);
+        }
+        // Nickname trunc keeps「X酱」; bare「喂」is rewritten
+        {
+            const nick = sanitize.sanitizeMtCueText(
+                '喂',
+                'こーちゃ',
+                { contentProfile: 'av_soft', smartTranslateFaithfulTone: true },
+            );
+            assert.strictEqual(nick.text, 'こー酱');
+        }
+        // どうしちゃったの / どうしましたか —「どうした」not contiguous; must NOT wipe「怎么了」
+        assert.ok(!sanitize.looksLikeStockGlossMisattach('怎么了', 'どうしちゃったの?'));
+        assert.ok(!sanitize.looksLikeStockGlossMisattach('怎么了？', 'どうしましたか?'));
+        assert.ok(!sanitize.looksLikeStockGlossMisattach('怎么了', 'どうかしたの?'));
+        assert.ok(!sanitize.isBlankOrPunctTranslation('怎么了?', 'どうしちゃったの?', {
+            contentProfile: 'av_soft',
+            subtitleTargetLang: 'zh-Hans',
+        }));
+        {
+            const kept = sanitize.sanitizeMtCueText(
+                '怎么了?',
+                'どうしちゃったの?',
+                { contentProfile: 'av_soft', smartTranslateFaithfulTone: true },
+            );
+            assert.ok(!/^(?:\.\.\.|……|…)+$/.test(String(kept.text || '').trim()), kept.text);
+            assert.ok(/怎么了/.test(kept.text), kept.text);
+        }
+        assert.ok(!sanitize.looksLikeStockGlossMisattach('不行', 'いやいや、無理だよ。'));
         assert.ok(!sanitize.looksLikeStockGlossMisattach('好可爱', '可愛いでしょ?'));
         assert.ok(!sanitize.looksLikeStockGlossMisattach('舔', '舐めて'));
         // EBWH-362: 明白了 / 辛苦了 pasted onto unrelated JA
@@ -6861,6 +7066,12 @@ describe('mt-sanitize-core', () => {
 
         const real = sanitize.sanitizeMtCueText('要射了', 'あっイッちゃう', av);
         assert.ok(/要射了|要去了/.test(real.text), real.text);
+
+        // ASR mash ちゃイッちゃう — normal ちゃう scrap, never invent climax
+        const mash = sanitize.sanitizeMtCueText('要射了', 'ちゃイッちゃう。', av);
+        assert.ok(!/要射了|要去了/.test(mash.text), mash.text);
+        const mashBlank = sanitize.sanitizeMtCueText('…', 'ちゃイッちゃう。', av);
+        assert.ok(!/要射了|要去了/.test(mashBlank.text), mashBlank.text);
     });
 
     it('batch-engine-0821night: rod nioi/dekachi + skip 気負い出/開き出 + sensei penis ejac + nip hasamu', () => {
@@ -7718,6 +7929,28 @@ describe('mt-sanitize-core', () => {
         const mealTime = sanitize.sanitizeMtCueText('请多看一点，啊。', 'みなさん ごはんの時間ですよー', av);
         assert.ok(/饭|开饭/.test(mealTime.text), mealTime.text);
 
+        // パソコンのランチ — strip invented「那边的」; keep fluent ZH (no template flatten)
+        const pcLunch = sanitize.sanitizeMtCueText(
+            '电脑那边的午餐据说特别好吃',
+            'パソコンのランチちょっとすごい美味しいらしいですよ。',
+            av,
+        );
+        assert.ok(/电脑的午餐|电脑上的午饭/.test(pcLunch.text), pcLunch.text);
+        assert.ok(!/那边/.test(pcLunch.text), pcLunch.text);
+        assert.ok(/好吃/.test(pcLunch.text), pcLunch.text);
+        const pcLunchFluent = sanitize.sanitizeMtCueText(
+            '电脑上的午饭据说挺好吃的',
+            'パソコンのランチちょっとすごい美味しいらしいですよ。',
+            av,
+        );
+        assert.strictEqual(pcLunchFluent.text, '电脑上的午饭据说挺好吃的');
+        const pcLunchBlank = sanitize.sanitizeMtCueText(
+            '…',
+            'パソコンのランチちょっとすごい美味しいらしいですよ。',
+            av,
+        );
+        assert.ok(/电脑上的午饭据说挺好吃/.test(pcLunchBlank.text), pcLunchBlank.text);
+
         const openMouth = sanitize.sanitizeMtCueText(
             '啊，这样被弄得破破烂烂的，被别人看到会让你兴奋吗？',
             'お口開けてください',
@@ -7734,6 +7967,95 @@ describe('mt-sanitize-core', () => {
 
         const reward = sanitize.sanitizeMtCueText('作为奖励 哈哈…', 'あ お願いします', av);
         assert.ok(/拜托/.test(reward.text) && !/奖励/.test(reward.text), reward.text);
+    });
+
+    it('over-clean-rollback: keep short oral + ぱい underfill + deixis orphan', () => {
+        const av = { contentProfile: 'av_soft', strongAv: true, sakuraNsfwPrompt: true };
+        const fluency = require('../src/js/subtitle-fluency-core');
+        const ellipsis = require('../src/js/hymt-ellipsis-policy-core');
+        assert.ok(!fluency.isFragmentCue('そ、こ'));
+        assert.ok(!fluency.isFragmentCue('指'));
+        assert.ok(ellipsis.isSubstantiveJa('指'));
+        assert.strictEqual(
+            sanitize.sanitizeMtCueText('就 那里', 'そ、こ', av).text,
+            '就 那里',
+        );
+        assert.strictEqual(
+            sanitize.sanitizeMtCueText('二 秒', 'に、じっ', av).text,
+            '二 秒',
+        );
+        const pai = sanitize.sanitizeMtCueText('出来了', 'ぱい、出る', av);
+        assert.ok(/(?:奶|胸|乳)/.test(pai.text), pai.text);
+        assert.ok(/出来了/.test(pai.text), pai.text);
+        const blankYubi = sanitize.sanitizeMtCueText('…', '指', av);
+        assert.strictEqual(blankYubi.text, '手指');
+        const blankSoko = sanitize.sanitizeMtCueText('…', 'そ、こ', av);
+        assert.ok(/那里/.test(blankSoko.text), blankSoko.text);
+        assert.strictEqual(
+            ellipsis.planEllipsisSlotAction('指', '…', {}).action,
+            'recover',
+        );
+        assert.strictEqual(
+            ellipsis.planEllipsisSlotAction('て、あなた', '…', {}).action,
+            'recover',
+        );
+    });
+
+    it('dete-nani-shoot-bleed: いや出てますよ / 何がですか → not 射', () => {
+        const av = { contentProfile: 'av_soft', strongAv: true, sakuraNsfwPrompt: true };
+        const dete = sanitize.sanitizeMtCueText(
+            FIX.iyaDeteMasuBadZh,
+            FIX.iyaDeteMasuJa,
+            av,
+        );
+        assert.strictEqual(dete.text, FIX.iyaDeteMasuOkZh, dete.text);
+        assert.ok(!/酱/.test(dete.text), dete.text);
+        assert.ok(!/射/.test(dete.text), dete.text);
+        const deteKeep = sanitize.sanitizeMtCueText(
+            FIX.iyaDeteMasuOkZh,
+            FIX.iyaDeteMasuJa,
+            av,
+        );
+        assert.strictEqual(deteKeep.text, FIX.iyaDeteMasuOkZh, deteKeep.text);
+
+        const nani = sanitize.sanitizeMtCueText(
+            FIX.naniGaDesuBadZh,
+            FIX.naniGaDesuJa,
+            av,
+        );
+        assert.strictEqual(nani.text, FIX.naniGaDesuOkZh, nani.text);
+        assert.ok(!/射/.test(nani.text), nani.text);
+        const naniKeep = sanitize.sanitizeMtCueText(
+            FIX.naniGaDesuOkZh,
+            FIX.naniGaDesuJa,
+            av,
+        );
+        assert.strictEqual(naniKeep.text, FIX.naniGaDesuOkZh, naniKeep.text);
+
+        // Climax 出して + 射出来 must not be stripped by 出てます guard
+        const climax = sanitize.sanitizeMtCueText('射出来', '出して', av);
+        assert.ok(/射/.test(climax.text), climax.text);
+    });
+
+    it('dashite-nandemo-ii-assertive: 出してもなんてもいいですか → not 可以射了', () => {
+        const av = { contentProfile: 'av_soft', strongAv: true, sakuraNsfwPrompt: true };
+        const nandemo = sanitize.sanitizeMtCueText(
+            FIX.dashiteNandemoIiBadZh,
+            FIX.dashiteNandemoIiJa,
+            av,
+        );
+        assert.strictEqual(nandemo.text, FIX.dashiteNandemoIiOkZh, nandemo.text);
+        assert.ok(!/^可以射了/.test(nandemo.text), nandemo.text);
+        const nandemoKeep = sanitize.sanitizeMtCueText(
+            FIX.dashiteNandemoIiOkZh,
+            FIX.dashiteNandemoIiJa,
+            av,
+        );
+        assert.strictEqual(nandemoKeep.text, FIX.dashiteNandemoIiOkZh, nandemoKeep.text);
+        // Plain 出してもいいですか + assertive 可以射了 → question form
+        const plain = sanitize.sanitizeMtCueText('可以射了', '出してもいいですか?', av);
+        assert.ok(/可以射/.test(plain.text) && /吗/.test(plain.text), plain.text);
+        assert.ok(!/^可以射了/.test(plain.text), plain.text);
     });
 
     it('batch-engine-0830mida: dirty/dassai rod + cowper/ejac-control + dashite kudasai + lick kata + touch/manko', () => {
@@ -8023,6 +8345,96 @@ describe('mt-sanitize-core', () => {
 
         const atatte = sanitize.sanitizeMtCueText('能帮我解答一下吗？', '当たってくれるの？', av);
         assert.ok(/揉/.test(atatte.text) && !/解答/.test(atatte.text), atatte.text);
+    });
+
+    it('batch-engine-snos422: yamecha/sukicha nick + dashite stretch≠shoot + suki-drop', () => {
+        const av = { avSoft: true };
+        // Verb trunc peeled as nickname
+        const yame = sanitize.sanitizeMtCueText('やめ酱', 'やめちゃ', av);
+        assert.ok(/停下|不要/.test(yame.text) && !/やめ酱|酱/.test(yame.text), yame.text);
+        const suki = sanitize.sanitizeMtCueText('すき酱', 'すきちゃ…', av);
+        assert.ok(/喜欢/.test(suki.text) && !/すき酱|酱/.test(suki.text), suki.text);
+
+        // Climax 出して misread as tongue stretch — remap to shoot (keep いいよ→可以哦)
+        const dashite = sanitize.sanitizeMtCueText('可以哦 伸出来吧', 'いいよ、出して', av);
+        assert.ok(/射出来/.test(dashite.text) && !/伸出来/.test(dashite.text), dashite.text);
+        assert.ok(/可以/.test(dashite.text), dashite.text);
+        // Opposing: tongue 出して keeps 伸出来
+        const tongue = sanitize.sanitizeMtCueText('把舌头伸出来更多些', 'もっと舌出して', av);
+        assert.ok(/伸出来|舌头/.test(tongue.text) && !/射出来/.test(tongue.text), tongue.text);
+
+        // 好きすぎ drops 好き →「太你了」
+        const sukiDrop = sanitize.sanitizeMtCueText(
+            '太你了 根本停不下来啊',
+            '君のこと好きすぎて腰止まんないよ…',
+            av,
+        );
+        assert.ok(/太喜欢你了/.test(sukiDrop.text) && !/太你了/.test(sukiDrop.text), sukiDrop.text);
+
+        // 一緒 → 一绪 typo
+        const issho = sanitize.sanitizeMtCueText('一绪', '一緒。', av);
+        assert.ok(/一起/.test(issho.text) && !/一绪/.test(issho.text), issho.text);
+    });
+
+    it('passive cha trunc never ships as false cast nick 酱', () => {
+        const av = { avSoft: true };
+        const hami = sanitize.sanitizeMtCueText('はみられ酱', 'はみられちゃ', av);
+        assert.ok(/露出来|露出/.test(hami.text) && !/酱|はみられ|露射/.test(hami.text), hami.text);
+        const hamiDe = sanitize.sanitizeMtCueText('はみ出酱', 'はみ出ちゃ', av);
+        assert.ok(/露出来|露出/.test(hamiDe.text) && !/酱|露射/.test(hamiDe.text), hamiDe.text);
+        const bare = sanitize.sanitizeMtCueText('バレ酱', 'バレちゃ', av);
+        assert.ok(/露馅|发现/.test(bare.text) && !/酱/.test(bare.text), bare.text);
+        const mira = sanitize.sanitizeMtCueText('見られ酱', '見られちゃ', av);
+        assert.ok(/看见|看到/.test(mira.text) && !/酱/.test(mira.text), mira.text);
+        // Opposing (domain layer): climax 出ちゃいそう still remaps 要出来了 → 射
+        // (full sanitize may re-fill euphemism via blank recover — domain fix is the lock)
+        const dechai = sanitize.correctZhDomainMistranslations('要出来了', '出ちゃいそう', av);
+        assert.ok(/射/.test(dechai.text), dechai.text);
+    });
+
+    it('batch-engine-jur908: dashite squeeze/release + hami peep + false nick scrap', () => {
+        const av = { avSoft: true };
+        const release = sanitize.sanitizeMtCueText(
+            '全都释放出来 可别说自己闲着没事做啊',
+            '全部出して、暇な子って言うな…',
+            av,
+        );
+        assert.ok(/射出来/.test(release.text) && !/释放/.test(release.text), release.text);
+        const squeeze = sanitize.sanitizeMtCueText('挤出来啊', '出してっ!', av);
+        assert.ok(/射出来/.test(squeeze.text) && !/挤出来/.test(squeeze.text), squeeze.text);
+        const dame = sanitize.sanitizeMtCueText('不行 快挤出来啊', 'だめっ出して出してっ!', av);
+        assert.ok(/射出来/.test(dame.text) && !/挤出来/.test(dame.text), dame.text);
+        const peep = sanitize.sanitizeMtCueText(
+            '说起来我们还没见过面呢 都这样露射了',
+            'そういえば会ってないんですね…こんなはみ出ちゃ',
+            av,
+        );
+        assert.ok(/露出|露出来/.test(peep.text) && !/露射/.test(peep.text), peep.text);
+        const onee = sanitize.sanitizeMtCueText('おね酱', 'おねちゃ', av);
+        assert.ok(/姐姐/.test(onee.text) && !/酱/.test(onee.text), onee.text);
+        const sfx = sanitize.sanitizeMtCueText('うちゃう酱', 'うちゃうちゃ', av);
+        assert.ok(!/酱/.test(sfx.text), sfx.text);
+        const naka = sanitize.sanitizeMtCueText('中身酱', '中身ずびちゃ', av);
+        assert.ok(!/酱|中身ずび/.test(naka.text), naka.text);
+    });
+
+    it('batch-engine-snos422: suki-gloss pronoun mash + manner keep', () => {
+        const av = { avSoft: true };
+        // Dropped 好き →「我你」mash (reads as 你我串位)
+        const mash = sanitize.sanitizeMtCueText('我你', '君のことが好きだよ', av);
+        assert.ok(/喜欢你/.test(mash.text) && !/^我你/.test(mash.text.trim()), mash.text);
+        const because = sanitize.sanitizeMtCueText('因为我你啊', '君のこと好きだからだよ', av);
+        assert.ok(/喜欢你/.test(because.text) && !/我你/.test(because.text), because.text);
+        const always = sanitize.sanitizeMtCueText('我一直都你啊', '私が君のことずっと好きなのに', av);
+        assert.ok(/喜欢你/.test(always.text), always.text);
+        const dai = sanitize.sanitizeMtCueText('最你', '大好きだよ', av);
+        assert.ok(/最喜欢你|喜欢/.test(dai.text) && !/^最你/.test(dai.text.trim()), dai.text);
+        const said = sanitize.sanitizeMtCueText('你说过这个的 对吧', 'これ好きだって言ってたよね', av);
+        assert.ok(/喜欢/.test(said.text), said.text);
+        // Opposing: manner 好きなように — do not force romantic 喜欢你
+        const manner = sanitize.sanitizeMtCueText('我会让你随心所欲的', '好きなようにしてあげるからね', av);
+        assert.ok(/随心所欲/.test(manner.text), manner.text);
+        assert.ok(!/喜欢你/.test(manner.text), manner.text);
     });
 });
 

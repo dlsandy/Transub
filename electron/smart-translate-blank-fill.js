@@ -161,6 +161,20 @@ async function fillBlankCuesOnce(blanks, byOut, deps = {}) {
             blankFilled += 1;
             continue;
         }
+        if (slotKind === 'det_only') {
+            // Planned det fill may have missed tryPrefill — apply policy fill before dropping.
+            try {
+                const ellipsisPolicy = require('../src/js/hymt-ellipsis-policy-core');
+                const plan = ellipsisPolicy.planEllipsisSlotAction?.(cue.text, '…', neighbors) || null;
+                const hit = String(plan?.fill || ellipsisPolicy.deterministicEllipsisFill?.(cue.text, baseCtx) || '').trim();
+                if (hit && hit !== '…' && !mtSanitize.isEllipsisOrEmptyZh?.(hit)) {
+                    byOut.set(Number(cue.index), hit);
+                    shortFallback += 1;
+                    blankFilled += 1;
+                }
+            } catch { /* optional */ }
+            continue;
+        }
         if (slotKind !== 'llm') continue;
         needLlm.push(cue);
     }

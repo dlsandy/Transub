@@ -10,8 +10,8 @@ const llmFs = require('../electron/advanced-llm-fs');
 const catalog = require('../src/js/advanced-managed-llm-catalog-core');
 
 describe('advanced-llm-fs model validation', () => {
-    const catalogEntry = catalog.findCatalogEntry('qwen25-7b');
-    assert.ok(catalogEntry, 'catalog should include qwen25-7b');
+    const catalogEntry = catalog.findCatalogEntry('qwen3-4b-abliterated');
+    assert.ok(catalogEntry, 'catalog should include qwen3-4b-abliterated');
 
     /** Compact stand-in so tests need not allocate multi-GB files. */
     const entry = {

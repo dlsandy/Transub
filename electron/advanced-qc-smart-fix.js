@@ -248,23 +248,25 @@ function createAdvancedQcSmartFix(host = {}) {
             pct: 8,
         });
 
-        const applied = await qcSilenceSplit.runQcSilenceSplitOnCues(cues, {
+        const ffmpegPath = (() => {
+            const fromInput = asString(input.ffmpegPath, 4096).trim();
+            if (fromInput) return fromInput;
+            try {
+                const { loadSettings } = require('./settings-data');
+                return String(loadSettings()?.options?.ffmpegPath || '').trim();
+            } catch {
+                return '';
+            }
+        })();
+        const commonOpts = {
             mediaPath,
             maxChars,
-            ffmpegPath: (() => {
-                const fromInput = asString(input.ffmpegPath, 4096).trim();
-                if (fromInput) return fromInput;
-                try {
-                    const { loadSettings } = require('./settings-data');
-                    return String(loadSettings()?.options?.ffmpegPath || '').trim();
-                } catch {
-                    return '';
-                }
-            })(),
+            ffmpegPath,
             silenceDb: input.silenceDb,
             silenceDur: input.silenceDur,
             gapMs: input.gapMs,
             fixOverlap: input.fixOverlap !== false,
+            waveformValleySplit: input.waveformValleySplit,
             onProgress: (info) => {
                 sendQcSmartProgress(event, input, {
                     phase: 'silence-split',
@@ -274,7 +276,57 @@ function createAdvancedQcSmartFix(host = {}) {
             },
             signal: input.signal,
             isCancelled: input.isCancelled,
-        });
+        };
+
+        const pairCues = Array.isArray(input.pairCues) ? input.pairCues : [];
+        // JA↔ZH: silence-split source (JA) by audio, mirror onto target — never ZH-alone
+        if (pairCues.length && typeof qcSilenceSplit.runQcSilenceSplitOnPairedCues === 'function') {
+            const applied = await qcSilenceSplit.runQcSilenceSplitOnPairedCues(
+                cues,
+                pairCues,
+                commonOpts,
+            );
+            if (Array.isArray(applied.pairCues) && applied.pairCues.length) {
+                input.pairCues = applied.pairCues;
+                const pairPath = asString(
+                    input.pairPath || input.sourcePath || input.sourceSubtitlePath,
+                    4096,
+                ).trim();
+                if (
+                    pairPath
+                    && applied.stats
+                    && !applied.stats.skipped
+                    && applied.stats.splitCount > 0
+                ) {
+                    try {
+                        const { writeSubtitleDocument, readSubtitleDocument } = require('./extensions-bridge');
+                        const pairDoc = readSubtitleDocument(pairPath);
+                        if (pairDoc?.ok) {
+                            writeSubtitleDocument(pairPath, {
+                                cues: applied.pairCues,
+                                format: pairDoc.format,
+                                header: pairDoc.header,
+                                backupMode: input.backupMode || 'off',
+                            });
+                            qcPairCueCache.set(pairPath, applied.pairCues.map((c) => ({
+                                startMs: c.startMs,
+                                endMs: c.endMs,
+                                text: c.text ?? '',
+                            })));
+                        }
+                    } catch { /* optional write-back */ }
+                }
+            }
+            return {
+                cues: applied.cues,
+                stats: {
+                    ...applied.stats,
+                    summary: qcSilenceSplit.summarizeQcSilenceSplit(applied.stats),
+                },
+            };
+        }
+
+        const applied = await qcSilenceSplit.runQcSilenceSplitOnCues(cues, commonOpts);
 
         return {
             cues: applied.cues,
@@ -418,7 +470,12 @@ function createAdvancedQcSmartFix(host = {}) {
             resolveQcRetranscribeEngineContext,
             releaseGpuAfterQcRetranscribeBurst,
         } = require('./engine-qc-retranscribe-options');
-        const { options: engineOpts, primaryAsr, burstMode } = resolveQcRetranscribeEngineContext(input);
+        const { options: engineOptsRaw, primaryAsr, burstMode } = resolveQcRetranscribeEngineContext(input);
+        // Multi-window QC (batch or manual) keeps ASR warm; release once after the loop.
+        const keepAsrWarmBurst = burstMode || ranges.length > 1;
+        const engineOpts = keepAsrWarmBurst
+            ? { ...engineOptsRaw, releaseGpuAfter: false }
+            : engineOptsRaw;
         const logRetranscribe = (line) => {
             if (typeof input.onLog === 'function') {
                 input.onLog(line);
@@ -466,13 +523,15 @@ function createAdvancedQcSmartFix(host = {}) {
                     subtitlePath: writeTarget.confidencePath || writeTarget.writePath,
                     asrModel: primaryAsr,
                     options: engineOpts,
-                    skipLlmReclaim: burstMode && i > 0,
+                    keepAsrWarm: keepAsrWarmBurst,
+                    skipLlmReclaim: keepAsrWarmBurst && i > 0,
                     allowDuringBatch: !!(input.allowDuringBatch || input._batchMode),
                     _batchMode: !!input._batchMode,
                     _skipComputeLock: !!(input._skipComputeLock || input._batchMode || input.allowDuringBatch),
                 }, {
                     options: engineOpts,
-                    skipLlmReclaim: burstMode && i > 0,
+                    keepAsrWarm: keepAsrWarmBurst,
+                    skipLlmReclaim: keepAsrWarmBurst && i > 0,
                     allowDuringBatch: !!(input.allowDuringBatch || input._batchMode),
                     _batchMode: !!input._batchMode,
                     _skipComputeLock: !!(input._skipComputeLock || input._batchMode || input.allowDuringBatch),
@@ -592,7 +651,7 @@ function createAdvancedQcSmartFix(host = {}) {
                 }
             }
         } finally {
-            if (burstMode && ranges.length > 0) {
+            if (keepAsrWarmBurst && ranges.length > 0) {
                 try {
                     const released = await releaseGpuAfterQcRetranscribeBurst(engineOpts);
                     if (released?.ok) {
@@ -694,15 +753,25 @@ function createAdvancedQcSmartFix(host = {}) {
             dualApi = require('../src/js/dual-subtitle-core');
         } catch (_) { /* optional */ }
 
-        const blankPrefer = smartCore.collectBlankEllipsisIndexes(cues, pairCues, {
-            findBestOverlapCue: dualApi?.findBestOverlapCue || null,
-            maxIndexes: input.maxSemanticPairs || 40,
-        });
-        const mergedIssues = smartCore.mergeBlankEllipsisIssues(cues, issues, {
-            blankIndexes: blankPrefer,
-            pairCues,
-            findBestOverlapCue: dualApi?.findBestOverlapCue || null,
-        });
+        // Blank/省略号由后置空白重译（或推理直译）独占；智能 QC 不再对同一批条二次 LLM 补译。
+        let deferBlankEllipsis = false;
+        try {
+            const blankPolicy = require('../src/js/blank-mt-retry-policy-core');
+            deferBlankEllipsis = !!blankPolicy.shouldDeferBlankEllipsisToBlankMt?.(input);
+        } catch { /* optional */ }
+        const blankPrefer = deferBlankEllipsis
+            ? []
+            : smartCore.collectBlankEllipsisIndexes(cues, pairCues, {
+                findBestOverlapCue: dualApi?.findBestOverlapCue || null,
+                maxIndexes: input.maxSemanticPairs || 40,
+            });
+        const mergedIssues = deferBlankEllipsis
+            ? (Array.isArray(issues) ? issues.slice() : [])
+            : smartCore.mergeBlankEllipsisIssues(cues, issues, {
+                blankIndexes: blankPrefer,
+                pairCues,
+                findBestOverlapCue: dualApi?.findBestOverlapCue || null,
+            });
         const indexesRaw = smartCore.selectQcSemanticIndexes(mergedIssues, {
             maxPairs: input.maxSemanticPairs || 40,
             preferIndexes: extra.preferIndexes,
@@ -989,9 +1058,10 @@ function createAdvancedQcSmartFix(host = {}) {
         }
 
         let silenceSplit = { stats: { skipped: true } };
-        // Paired JA↔ZH: do not silence-split ZH alone (count drift). Valley rank only helps unpaired tracks.
-        if (input.silenceSplit !== false && !hasPair) {
-            // Resolve threshold from input or saved options (default 15)
+        // Unpaired: silence-split the working track. Paired JA↔ZH: split JA by audio and
+        // mirror onto ZH (runQcSilenceSplitPhase) so cue counts stay aligned.
+        if (input.silenceSplit !== false) {
+            // Resolve threshold from input or saved options (default 22)
             if (input.qcSilenceSplitChars == null && input.maxChars == null) {
                 try {
                     const { loadSettings } = require('./settings-data');
@@ -1333,6 +1403,7 @@ function createAdvancedQcSmartFix(host = {}) {
                 });
                 const scoreMap = await runScoreRank(mid, input.options || input, {
                     task: 'qc_smart_target_rank',
+                    wedge: 'qc_smart_target_rank',
                     instructionsLead: 'Score how urgently this cue needs QC smart-fix LLM (skip→must).',
                 });
                 if (scoreMap.size) {
@@ -1344,6 +1415,43 @@ function createAdvancedQcSmartFix(host = {}) {
                     const byIdx = new Map(targets.map((t) => [Number(t.index ?? t), t]));
                     targets = order.map((i) => byIdx.get(i)).filter(Boolean);
                 }
+                // Laya QC action: drop ignore / demote mark_only before LLM spend
+                try {
+                    const { runQcActionGate } = require('./jev-laya-pipelines');
+                    const actionCand = targets.slice(0, 24).map((t) => {
+                        const idx = Number(t.index ?? t);
+                        return {
+                            index: idx,
+                            text: String(cues[idx]?.text ?? ''),
+                            id: `q${idx}`,
+                            reasons: Array.isArray(t.types) ? t.types.join(',') : String(t.type || 'qc'),
+                            types: t.types,
+                        };
+                    });
+                    const acted = await runQcActionGate(actionCand, input.options || input, {
+                        onLog: typeof input.onLog === 'function' ? input.onLog : undefined,
+                    });
+                    if (!acted.skipped && (acted.decided || 0) > 0) {
+                        const ignoreIds = new Set((acted.ignore || acted.reject || []).map((x) => String(x.id)));
+                        const markIds = new Set((acted.mark || []).map((x) => String(x.id)));
+                        const fixIds = new Set((acted.fix || acted.accept || []).map((x) => String(x.id)));
+                        if (ignoreIds.size || markIds.size || fixIds.size) {
+                            const kept = [];
+                            const deferredMark = [];
+                            for (const t of targets) {
+                                const id = `q${Number(t.index ?? t)}`;
+                                if (ignoreIds.has(id)) continue;
+                                if (markIds.has(id) && !fixIds.has(id)) {
+                                    deferredMark.push(t);
+                                    continue;
+                                }
+                                kept.push(t);
+                            }
+                            // Prefer fix_mt first; mark_only after if budget remains
+                            targets = kept.concat(deferredMark);
+                        }
+                    }
+                } catch { /* soft-fail */ }
             }
         } catch { /* soft-fail */ }
 

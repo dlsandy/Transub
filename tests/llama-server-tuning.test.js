@@ -17,9 +17,12 @@ describe('llama-server-tuning-core', () => {
             nGpuLayers: 99,
             alias: 'sakura-1.5b',
             parallelSlots: 2,
+            runtimeTag: 'b12359',
+            sleepIdleSeconds: 0,
         });
         assert.ok(args.includes('-np'));
         assert.ok(args.includes('2'));
+        assert.ok(args.includes('-kvu'));
         assert.ok(args.includes('-m'));
     });
 
@@ -29,7 +32,7 @@ describe('llama-server-tuning-core', () => {
             port: 39281,
             contextSize: 4096,
             nGpuLayers: 99,
-            alias: 'qwen25-7b',
+            alias: 'qwen3-4b-abliterated',
             parallelSlots: 1,
             draftModelPath: 'C:\\models\\draft.gguf',
             speculativeEnabled: true,
@@ -218,6 +221,22 @@ describe('llama-server-tuning-core', () => {
             weightGiB: 6,
             gpuTotalMiB: 24576,
         }), 40);
+        // Sparse MoE (~3B active) + expert CPU offload: Mix-16 on 10GB may start above ngl=20.
+        assert.strictEqual(tuning.resolvePreferNgl({
+            nGpuLayers: 99,
+            moe: true,
+            nCpuMoe: 8,
+            activeParamBillion: 3,
+            weightGiB: 16,
+            gpuTotalMiB: 10240,
+        }), 55);
+        // ensureLlamaServer historically omitted activeParamBillion → collapsed to 20.
+        assert.strictEqual(tuning.resolvePreferNgl({
+            nGpuLayers: 99,
+            moe: true,
+            weightGiB: 16,
+            gpuTotalMiB: 10240,
+        }), 20);
         assert.strictEqual(tuning.resolveLlamaContextSize({
             contextSize: 8192,
             weightGiB: 13.1,
@@ -228,6 +247,19 @@ describe('llama-server-tuning-core', () => {
             weightGiB: 17.8,
             gpuTotalMiB: 8192,
         }), 2048);
+        assert.strictEqual(tuning.resolveLlamaContextSize({
+            contextSize: 8192,
+            moe: true,
+            activeParamBillion: 3,
+            weightGiB: 16,
+            gpuTotalMiB: 10240,
+        }), 4096);
+        assert.ok(tuning.resolveNCpuMoe({
+            moe: true,
+            nCpuMoe: 8,
+            weightGiB: 16,
+            gpuTotalMiB: 10240,
+        }) >= 24);
     });
 
     it('resolveLlamaServerOptsFromEntry maps Hy-MT2 30B Heretic MoE', () => {
@@ -240,11 +272,12 @@ describe('llama-server-tuning-core', () => {
         const opts = tuning.resolveLlamaServerOptsFromEntry(entry, { gpuTotalMiB: 10240 });
         assert.strictEqual(opts.moe, true);
         assert.strictEqual(opts.nCpuMoe, 18);
-        // Catalog prefers 40; weight vs 10GB clamps start -ngl to 20.
-        assert.strictEqual(opts.nGpuLayers, 20);
+        // Sparse MoE + --n-cpu-moe: catalog 40 is kept on 10GB (OOM path can still step down).
+        assert.strictEqual(opts.nGpuLayers, 40);
         assert.strictEqual(opts.contextSize, 4096);
         assert.strictEqual(opts.flashAttn, true);
-        assert.strictEqual(opts.forceSingleSlot, true);
+        // MoE alone no longer forces single slot (MTP / catalog / Murasaki still do).
+        assert.strictEqual(opts.forceSingleSlot, false);
         const args = tuning.buildLlamaServerSpawnArgs({
             modelPath: 'C:\\models\\hy-mt2-30b.gguf',
             port: 39281,
@@ -252,11 +285,31 @@ describe('llama-server-tuning-core', () => {
             nGpuLayers: opts.nGpuLayers,
             ...opts,
             gpuTotalMiB: 10240,
+            llamaBackend: 'cuda',
+            runtimeTag: 'b12359',
+            sleepIdleSeconds: 0,
         });
         assert.ok(args.includes('--n-cpu-moe'));
         // Spawn path further raises nCpuMoe from weight deficit.
         assert.strictEqual(args[args.indexOf('--n-cpu-moe') + 1], '20');
-        assert.strictEqual(args[args.indexOf('-ngl') + 1], '20');
+        assert.strictEqual(args[args.indexOf('-ngl') + 1], '40');
+        assert.ok(args.includes('--load-mode'));
+        assert.strictEqual(args[args.indexOf('--load-mode') + 1], 'none');
+        // Official ggml llama-server has no --decode-overlap; auto-on broke #100.
+        assert.ok(!args.includes('--decode-overlap'));
+        const withOverlap = tuning.buildLlamaServerSpawnArgs({
+            modelPath: 'C:\\models\\hy-mt2-30b.gguf',
+            port: 39281,
+            contextSize: opts.contextSize,
+            nGpuLayers: opts.nGpuLayers,
+            ...opts,
+            gpuTotalMiB: 10240,
+            llamaBackend: 'cuda',
+            runtimeTag: 'b12359',
+            sleepIdleSeconds: 0,
+            decodeOverlap: true,
+        });
+        assert.ok(withOverlap.includes('--decode-overlap'));
     });
 
     it('resolveLlamaServerOptsFromEntry maps Hy-MT2 30B Mini for 10GB vs 8GB', () => {
@@ -292,6 +345,32 @@ describe('llama-server-tuning-core', () => {
             gpuTotalMiB: 8192,
         });
         assert.ok(Number(args8[args8.indexOf('--n-cpu-moe') + 1]) >= 18);
+    });
+
+    it('Hy-MT3 Mix-12 pins moe-cache for 10GB host-expert path', () => {
+        const catalog = require('../src/js/sakura-mt-catalog-core');
+        const entry = catalog.findCatalogEntry('hy-mt3-30b-a3b-abliterated-mini');
+        assert.ok(entry, 'Hy-MT3 Mix-12 catalog entry');
+        const opts = tuning.resolveLlamaServerOptsFromEntry(entry, { gpuTotalMiB: 10240 });
+        assert.strictEqual(opts.moe, true);
+        assert.strictEqual(opts.nCpuMoe, 12);
+        assert.strictEqual(opts.moeCacheMiB, 768);
+        assert.strictEqual(opts.moeCacheCpuShare, 0.5);
+        const args = tuning.buildLlamaServerSpawnArgs({
+            modelPath: 'C:\\models\\hy-mt3-mix12.gguf',
+            port: 39281,
+            ...opts,
+            nGpuLayers: opts.nGpuLayers,
+            contextSize: opts.contextSize,
+            gpuTotalMiB: 10240,
+            llamaBackend: 'cuda',
+            runtimeTag: 'b12359',
+            sleepIdleSeconds: 0,
+        });
+        assert.strictEqual(args[args.indexOf('--moe-cache-mib') + 1], '768');
+        assert.strictEqual(args[args.indexOf('--moe-cache-cpu-share') + 1], '0.5');
+        // Spawn may raise nCpuMoe from weight vs VRAM deficit.
+        assert.ok(Number(args[args.indexOf('--n-cpu-moe') + 1]) >= 12);
     });
 
     it('resolveLlamaServerOptsFromEntry maps catalog llamaServer', () => {
@@ -373,11 +452,23 @@ describe('llama-server-tuning-core', () => {
         assert.strictEqual(tuning.resolveLlamaHandoffSettleMs({
             headroomOk: false,
             releasedOk: true,
+            runtimeTag: 'b12032',
         }), 400);
         assert.strictEqual(tuning.resolveLlamaHandoffSettleMs({
             headroomOk: false,
             releasedOk: false,
+            runtimeTag: 'b12032',
         }), 800);
+        assert.strictEqual(tuning.resolveLlamaHandoffSettleMs({
+            headroomOk: false,
+            releasedOk: true,
+            runtimeTag: 'b12359',
+        }), 200);
+        assert.strictEqual(tuning.resolveLlamaHandoffSettleMs({
+            headroomOk: false,
+            releasedOk: false,
+            runtimeTag: 'b12359',
+        }), 450);
     });
 
     it('buildLlamaNglAttempts omits CPU unless allowCpuFallback', () => {
@@ -441,5 +532,122 @@ describe('llama-server-tuning-core', () => {
             gpuFreeMiB: 2000,
             minFreeMiB: 7000,
         }), false);
+    });
+
+    it('auto FP8 KV on CUDA tight VRAM; keeps catalog types on Vulkan', () => {
+        const cuda = tuning.resolveCacheTypes({
+            cacheTypeK: 'q8_0',
+            cacheTypeV: 'q4_0',
+            llamaBackend: 'cuda',
+            gpuTotalMiB: 10240,
+            nGpuLayers: 99,
+            parallelSlots: 1,
+            runtimeTag: 'b12359',
+        });
+        assert.strictEqual(cuda.cacheTypeK, 'f8_e4m3');
+        assert.strictEqual(cuda.cacheTypeV, 'f8_e4m3');
+        assert.strictEqual(cuda.usedFp8, true);
+
+        const vulkan = tuning.resolveCacheTypes({
+            cacheTypeK: 'q8_0',
+            cacheTypeV: 'q4_0',
+            llamaBackend: 'vulkan',
+            gpuTotalMiB: 10240,
+            nGpuLayers: 99,
+            runtimeTag: 'b12359',
+        });
+        assert.strictEqual(vulkan.cacheTypeK, 'q8_0');
+        assert.strictEqual(vulkan.cacheTypeV, 'q4_0');
+        assert.strictEqual(vulkan.usedFp8, false);
+
+        const old = tuning.resolveCacheTypes({
+            cacheTypeK: 'q8_0',
+            cacheTypeV: 'q8_0',
+            llamaBackend: 'cuda',
+            gpuTotalMiB: 10240,
+            nGpuLayers: 99,
+            runtimeTag: 'b12032',
+        });
+        assert.strictEqual(old.usedFp8, false);
+        assert.strictEqual(old.cacheTypeK, 'q8_0');
+    });
+
+    it('builds spawn args with moe-cache-cpu-share / sleep-idle / FP8 on v1.0', () => {
+        const args = tuning.buildLlamaServerSpawnArgs({
+            modelPath: 'C:\\models\\moe.gguf',
+            port: 39281,
+            contextSize: 4096,
+            nGpuLayers: 40,
+            moe: true,
+            nCpuMoe: 18,
+            gpuTotalMiB: 10240,
+            llamaBackend: 'cuda',
+            cacheTypeK: 'q8_0',
+            cacheTypeV: 'q4_0',
+            flashAttn: true,
+            parallelSlots: 1,
+            forceSingleSlot: true,
+            runtimeTag: 'b12359',
+        });
+        assert.ok(args.includes('--moe-cache-mib'));
+        assert.ok(args.includes('--moe-cache-cpu-share'));
+        assert.strictEqual(args[args.indexOf('--moe-cache-cpu-share') + 1], '0.5');
+        assert.ok(args.includes('--sleep-idle-seconds'));
+        assert.strictEqual(args[args.indexOf('--sleep-idle-seconds') + 1], '300');
+        assert.ok(args.includes('--cache-type-k'));
+        assert.strictEqual(args[args.indexOf('--cache-type-k') + 1], 'f8_e4m3');
+        assert.ok(!args.includes('-kvu'));
+    });
+
+    it('omits v1.0-only flags on older builds', () => {
+        const args = tuning.buildLlamaServerSpawnArgs({
+            modelPath: 'C:\\models\\moe.gguf',
+            port: 39281,
+            contextSize: 4096,
+            nGpuLayers: 40,
+            moe: true,
+            nCpuMoe: 18,
+            gpuTotalMiB: 10240,
+            llamaBackend: 'cuda',
+            cacheTypeK: 'q8_0',
+            cacheTypeV: 'q4_0',
+            parallelSlots: 2,
+            runtimeTag: 'b12032',
+            sleepIdleSeconds: 0,
+        });
+        assert.ok(args.includes('-kvu'));
+        assert.ok(!args.includes('--moe-cache-cpu-share'));
+        assert.ok(!args.includes('--sleep-idle-seconds'));
+        assert.ok(!args.includes('--decode-overlap'));
+        assert.strictEqual(args[args.indexOf('--cache-type-k') + 1], 'q8_0');
+        // load-mode exists since b10441
+        assert.ok(args.includes('--load-mode'));
+    });
+
+    it('shouldForceSingleSlot only for MTP / catalog / Murasaki', () => {
+        assert.strictEqual(tuning.shouldForceSingleSlot({ moe: true }, {}, ''), false);
+        assert.strictEqual(tuning.shouldForceSingleSlot({ moe: true }, {}, 'draft-mtp'), true);
+        assert.strictEqual(tuning.shouldForceSingleSlot(
+            { id: 'ornith-15-35b-ymq-m', moe: true },
+            { forceSingleSlot: true },
+            '',
+        ), true);
+        assert.strictEqual(tuning.shouldForceSingleSlot({ id: 'murasaki-7b' }, {}, ''), true);
+    });
+
+    it('FP8-aware slot overhead is smaller than f16 baseline', () => {
+        const f16 = tuning.slotOverheadGiB(7, 8192, { kvScale: 1 });
+        const fp8 = tuning.slotOverheadGiB(7, 8192, { kvScale: 0.52 });
+        assert.ok(fp8 < f16);
+        const slotsCuda = tuning.resolveParallelSlots({
+            mode: 'auto',
+            paramBillion: 1.5,
+            contextSize: 4096,
+            nGpuLayers: 99,
+            gpuFreeMiB: 10000,
+            llamaBackend: 'cuda',
+            runtimeTag: 'b12359',
+        });
+        assert.ok(slotsCuda >= 2);
     });
 });

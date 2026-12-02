@@ -144,7 +144,7 @@
             out.title = '准备音频';
         } else if (stage === 'transcribe') {
             out.title = dualPass
-                ? (task === 'translate' ? '双语 · 生成译文' : '双语 · 生成原文')
+                ? (task === 'translate' ? '双语 · 生成译文' : '双语 · 原文听写')
                 : (task === 'translate' ? '翻译中' : '识别中');
         } else if (stage === 'save' || stage === 'done') {
             out.title = '整理结果';

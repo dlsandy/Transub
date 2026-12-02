@@ -212,6 +212,32 @@
         // Indexes that were re-transcribed must also be retranslated.
         // Drop blanks already exhausted by main/post blank-MT unless ASR just changed the JA.
         for (const idx of retranscribeIndexes) targetIndexes.add(idx);
+        // Ellipsis / intentional nick cards → blank-MT / underfill det path owns them
+        // (never re-ASR; skip QC retranslate when blank pass is deferred).
+        let deferEllipsis = true;
+        try {
+            const blankPolicy = require('./blank-mt-retry-policy-core');
+            deferEllipsis = blankPolicy.shouldDeferBlankEllipsisToBlankMt?.(options) !== false;
+        } catch { /* optional */ }
+        let underfillQc = null;
+        try {
+            underfillQc = require('./delivery-underfill-qc-core');
+        } catch { /* optional */ }
+        for (const idx of [...targetIndexes]) {
+            if (retranscribeIndexes.includes(idx)) continue;
+            const cue = list.find((c) => Number(c?.index) === idx) || list[idx];
+            const zh = String(cue?.text || '').trim();
+            if (deferEllipsis && isBlankOrEllipsis(zh)) {
+                targetIndexes.delete(idx);
+                continue;
+            }
+            if (
+                underfillQc?.isIntentionalNameCardZh
+                && underfillQc.isIntentionalNameCardZh(zh, String(cue?.sourceText || cue?.jaText || ''))
+            ) {
+                targetIndexes.delete(idx);
+            }
+        }
         let retranslateIndexes = [...targetIndexes]
             .filter((idx) => !exhaustedSet.has(idx) || retranscribeIndexes.includes(idx))
             .sort((a, b) => a - b);

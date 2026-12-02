@@ -165,4 +165,40 @@ describe('engine-range-asr-policy', () => {
         assert.strictEqual(cues[0].startMs, 10100);
         assert.strictEqual(cues[1].endMs, 11600);
     });
+
+    it('skips SenseVoice failover after Qwen empty on short/soft clips', () => {
+        const empty = { ok: false, code: 'ASR_EMPTY', error: '重转写结果为空' };
+        assert.strictEqual(
+            policy.shouldSkipRangeAsrFailoverAfterEmpty(
+                'qwen3-asr-1.7b-ja-anime-galgame',
+                empty,
+                { clipStartMs: 0, clipEndMs: 4000 },
+            ),
+            true,
+        );
+        assert.strictEqual(
+            policy.shouldSkipRangeAsrFailoverAfterEmpty(
+                'qwen3-asr-1.7b-ja-anime-galgame',
+                empty,
+                { clipStartMs: 0, clipEndMs: 30000, contentProfile: 'av_soft' },
+            ),
+            true,
+        );
+        assert.strictEqual(
+            policy.shouldSkipRangeAsrFailoverAfterEmpty(
+                'sensevoice-small',
+                empty,
+                { clipStartMs: 0, clipEndMs: 4000 },
+            ),
+            false,
+        );
+        assert.strictEqual(
+            policy.shouldSkipRangeAsrFailoverAfterEmpty(
+                'qwen3-asr-1.7b-ja-anime-galgame',
+                { ok: false, code: 'OTHER', error: 'boom' },
+                { clipStartMs: 0, clipEndMs: 4000 },
+            ),
+            false,
+        );
+    });
 });

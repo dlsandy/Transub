@@ -72,7 +72,7 @@ function buildVadJobOptions(merged = {}) {
 
     // filmAudioEnhance (Demucs) or filmVadPreset (VAD numbers only) both apply film defaults
     // — except enhanceForVadOnly: Demucs feeds VAD only; keep soft-AV VAD / ASR blanking
-    // (WhisperJAV-style). Demucs must not stack with WhisperSeg (sensitive).
+    // for soft-AV VAD / ASR blanking. Demucs must not stack with WhisperSeg (sensitive).
     const filmEnhance = !!merged.filmAudioEnhance;
     const enhanceForVadOnly = filmEnhance && !!merged.enhanceForVadOnly;
     // Full Demucs→ASR film path, or explicit film-VAD-without-Demucs.
@@ -268,12 +268,33 @@ function buildAudioJobOptions(merged = {}, gate = {}) {
         autoSplitMin = Number.isFinite(a) ? Math.max(0, Math.min(720, Math.round(a))) : 150;
         chunkMin = Number.isFinite(c) ? Math.max(10, Math.min(240, Math.round(c))) : 60;
     }
+    let separatorBackend = 'demucs';
+    let filmSeparatorBackend = 'demucs';
+    try {
+        const {
+            normalizeFilmSeparatorBackend,
+        } = require('../src/js/settings-options-normalize-core');
+        const sepMod = require('../src/js/film-separator-backend-core');
+        filmSeparatorBackend = normalizeFilmSeparatorBackend(merged.filmSeparatorBackend);
+        separatorBackend = typeof sepMod.filmSeparatorBackendFamily === 'function'
+            ? sepMod.filmSeparatorBackendFamily(filmSeparatorBackend)
+            : filmSeparatorBackend;
+    } catch {
+        const s = String(merged.filmSeparatorBackend || '').trim().toLowerCase();
+        if (s === 'mel-band-roformer') {
+            filmSeparatorBackend = separatorBackend = 'mel-band-roformer';
+        } else {
+            filmSeparatorBackend = separatorBackend = 'demucs';
+        }
+    }
     return {
         denoise,
         separate: filmEnhance,
         filmAudioEnhance: filmEnhance,
         filmPreset: filmEnhance || filmVadOnly,
         enhanceForVadOnly,
+        filmSeparatorBackend,
+        separatorBackend,
         filmDemucsAutoSplitMinutes: autoSplitMin,
         filmDemucsChunkMinutes: chunkMin,
     };

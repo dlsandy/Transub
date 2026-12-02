@@ -125,6 +125,8 @@ describe('engine-batch-item', () => {
         assert.strictEqual(out.stage, 'transcribe');
         assert.strictEqual(out.percent, 65);
         assert.strictEqual(out.phase, 'running');
+        assert.ok(/译前处理/.test(out.detail), out.detail);
+        assert.ok(!/^转写完成$/.test(String(out.detail || '').trim()), out.detail);
     });
 
     it('sanitizeBatchEngineSseProgress holds translate completion before QC', () => {

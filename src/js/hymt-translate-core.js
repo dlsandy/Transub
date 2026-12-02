@@ -31,6 +31,16 @@
         }
     }
 
+    function loadMtOpaque() {
+        try {
+            return (typeof module !== 'undefined' && module.exports)
+                ? require('./mt-opaque-strings')
+                : (global && global.TransubMtOpaque);
+        } catch (_) {
+            return null;
+        }
+    }
+
     function loadHyMtContext() {
         try {
             return (typeof module !== 'undefined' && module.exports)
@@ -41,28 +51,72 @@
         }
     }
 
+    function loadHyMt3Watchability() {
+        try {
+            return (typeof module !== 'undefined' && module.exports)
+                ? require('./hymt-mt3-watchability-core')
+                : (global && global.TransubHyMt3Watchability);
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function loadHyMt3Profile() {
+        try {
+            return (typeof module !== 'undefined' && module.exports)
+                ? require('./hymt-mt3-profile-core')
+                : (global && global.TransubHyMt3Profile);
+        } catch (_) {
+            return null;
+        }
+    }
+
     /** Prefix previous + hit-only state lines (keep official Style body short). */
     function prependHyMtContextLines(lines, list, options = {}) {
         const ctx = loadHyMtContext();
         if (!ctx) return lines;
         const out = Array.isArray(lines) ? [...lines] : [];
-        const prev = ctx.formatHyMtPreviousBlock?.(options) || '';
+        const modelId = options.modelId || options.model || options.promptFamily || '';
+        const hymt = isHyMtModel(modelId);
+        const mt3 = isHyMt3Model(modelId);
+        // Hy-MT3: tighten 【背景信息】 (soft/fragile/invent) before formatting.
+        let opt = options;
+        if (mt3) {
+            const applied = loadHyMt3Profile()?.applyHyMt3ContextPolicyToOptions?.(options, list);
+            if (applied && typeof applied === 'object') opt = applied;
+        }
+        let filmSettingHint = String(opt.filmSettingHint || opt.hyMtFilmSettingHint || '').trim();
+        // Hy-MT2/3: inject ultra-short film setting into 【背景信息】 (disambiguation only).
+        if (!filmSettingHint && hymt && opt.filmBrief && !opt._blankRetry) {
+            filmSettingHint = loadHyMt3Watchability()?.formatHyMt3FilmSettingHint?.(opt.filmBrief) || '';
+        }
+        const prev = ctx.formatHyMtPreviousBlock?.({
+            ...opt,
+            modelId,
+            filmSettingHint,
+            // Hy-MT2/3: official 【背景信息】 protocol (legacy「上文参考」only when no modelId / forced off).
+            hyMtBackgroundProtocol: opt.hyMtBackgroundProtocol === true
+                || (opt.hyMtBackgroundProtocol !== false && hymt),
+        }) || '';
         const joined = (Array.isArray(list) ? list : []).map((c) => String(c?.text || '')).join('\n');
-        const stateHint = options.hyMtStateHint
-            || ctx.formatHyMtStateHint?.(options.hyMtRollingState, joined)
+        const stateHint = opt.hyMtStateHint
+            || ctx.formatHyMtStateHint?.(opt.hyMtRollingState, joined)
             || '';
         const head = [];
-        if (prev && !options._blankRetry) head.push(prev, '');
+        if (prev && !opt._blankRetry) head.push(prev, '');
         if (stateHint) head.push(stateHint);
         return head.length ? [...head, ...out] : out;
     }
 
-    const HYMT_STOP_TOKENS = Object.freeze([
+    /** Hy-MT2 dense stop strings (ASCII pipe form used by older GGUF). */
+    const HYMT2_STOP_TOKENS = Object.freeze([
         '<|hy_end_of_assistant|>',
         '<|hy_User|>',
         '<|hy_Assistant|>',
         '<|hy_begin_of_sentence|>',
     ]);
+    /** @deprecated alias — prefer resolveHyMtStopTokens(modelId) */
+    const HYMT_STOP_TOKENS = HYMT2_STOP_TOKENS;
 
     /** Default / soft-AV full headroom. Short non-soft runs may drop to FAST. */
     const HYMT_SUBTITLE_CONTEXT_SIZE = 8192;
@@ -73,6 +127,7 @@
     /**
      * Multi-cue windows (numbered pack/parse) for native cross-line consistency.
      * Bare newline zip used to scramble (SAME-250); numbered I/O + align audit + per-cue fallback.
+     * Hy-MT3-30B window policy lives in hymt-mt3-profile-core.
      */
     const HYMT_WINDOW_LINES_SOFT = 3;
     const HYMT_WINDOW_LINES_DEFAULT = 3;
@@ -105,12 +160,14 @@
      * Official Style 【target_style】 anchors (short — Hy-MT follows Style better than long prefs).
      * Adult tone only when the source line itself is adult — never sexualize
      * hospital / meal / greeting / narration lines in soft-AV titles (IPZZ-957).
+     * Hy-MT3 Style variants live in hymt-mt3-profile-core.
      */
-    const HYMT_STYLE_SPOKEN = '自然口语化简体中文字幕对白；先忠实完整译出语义、不漏译不错译，再求听感自然；忌书面腔与翻译腔；禁止为顺口改意；不臆造原文没有的情节、人名或旁白';
-    const HYMT_STYLE_SOFT_MUNDANE = '自然口语化简体中文字幕对白；按字面忠实翻译、不漏译不错译；听感自然；禁止臆造成人向内容或额外情节';
-    const HYMT_STYLE_SOFT_ADULT = '自然口语化简体中文字幕对白；原文有成人语义则忠实传达、不净化不拒译；完整译出、不漏译不错译；听感自然；禁止为顺口改意；不臆造原文没有的内容';
+    // Watchability-first: keep meaning/polarity/names, allow oral reorder (avoid stiff 翻译腔).
+    const HYMT_STYLE_SPOKEN = '自然口语化简体中文字幕对白；听感顺口、短句易读；忠实原意与极性、不漏译不错译；忌书面腔与翻译腔；允许按中文对白习惯重组语序与语气词，勿为顺口改动作/对象/否定；不臆造原文没有的情节、人名或旁白';
+    const HYMT_STYLE_SOFT_MUNDANE = '自然口语化简体中文字幕对白；听感自然、像人说话；忠实语义不漏译不错译；忌字字硬译与书面腔；禁止臆造成人向内容或额外情节';
+    const HYMT_STYLE_SOFT_ADULT = '自然口语化简体中文字幕对白；原文有成人语义则忠实传达、不净化不拒译；听感自然、短句易读；不漏译不错译；允许口语重组，勿改核心语义；不臆造原文没有的内容';
     /** Yue written Chinese → Mandarin Simplified (do not passthrough Cantonese particles). */
-    const HYMT_STYLE_YUE_TO_MANDARIN = '将粤语书面语改写为自然口语化普通话简体中文；须转换粤语特有用法；禁止照抄粤语原文；先忠实完整译出语义，再求听感自然；不臆造原文没有的情节、人名或旁白';
+    const HYMT_STYLE_YUE_TO_MANDARIN = '将粤语书面语改写为自然口语化普通话简体中文；须转换粤语特有用法；禁止照抄粤语原文；听感顺口；忠实语义不漏译；不臆造原文没有的情节、人名或旁白';
     /** @deprecated use HYMT_STYLE_* — kept for callers/tests */
     const HYMT_SOFT_STYLE_HINT = HYMT_STYLE_SOFT_ADULT;
 
@@ -152,20 +209,42 @@
         const s = String(modelIdOrFamily || '').trim().toLowerCase();
         if (!s) return false;
         if (s === 'hymt') return true;
-        // Hy-MT2 only — do not treat Hunyuan-MT / HY-MT1.5 / Chimera as Hy-MT2.
-        if (/chimera|hunyuan-mt(?!2)|hy-?mt1\.?5|hy-?mt15/i.test(s) && !/^hy-?mt2/i.test(s)) return false;
-        return /^hy-?mt2/i.test(s);
+        // Hy-MT2 / Hy-MT3 — do not treat Hunyuan-MT / HY-MT1.5 / Chimera as Hy-MT.
+        if (/chimera|hunyuan-mt(?![23])|hy-?mt1\.?5|hy-?mt15/i.test(s) && !/^hy-?mt[23]/i.test(s)) {
+            return false;
+        }
+        return /^hy-?mt[23]/i.test(s);
+    }
+
+    function isHyMt3Model(modelIdOrFamily) {
+        const profile = loadHyMt3Profile();
+        if (profile?.isHyMt3Model) return !!profile.isHyMt3Model(modelIdOrFamily);
+        const s = String(modelIdOrFamily || '').trim().toLowerCase();
+        return !!s && /^hy-?mt3/i.test(s);
+    }
+
+    function isHyMt330bModel(modelIdOrFamily) {
+        const profile = loadHyMt3Profile();
+        if (profile?.isHyMt330bModel) return !!profile.isHyMt330bModel(modelIdOrFamily);
+        const s = String(modelIdOrFamily || '').trim().toLowerCase();
+        return !!s && isHyMt3Model(s) && /30b|a3b|mix-?(?:12|16)/i.test(s);
+    }
+
+    function resolveHyMtStopTokens(modelIdOrFamily) {
+        const mt3Stops = loadHyMt3Profile()?.resolveHyMt3StopTokens?.(modelIdOrFamily);
+        if (Array.isArray(mt3Stops) && mt3Stops.length) return mt3Stops;
+        return [...HYMT2_STOP_TOKENS];
     }
 
     /**
-     * Hunyuan-MT / Chimera / HY-MT1.5 — official direct-translate template, not Hy-MT2 Style.
+     * Hunyuan-MT / Chimera / HY-MT1.5 — official direct-translate template, not Hy-MT2/3 Style.
      * @param {string} modelIdOrFamily
      */
     function isHunyuanMtModel(modelIdOrFamily) {
         const s = String(modelIdOrFamily || '').trim().toLowerCase();
         if (!s) return false;
         if (s === 'hunyuan' || s === 'hunyuan-mt') return true;
-        if (/translategemma|translate[-_]?gemma|hy-?mt2/i.test(s)) return false;
+        if (/translategemma|translate[-_]?gemma|hy-?mt[23]/i.test(s)) return false;
         return /hunyuan.*chimera|chimera.*abliterat|^hunyuan-mt|hy-?mt1\.?5|hy-?mt15/i.test(s);
     }
 
@@ -182,17 +261,41 @@
      * Soft-AV register only when this chunk's JA actually has adult anchors.
      * Hospital / meal / greeting windows must not inherit NSFW style (IPZZ-957).
      */
+    /** Mundane 入れ discourse (tea / corridor / set phrases) — not soft-AV insert. */
+    function isMundaneIreteJa(src) {
+        return /廊下|手に入れ|気に入れ|腰入れ|入れますか|お茶入れ|入れてきます|入れてくる|入れて来/.test(String(src || ''));
+    }
+
     function cueTextHasAdultJaAnchor(text) {
         const src = String(text || '');
         if (!src.trim()) return false;
         if (/気持ち(?:いい|よ)|きもち(?:いい|ぃ|っ)|キモチイイ|エロ[いく]|いやらし/.test(src)) return true;
-        if (/(?:ちんぽ|チンポ|ちんちん|おちん|まんこ|おまんこ|ンポ|ペニス)/.test(src)) return true;
+        {
+            const mtOpaque = loadMtOpaque();
+            // adultInventJa includes bare「入れ」— skip when only mundane tea/insert discourse
+            if ((mtOpaque?.RE?.adultInventJa || /$a/).test(src) || /(?:ンポ)/.test(src)) {
+                if (!isMundaneIreteJa(src)) return true;
+                // Tea 入れ still needs real adult lemmas (opaque anatomy/oral / climax)
+                if ((mtOpaque?.RE?.alignAnatomyJa || /$a/).test(src)
+                    || (mtOpaque?.RE?.alignOralJa || /$a/).test(src)
+                    || (mtOpaque?.RE?.jaHasRodSrc || /$a/).test(src)
+                    || /(?:セックス|せっくす|SEX|イッ|イキ|いっちゃ)/i.test(src)) {
+                    return true;
+                }
+            }
+        }
         if (/(?:セックス|せっくす|SEX)/i.test(src)) return true;
-        if (/(?:犯[しす]|陵辱|痴女|淫乱|肉棒|中出し)/.test(src)) return true;
+        {
+            const mtOpaque = loadMtOpaque();
+            if (/(?:犯[しす]|陵辱|痴女|淫乱|中出し)/.test(src) || (mtOpaque?.RE?.alignAnatomyZh || /$a/).test(src)) return true;
+        }
         if (/(?:挿れて|挿入|入って|入れて|入れる|入れたい|入れちゃ)/.test(src)
-            && !/廊下|手に入れ|気に入れ|腰入れ|入れますか|お茶入れ|入れてきます|入れてくる|入れて来/.test(src)) return true;
-        if (/(?:イキ|イッ|いっちゃ|いくわ|出して|射精)/.test(src)) return true;
-        if (/(?:咥|しゃぶ|フェラ|舐めて)/.test(src)) return true;
+            && !isMundaneIreteJa(src)) return true;
+        if (/(?:イキ|イッ|いっちゃ|いくわ|出して)/.test(src)) return true;
+        {
+            const mtOpaque = loadMtOpaque();
+            if (/(?:咥|しゃぶ|舐めて)/.test(src) || (mtOpaque?.RE?.alignOralJa || /$a/).test(src)) return true;
+        }
         if (/(?:触って|つねって)/.test(src) && !/検査|診察|熱/.test(src)) return true;
         try {
             const lex = (typeof module !== 'undefined' && module.exports)
@@ -201,8 +304,13 @@
             // Broad lexicon still flags bare 入れますか / 先生 — only trust when
             // stronger sexual lemmas above already missed and text is short adult scrap.
             // Require real adult lemmas — bare まん also hits まんじゅう (steamed bun).
-            if (lex?.isAdultJaAnchor?.(src)
-                && /(?:ちんぽ|チンポ|ちんちん|おちん|まんこ|おまんこ|マンコ|イキ|イッ|咥|フェラ|挿入|セックス|犯)/.test(src)) {
+            // adultInventJa alone is not enough when the only hit is mundane 入れ (tea).
+            if (lex?.isAdultJaAnchor?.(src) && !isMundaneIreteJa(src)
+                && (() => {
+                    const mtOpaque = loadMtOpaque();
+                    return /(?:イキ|イッ|咥|挿入|セックス|犯)/.test(src)
+                        || (mtOpaque?.RE?.adultInventJa || /$a/).test(src);
+                })()) {
                 return true;
             }
         } catch (_) { /* optional */ }
@@ -258,6 +366,9 @@
         /将下方【待翻译文本】准确翻译为(?:简体)?中文[^。\n]*/g,
         /饮食语境[：:][^\n]*/g,
         /上文参考（勿翻译）[：:]?[^\n]*/g,
+        /【背景信息】/g,
+        /请结合背景信息将以下文本[^。\n]*/g,
+        /片源短设定（仅消歧[^）\n]*）[：:]?[^\n]*/g,
         /称呼沿用[：:][^\n]*/g,
         /【待翻译文本】/g,
         /【翻译任务】/g,
@@ -271,7 +382,9 @@
         if (/总共有?\d+行原文|共\s*\d+\s*行/.test(t) && /逐行|翻译|译为/.test(t)) return true;
         if (/我?会逐行将其翻译(?:成|为)中文/.test(t)) return true;
         if (/术语表(?:中的)?译名/.test(t) && /禁止臆造|创造角色名|禁臆造/.test(t)) return true;
-        if (/【待翻译文本】|【翻译任务】/.test(t)) return true;
+        if (/【待翻译文本】|【翻译任务】|【背景信息】/.test(t)) return true;
+        if (/^请结合背景信息将以下文本/.test(t)) return true;
+        if (/^片源短设定（仅消歧/.test(t)) return true;
         if (/^上文参考（勿翻译）/.test(t)) return true;
         if (/^称呼沿用[：:]/.test(t)) return true;
         if (/行数与顺序必须与原文一致/.test(t)) return true;
@@ -296,11 +409,25 @@
 
     function stripHyMtLeak(text) {
         let out = String(text || '');
-        for (const tok of HYMT_STOP_TOKENS) {
-            out = out.split(tok).join('');
+        const profile = loadHyMt3Profile();
+        if (profile?.stripHyMt3StopLeak) {
+            out = profile.stripHyMt3StopLeak(out);
+        } else {
+            for (const tok of HYMT2_STOP_TOKENS) {
+                out = out.split(tok).join('');
+            }
         }
-        out = out.replace(/<\|hy[^>|]*[>|]/g, '');
+        // Catch residual hy_v3 / Hy-MT2 specials and empty think wrappers.
+        out = out
+            .replace(/<\|hy[^>|]*[>|]/g, '')
+            .replace(/<｜hy[^｜]*｜>/g, '')
+            .replace(/<think(?::[^>]*)?>[\s\S]*?<\/think>/gi, '')
+            .replace(/<\/?think(?::[^>]*)?>/gi, '')
+            .replace(/<redacted_thinking>[\s\S]*?<\/redacted_thinking>/gi, '')
+            .replace(/<\/?redacted_thinking>/gi, '');
         out = stripHyMtMetaInstructions(out);
+        // Numbered / chat wrappers sometimes echo "译文 …" as a label (not ASCII \b-friendly).
+        out = out.replace(/^(?:译文|翻译|中文)(?:\s*[：:\-—–]\s*|\s+)/u, '');
         return out.trim();
     }
 
@@ -337,6 +464,16 @@
             terms = sakuraCore.resolveGlossaryTermsForPrompt(mergeOpts, sourceText);
         } else {
             terms = Array.isArray(options.glossaryTerms) ? options.glossaryTerms : [];
+        }
+        // Hy-MT3: prepend in-chunk insurance/condolence anchors (Style + terminology, not long prefs).
+        const modelId = options.modelId || options.model || options.promptFamily || '';
+        if (isHyMt3Model(modelId)) {
+            const watchTerms = loadHyMt3Watchability()?.collectHyMt3DomainTerms?.(sourceText, {
+                maxTerms: 6,
+            }) || [];
+            if (watchTerms.length) {
+                terms = watchTerms.concat(Array.isArray(terms) ? terms : []);
+            }
         }
         const max = Math.max(4, Math.min(24, Number(options.hyMtMaxTerminology) || HYMT_MAX_TERMINOLOGY));
         return prioritizeHyMtTerms(terms, sourceText, max);
@@ -388,12 +525,13 @@
         // Compact prefs — Hy-MT2 instruction-following degrades with long preference dumps.
         prefs.push(`共 ${lineCount} 行；准确逐行译为简体中文，恰好 ${lineCount} 行、同序；保留等量换行分隔；禁止跳过/合并/漏译/空行/编号。`);
         prefs.push('忠实译全句语义；禁止摘要、半句、用省略号（…/...）/空白/拒答代替对白；须全简体中文，勿假名助词残片、半日半中或原文回声。');
+        prefs.push('写成能直接念出的口语对白：短句、顺口；忌「进行/作为/似乎」等书面腔与字字硬译；允许重组语序与语气词，勿改动作/对象/否定/疑问极性。');
         if (soft) {
             prefs.push(`风格严格符合【${HYMT_SOFT_STYLE_HINT}】。人称依上下文；勿混使役/被动主宾；勿添原文没有的代词/人名/旁白/性相关措辞；专名只用原文或术语表，禁臆造人名；纯拟声可短译，有语义须译全，禁只出语气词。`);
             // Soft-AV meal / interview lines: keep culinary readings (MARR-class).
             prefs.push('饮食语境：からみ→辣味/偏辣（勿译成吵架/纠缠）；レバー→肝脏；こんにゃく→魔芋；勿把菜名臆造成人名。');
         } else {
-            prefs.push('先忠实还原语意再口语通顺；人称正确；不臆造人名；主宾勿颠倒；禁止为顺口漏译/改意；无成人语义的句子禁止译成性相关措辞。纯拟声可短译，有语义须译全。');
+            prefs.push('人称正确；不臆造人名；主宾勿颠倒；勿为顺口漏译或改极性；无成人语义的句子禁止译成性相关措辞。纯拟声可短译，有语义须译全。');
         }
         const exampleHint = formatHyMtNsfwExampleHint({ ...options, _chunkSoftStyle: soft });
         if (exampleHint) prefs.push(exampleHint);
@@ -435,18 +573,37 @@
                 }
             }
         } catch (_) { /* ignore */ }
+        const mt3 = isHyMt3Model(options.modelId || options.model || options.promptFamily);
+        if (mt3) {
+            const profile = loadHyMt3Profile();
+            if (profile?.resolveHyMt3StyleHint) {
+                return profile.resolveHyMt3StyleHint({
+                    softAv: shouldUseSoftHyMtPrompt(options),
+                    softAdult: shouldApplySoftHyMtStyle(options, chunkCues),
+                });
+            }
+        }
         if (!shouldUseSoftHyMtPrompt(options)) return HYMT_STYLE_SPOKEN;
-        return shouldApplySoftHyMtStyle(options, chunkCues)
-            ? HYMT_STYLE_SOFT_ADULT
-            : HYMT_STYLE_SOFT_MUNDANE;
+        if (shouldApplySoftHyMtStyle(options, chunkCues)) return HYMT_STYLE_SOFT_ADULT;
+        return HYMT_STYLE_SOFT_MUNDANE;
     }
 
-    /** Lead-in clause for Hy-MT2 user prompts (yue→普通话 vs generic→简中). */
+    /** Lead-in clause for Hy-MT user prompts (yue→普通话 vs generic→简中; MT3+背景→结合背景信息). */
     function resolveHyMtTranslateLeadIn(options = {}, { multi = false, chunkCues = null } = {}) {
         if (shouldUseYueToMandarinPrompt(options, chunkCues)) {
             return multi
                 ? '请将以下粤语书面语准确翻译为普通话简体中文（勿保留粤语用字，须改为普通话）。'
                 : '请将以下粤语书面语翻译为普通话简体中文（勿保留粤语用字，须改为普通话）。';
+        }
+        const modelId = options.modelId || options.model || options.promptFamily || '';
+        const hasNeighbor = !!(
+            String(options.previousSourceText || options.prevSourceText || '').trim()
+        );
+        const hasFilm = !!(options.filmBrief || options.filmSettingHint || options.hyMtFilmSettingHint);
+        if (isHyMtModel(modelId) && (hasNeighbor || hasFilm)) {
+            return multi
+                ? '请结合背景信息将以下文本准确翻译为简体中文（背景仅供消歧，勿写入译文）。'
+                : '请结合背景信息将以下文本翻译为简体中文（背景仅供消歧，勿写入译文）。';
         }
         return multi
             ? '请将以下文本准确翻译为简体中文。'
@@ -489,12 +646,18 @@
         }
         // Official Style (spoken natural) — better fidelity+自然 than bare Default for subtitles.
         // Multi-line: numbered lines (1. 2. …) — safer than bare newline zip (SAME-250).
+        // Hy-MT3: Delimiters-flavored equal-numbering clause via profile.
         const lead = resolveHyMtTranslateLeadIn(options, { multi, chunkCues: list });
         if (multi) {
+            const mt3Lead = isHyMt3Model(options.modelId || options.model || options.promptFamily)
+                ? loadHyMt3Profile()?.buildHyMt3MultiLineLead?.({ lead, style, lineCount: n })
+                : '';
             lines.push(
-                `${lead}注意翻译的风格要严格符合【${style}】。`
-                + `原文共${n}行并已编号；请按相同编号逐行输出译文（格式「1. 译文」），不可遗漏、合并或跳过任一行；`
-                + '注意只需要输出翻译后的结果，不要额外解释：',
+                mt3Lead || (
+                    `${lead}注意翻译的风格要严格符合【${style}】。`
+                    + `原文共${n}行并已编号；请按相同编号逐行输出译文（格式「1. 译文」），不可遗漏、合并或跳过任一行；`
+                    + '注意只需要输出翻译后的结果，不要额外解释：'
+                ),
             );
         } else {
             lines.push(
@@ -695,16 +858,38 @@
     /**
      * Modest windows; shrink when glossary pressure / speed profile.
      * Explicit `windowLines` wins; else `hyMtWindowLines` setting; else auto.
+     * Hy-MT3-30B policy: hymt-mt3-profile-core (soft-AV/fragile → 1; else 2; cap 3).
      * @param {object} [options]
      * @returns {number}
      */
     function resolveHyMtWindowLines(options = {}) {
-        if (options._blankRetry || options.hyMtMinimalPrompt) return 1;
+        if (options._blankRetry || options.hyMtMinimalPrompt || options._hyMtWindowDowngrade) {
+            return 1;
+        }
+        const modelId = options.modelId || options.model || '';
+        const mt330 = isHyMt330bModel(modelId);
+        const mt3Profile = mt330 ? loadHyMt3Profile() : null;
+        const clampResolved = (n) => {
+            if (mt330 && mt3Profile?.clampHyMt3WindowLines) {
+                return mt3Profile.clampHyMt3WindowLines(n);
+            }
+            const raw = Math.max(1, Math.round(Number(n) || 1));
+            return Math.min(HYMT_WINDOW_LINES_MAX, raw);
+        };
         if (Number.isFinite(Number(options.windowLines)) && Number(options.windowLines) >= 1) {
-            return Math.max(1, Math.min(HYMT_WINDOW_LINES_MAX, Math.round(Number(options.windowLines))));
+            return clampResolved(options.windowLines);
         }
         const pref = normalizeHyMtWindowLinesOption(options.hyMtWindowLines);
-        if (pref !== 'auto') return pref;
+        if (pref !== 'auto') return clampResolved(pref);
+        // Hy-MT3-30B: soft-AV / fragile → 1; general → 2.
+        if (mt330 && mt3Profile?.resolveHyMt3AutoWindowLines) {
+            return mt3Profile.resolveHyMt3AutoWindowLines({
+                softAv: shouldUseSoftHyMtPrompt(options),
+                fragile: options._hyMtFragileChunk === true,
+                chunkCues: options._chunkCues || options.chunkCues || null,
+                chunkSourceText: options._chunkSourceText || '',
+            });
+        }
         const perf = String(options.perfProfile || '').trim().toLowerCase();
         if (perf === 'speed' || perf === 'fast') return HYMT_WINDOW_LINES_SPEED;
         const soft = shouldUseSoftHyMtPrompt(options);
@@ -903,16 +1088,23 @@
     function resolveHyMtInferenceOptions(options = {}) {
         const contextSize = resolveHyMtContextSize(options);
         const soft = shouldUseSoftHyMtPrompt(options);
+        const modelId = options.modelId || options.model || '';
+        const mt3 = isHyMt3Model(modelId);
+        const mt3Sampling = loadHyMt3Profile()?.resolveHyMt3Inference?.(modelId);
+        const sampling = mt3Sampling || HYMT_INFERENCE;
         return {
-            temperature: HYMT_INFERENCE.temperature,
-            top_p: HYMT_INFERENCE.top_p,
-            repetition_penalty: HYMT_INFERENCE.repetition_penalty,
-            stop: [...HYMT_STOP_TOKENS],
+            temperature: sampling.temperature,
+            top_p: sampling.top_p,
+            ...(Number.isFinite(Number(sampling.top_k)) ? { top_k: sampling.top_k } : {}),
+            repetition_penalty: sampling.repetition_penalty,
+            stop: resolveHyMtStopTokens(modelId),
             contextSize,
             // Soft-AV: disable prompt cache so adult chunks don't bleed register into hospital/meal windows.
             cachePrompt: soft ? false : options.cachePrompt !== false,
             llamaJinja: true,
-            windowLines: resolveHyMtWindowLines({ ...options, contextSize }),
+            // Hy-MT3 chat templates support reasoning_effort; keep non-thinking for subtitle MT.
+            disableThinking: mt3 ? true : options.disableThinking === true,
+            windowLines: resolveHyMtWindowLines({ ...options, contextSize, modelId }),
         };
     }
 
@@ -1005,6 +1197,9 @@
         };
     }
 
+    // Compat re-exports — source of truth is hymt-mt3-profile-core.
+    const mt3ProfileExport = loadHyMt3Profile() || {};
+
     return {
         HYMT_STOP_TOKENS,
         HYMT_SUBTITLE_CONTEXT_SIZE,
@@ -1031,7 +1226,25 @@
         cuesLookLikeWrittenCantonese,
         shouldUseYueToMandarinPrompt,
         isHyMtModel,
+        isHyMt3Model,
+        isHyMt330bModel,
+        resolveHyMtStopTokens,
         isHunyuanMtModel,
+        HYMT3_STYLE_SPOKEN: mt3ProfileExport.HYMT3_STYLE_SPOKEN,
+        HYMT3_STYLE_SOFT_MUNDANE: mt3ProfileExport.HYMT3_STYLE_SOFT_MUNDANE,
+        HYMT3_STYLE_SOFT_ADULT: mt3ProfileExport.HYMT3_STYLE_SOFT_ADULT,
+        HYMT3_30B_INFERENCE: mt3ProfileExport.HYMT3_30B_INFERENCE,
+        HYMT3_7B_INFERENCE: mt3ProfileExport.HYMT3_7B_INFERENCE,
+        HYMT3_WINDOW_LINES_DEFAULT: mt3ProfileExport.HYMT3_WINDOW_LINES_DEFAULT,
+        HYMT3_WINDOW_LINES_SOFT_AV: mt3ProfileExport.HYMT3_WINDOW_LINES_SOFT_AV,
+        HYMT3_WINDOW_LINES_CAP: mt3ProfileExport.HYMT3_WINDOW_LINES_CAP,
+        HYMT3_AB_SMOKE_NOTES: mt3ProfileExport.HYMT3_AB_SMOKE_NOTES,
+        resolveHyMt3BlankWindowAction: (...args) => (
+            loadHyMt3Profile()?.resolveHyMt3BlankWindowAction?.(...args) || 'none'
+        ),
+        applyHyMt3ContextPolicyToOptions: (...args) => (
+            loadHyMt3Profile()?.applyHyMt3ContextPolicyToOptions?.(...args) || args[0] || {}
+        ),
         shouldUseSoftHyMtPrompt,
         cueTextHasAdultJaAnchor,
         chunkHasAdultJaAnchor,
@@ -1093,6 +1306,10 @@
         },
         maybeUpgradeHyMtModelId: (...args) => {
             try { return require('./hymt-context-core').maybeUpgradeHyMtModelId(...args); }
+            catch { return String(args[0] || '').trim(); }
+        },
+        maybeDowngradeHyMtModelId: (...args) => {
+            try { return require('./hymt-context-core').maybeDowngradeHyMtModelId(...args); }
             catch { return String(args[0] || '').trim(); }
         },
     };

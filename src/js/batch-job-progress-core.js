@@ -100,11 +100,15 @@ function updateItem(path, patch = {}) {
     const wasRunning = item.status === 'running';
     const terminal = patch.status === 'done' || patch.status === 'skipped'
         || patch.status === 'failed' || patch.status === 'cancelled' || patch.status === 'error';
+    const prevFilmSep = item.filmAudioEnhance;
     Object.assign(item, patch);
     const key = normPath(path);
     const nowRunning = item.status === 'running';
     // Entering/leaving running must rebuild the card so `.task-card-run` pipeline exists.
-    const structureChange = wasRunning !== nowRunning || terminal;
+    // filmAudioEnhance toggles the sep icon beside the filename — needs a full card rebuild.
+    const filmSepChanged = Object.prototype.hasOwnProperty.call(patch, 'filmAudioEnhance')
+        && !!prevFilmSep !== !!item.filmAudioEnhance;
+    const structureChange = wasRunning !== nowRunning || terminal || filmSepChanged;
     // Retranslate also hammers updateItem — throttle light DOM patches the same way.
     const throttleRow = nowRunning
         && (state.running || state.retranslateBusy)
@@ -139,6 +143,7 @@ function resetVideoProgress() {
     state.lastProgressBumpPct = 0;
     state.itemDetail = '';
     state.translateStageStartedAt = 0;
+    state.rtfx = 0;
     clearQwenIslandBatchSticky();
 }
 
@@ -238,7 +243,9 @@ function resolveMtEtaHints() {
         || snap.llmMtModel
         || '',
     ).trim();
-    const hints = { mtModelId, engineMtModel: mtModelId };
+    const asrModel = String(snap.engineAsrModel || snap.asrModel || '').trim();
+    const task = String(snap.task || state.task || 'dual').trim();
+    const hints = { mtModelId, engineMtModel: mtModelId, asrModel, task };
     if (!mtModelId) return hints;
     try {
         let sakura = null;
@@ -257,6 +264,34 @@ function resolveMtEtaHints() {
         }
         if (entry.moe === true) hints.moe = true;
     } catch (_) { /* catalog optional */ }
+    try {
+        let weightsApi = null;
+        if (typeof require === 'function') {
+            try { weightsApi = require('./stage-time-weights-core'); } catch (_) { /* ignore */ }
+        }
+        if (!weightsApi && typeof globalThis !== 'undefined') {
+            weightsApi = globalThis.TransubStageTimeWeights || null;
+        }
+        if (weightsApi?.resolveStageTimeWeights) {
+            const historyShares = weightsApi.historySharesFromEntries?.(state.historyEntries || [], {
+                device: snap.device,
+                task,
+                asrModel,
+                mtModel: mtModelId,
+            });
+            hints.stageWeights = weightsApi.resolveStageTimeWeights({
+                task,
+                asrModel,
+                mtModelId,
+                historyShares,
+                mtWeightGiB: hints.mtWeightGiB,
+                mtParamBillion: hints.mtParamBillion,
+                mtActiveParamBillion: hints.mtActiveParamBillion,
+                moe: hints.moe,
+            });
+            hints.progressBands = weightsApi.toProgressBandsPayload?.(hints.stageWeights);
+        }
+    } catch (_) { /* weights optional */ }
     return hints;
 }
 
@@ -275,6 +310,7 @@ function computeEtaSec() {
     if (!etaApi?.estimateEtaSec || !state.running) return 0;
     const active = state.activePath ? findItem(state.activePath) : null;
     const mtHints = resolveMtEtaHints();
+    const rtfxN = Number(state.rtfx);
     return etaApi.estimateEtaSec({
         items: state.items,
         activePath: state.activePath,
@@ -287,6 +323,7 @@ function computeEtaSec() {
         lastProgressBumpAt: state.lastProgressBumpAt,
         translateStageStartedAt: state.translateStageStartedAt,
         rate: state.etaRate,
+        rtfx: Number.isFinite(rtfxN) && rtfxN > 0 ? rtfxN : undefined,
         ...mtHints,
     });
 }
@@ -394,6 +431,9 @@ function buildItemsFromPaths(paths) {
             ...(translateStyleApi.pickItemStyleFields?.(prev) || {}),
         };
         if (prev?.senseAcoustic) next.senseAcoustic = prev.senseAcoustic;
+        if (prev?.filmAudioEnhance === true || prev?.filmAudioEnhance === false) {
+            next.filmAudioEnhance = !!prev.filmAudioEnhance;
+        }
         if (prev?.existingSubtitle) next.existingSubtitle = prev.existingSubtitle;
         // Preserve shelf translate entry (from 原文/转录) so the rail does not reset to 准备.
         if (prev?.fromShelf) next.fromShelf = true;
@@ -549,6 +589,8 @@ function onProgressImpl(p) {
         resetSharedProgressForNewQueueItem(p, existingItem);
     }
     if (path) state.activePath = path;
+    const nextRtfx = Number(p.rtfx);
+    if (Number.isFinite(nextRtfx) && nextRtfx > 0) state.rtfx = nextRtfx;
 
     if (p.itemStage === 'starting') {
         const resumeTranslate = !switchedItem
@@ -613,14 +655,17 @@ function onProgressImpl(p) {
                         : state.videoProgress,
                 );
             state.videoProgress = progress;
-            // New run replaces subtitle — clear previous QC scan / fix markers
-            clearItemQcFixed(existing, { clearScan: true });
             const itemPatch = {
                 status: 'running',
                 progress,
                 detail: formatJobProgressLabel(stage, p.itemDetail || p.detail || ''),
                 stage,
             };
+            if (p.filmAudioEnhance === true || p.filmAudioEnhance === false) {
+                itemPatch.filmAudioEnhance = !!p.filmAudioEnhance;
+            } else if (stage === 'separate') {
+                itemPatch.filmAudioEnhance = true;
+            }
             if (isPreTranscribeStage(stage) && !keepDualProgress && !keepEnginePrepProgress
                 && p.itemDualPhase !== 'translate' && !resumeTranslate && stage !== 'semantic_repair') {
                 itemPatch.processedSec = 0;
@@ -633,19 +678,21 @@ function onProgressImpl(p) {
                 }
             }
             if (!existing?.startedAt) {
+                // New run replaces subtitle — clear QC once at start, not every SSE tick
+                clearItemQcFixed(existing, { clearScan: true });
                 itemPatch.startedAt = Date.now();
                 const floor = Number(existing?.pipelineFloor);
                 itemPatch.pipeHighWater = Number.isFinite(floor) && floor > 0 ? floor : 0;
             } else {
                 // Never let a late re-ASR / unknown stage roll the rail backward.
+                // Only bump pipeHighWater when stage rank increases (skip heartbeat churn).
                 const factoryUi = (typeof globalThis !== 'undefined' && globalThis.TransubFactoryTaskUi)
                     || null;
                 if (factoryUi?.resolvePipelineIndex) {
+                    const prevWater = Number(existing.pipeHighWater) || 0;
                     const preview = { ...existing, ...itemPatch };
-                    itemPatch.pipeHighWater = factoryUi.resolvePipelineIndex(preview);
-                } else {
-                    const prev = Number(existing.pipeHighWater) || 0;
-                    itemPatch.pipeHighWater = prev;
+                    const nextWater = factoryUi.resolvePipelineIndex(preview);
+                    if (nextWater > prevWater) itemPatch.pipeHighWater = nextWater;
                 }
             }
             updateItem(path, itemPatch);
@@ -704,6 +751,11 @@ function onProgressImpl(p) {
             if (p.primaryAsr) donePatch.primaryAsr = String(p.primaryAsr);
             if (Number(p.asrAttempts) > 0) donePatch.asrAttempts = Number(p.asrAttempts);
             if (p.asrFailedOver) donePatch.asrFailedOver = true;
+            if (p.filmAudioEnhance === true || p.filmAudioEnhance === false) {
+                donePatch.filmAudioEnhance = !!p.filmAudioEnhance;
+            } else if (findItem(path)?.filmAudioEnhance === true) {
+                donePatch.filmAudioEnhance = true;
+            }
             const doneTotal = Number(p.videoTotalSec) || findItem(path)?.duration || 0;
             if (doneTotal > 0) {
                 donePatch.processedSec = doneTotal;

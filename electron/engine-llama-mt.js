@@ -3,6 +3,7 @@
  * Smart translate stays on engine-mt-adapter (external).
  */
 const path = require('path');
+const os = require('os');
 const { asPlainObject, asString } = require('./ipc-validate');
 const llmFs = require('./advanced-llm-fs');
 const llamaTuning = require('../src/js/llama-server-tuning-core');
@@ -34,32 +35,106 @@ function canUseEngineLlamaMt(modelId) {
 /**
  * Prefer caller GPU hints; else last system-resources sample (sync peek).
  * @param {object} opts
- * @returns {{ gpuFreeMiB?: number, gpuTotalMiB?: number }}
+ * @returns {{ gpuFreeMiB?: number, gpuTotalMiB?: number, systemRamGiB?: number, runtimeTag?: string, llamaBackend?: string }}
  */
 function resolveEnsureGpuHints(opts = {}) {
     const free = Number(opts.gpuFreeMiB);
     const total = Number(opts.gpuTotalMiB);
+    /** @type {{ gpuFreeMiB?: number, gpuTotalMiB?: number, systemRamGiB?: number, runtimeTag?: string, llamaBackend?: string }} */
+    const out = {};
     if (Number.isFinite(free) && free > 0) {
-        return {
-            gpuFreeMiB: Math.round(free),
-            gpuTotalMiB: Number.isFinite(total) && total > 0 ? Math.round(total) : undefined,
-        };
-    }
-    try {
-        const peek = require('./system-resources').peekCachedGpuSample?.();
-        const peekTotal = Number(peek?.memTotalMiB);
-        if (Number.isFinite(peekTotal) && peekTotal > 0) {
-            const used = Number(peek?.memUsedMiB);
-            return {
-                gpuTotalMiB: Math.round(peekTotal),
-                gpuFreeMiB: Math.max(
+        out.gpuFreeMiB = Math.round(free);
+        out.gpuTotalMiB = Number.isFinite(total) && total > 0 ? Math.round(total) : undefined;
+    } else {
+        try {
+            const peek = require('./system-resources').peekCachedGpuSample?.();
+            const peekTotal = Number(peek?.memTotalMiB);
+            if (Number.isFinite(peekTotal) && peekTotal > 0) {
+                const used = Number(peek?.memUsedMiB);
+                out.gpuTotalMiB = Math.round(peekTotal);
+                out.gpuFreeMiB = Math.max(
                     0,
                     Math.round(peekTotal - (Number.isFinite(used) ? used : 0)),
-                ),
-            };
-        }
-    } catch { /* optional */ }
-    return {};
+                );
+            }
+        } catch { /* optional */ }
+    }
+    const ramGiB = Number(opts.systemRamGiB);
+    if (Number.isFinite(ramGiB) && ramGiB > 0) {
+        out.systemRamGiB = ramGiB;
+    } else {
+        try {
+            out.systemRamGiB = Math.max(1, Math.round((Number(os.totalmem()) || 0) / (1024 ** 3)));
+        } catch { /* ignore */ }
+    }
+    try {
+        const meta = llmFs.readRuntimeMeta?.() || {};
+        out.runtimeTag = String(
+            opts.runtimeTag
+            || meta.probedTag
+            || meta.tag
+            || managedCatalog.LLAMA_CPP_TAG
+            || '',
+        ).trim();
+        out.llamaBackend = llamaTuning.normalizeLlamaBackend(
+            opts.llamaBackend
+            || meta.backend
+            || managedCatalog.runtimeAccelFamily?.(meta.packageId)
+            || '',
+        );
+    } catch {
+        out.runtimeTag = String(opts.runtimeTag || managedCatalog.LLAMA_CPP_TAG || '').trim();
+        out.llamaBackend = llamaTuning.normalizeLlamaBackend(opts.llamaBackend || '');
+    }
+    return out;
+}
+
+/**
+ * Resolve -np for engine-owned llama MT (same heuristics as desktop ensure).
+ * @param {object} entry
+ * @param {object} opts
+ * @param {number} nGpuLayers
+ * @param {object} gpuHints
+ * @returns {{ slots: number, forceSingle: boolean }}
+ */
+function resolveEngineMtParallel(entry, opts, nGpuLayers, gpuHints) {
+    const entryServerOpts = llamaTuning.resolveLlamaServerOptsFromEntry(entry, gpuHints);
+    const forceSingle = entryServerOpts.forceSingleSlot === true
+        || /murasaki/i.test(String(entry?.id || entry?.promptFamily || ''));
+    if (forceSingle) {
+        return { slots: 1, forceSingle: true };
+    }
+    const afterAsr = opts.afterAsr === true && opts.vramHandoffReady !== true;
+    const plan = llamaTuning.resolveLlamaParallelPlan({
+        llamaParallelMode: 'auto',
+        llamaSmartTranslateParallel: false,
+    }, {
+        purpose: opts.parallelPurpose || 'mt',
+        afterAsr,
+        paramBillion: entry?.paramBillion,
+        activeParamBillion: entry?.activeParamBillion,
+        weightGiB: entry?.weightGiB,
+        sizeBytes: entry?.sizeBytes,
+        moe: entry?.moe === true,
+        nCpuMoe: entry?.llamaServer?.nCpuMoe ?? entry?.nCpuMoe,
+        contextSize: Number(opts.contextSize) || Number(entry?.contextSize) || 4096,
+        nGpuLayers,
+        gpuFreeMiB: gpuHints.gpuFreeMiB,
+        gpuTotalMiB: gpuHints.gpuTotalMiB,
+        runtimeTag: gpuHints.runtimeTag,
+        llamaBackend: gpuHints.llamaBackend,
+        forceSingleSlot: false,
+    });
+    let slots = Math.max(1, Math.min(4, Number(plan.slots) || 1));
+    try {
+        const cap = llamaTuning.resolveMtPostAsrSlotCap({
+            afterAsr: opts.afterAsr === true,
+            vramHandoffReady: opts.vramHandoffReady === true,
+            paramBillion: entry?.paramBillion,
+        });
+        slots = Math.max(1, Math.min(cap, slots));
+    } catch { /* ignore */ }
+    return { slots, forceSingle: false };
 }
 
 /**
@@ -102,6 +177,7 @@ function buildLlamaEnsureBody(options = {}) {
         : (Number.isFinite(Number(entryServerOpts.nGpuLayers))
             ? Math.max(0, Math.round(Number(entryServerOpts.nGpuLayers)))
             : 99);
+    const parallel = resolveEngineMtParallel(entry, opts, nGpuLayers, gpuHints);
     const args = llamaTuning.buildLlamaServerSpawnArgs({
         modelPath,
         host: '127.0.0.1',
@@ -109,12 +185,19 @@ function buildLlamaEnsureBody(options = {}) {
         contextSize,
         nGpuLayers,
         alias: entry.id,
-        parallelSlots: 1,
+        parallelSlots: parallel.slots,
         llamaJinja: entry.llamaJinja === true,
         ...entryServerOpts,
         ...gpuHints,
         contextSize,
         nGpuLayers,
+        parallelSlots: parallel.slots,
+        forceSingleSlot: parallel.forceSingle || entryServerOpts.forceSingleSlot === true,
+    });
+    // ASR completed → prepareForMt marks afterAsr handoff for ensureLlamaServer / engine /v1/llm.
+    const mtHandoff = require('./local-llm-reclaim').prepareForMt({
+        afterAsr: opts.afterAsr !== false,
+        vramHandoffReady: opts.vramHandoffReady === true,
     });
     return {
         ok: true,
@@ -125,10 +208,11 @@ function buildLlamaEnsureBody(options = {}) {
             exePath: exe,
             args,
             port,
-            afterAsr: true,
+            afterAsr: mtHandoff.afterAsr,
+            vramHandoffReady: mtHandoff.vramHandoffReady,
             cwd: path.dirname(exe),
             nGpuLayers,
-            parallelSlots: 1,
+            parallelSlots: parallel.slots,
             healthTimeoutMs: 300000,
         },
         port,
@@ -196,4 +280,6 @@ module.exports = {
     canUseEngineLlamaMt,
     buildLlamaEnsureBody,
     buildLlamaMtJobFields,
+    resolveEnsureGpuHints,
+    resolveEngineMtParallel,
 };

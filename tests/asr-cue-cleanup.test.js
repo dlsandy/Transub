@@ -26,8 +26,12 @@ describe('asr-cue-cleanup', () => {
         const out = cleanupAsrCues([
             { startMs: 0, endMs: 1200, text: '玲奈玲奈玲奈' },
         ], { nameLoop: true, jaAsrDomainFix: false });
-        // If stripper rewrites or clears loops, changed > 0; otherwise still returns cues.
+        // Stripper may clear the cue entirely; empty/placeholder rows are then dropped.
         assert.ok(Array.isArray(out.cues));
+        if (out.nameLoopsChanged > 0 && out.cues.length === 0) {
+            assert.ok(out.breathPlaceholderDropped >= 1 || out.changed >= 1);
+            return;
+        }
         assert.ok(out.cues.length >= 1);
         if (out.nameLoopsChanged > 0) {
             assert.ok(!/玲奈玲奈玲奈/.test(out.cues[0].text));
@@ -93,18 +97,40 @@ describe('asr-cue-cleanup', () => {
             { startMs: 0, endMs: 1000, text: '時給もなかなかいいし…' },
             { startMs: 1000, endMs: 2000, text: 'そんなことないけど…ホント?' },
             { startMs: 2000, endMs: 2500, text: '…' },
-            { startMs: 2500, endMs: 3000, text: 'んんっ、んんぅぅっ…!' },
+            { startMs: 2500, endMs: 4000, text: 'んんっ、んんぅぅっ…!' },
         ], {
             nameLoop: false,
             jaAsrDomainFix: false,
             dedupeAsrEchoes: false,
             stitchJaFragments: false,
         });
-        assert.strictEqual(out.cues[0].text, '時給もなかなかいいし');
-        assert.strictEqual(out.cues[1].text, 'そんなことないけど…ホント?');
-        assert.strictEqual(out.cues[2].text, '…');
-        assert.strictEqual(out.cues[3].text, 'んんっ、んんぅぅっ!');
+        const texts = out.cues.map((c) => c.text);
+        assert.strictEqual(texts[0], '時給もなかなかいいし');
+        assert.strictEqual(texts[1], 'そんなことないけど…ホント?');
+        assert.ok(!texts.includes('…'), 'bare ASR placeholder … must drop');
+        assert.ok(texts.includes('んんっ、んんぅぅっ!'));
         assert.ok(out.trailingEllipsisStripped >= 2);
+        assert.ok(out.breathPlaceholderDropped >= 1);
+    });
+
+    it('cleanupAsrCues drops short breath islands but keeps short dialogue', () => {
+        const out = cleanupAsrCues([
+            { startMs: 0, endMs: 400, text: 'はぁはぁ' },
+            { startMs: 500, endMs: 900, text: 'おい' },
+            { startMs: 1000, endMs: 1400, text: '…' },
+            { startMs: 2000, endMs: 3200, text: 'こんにちは' },
+        ], {
+            nameLoop: false,
+            jaAsrDomainFix: false,
+            dedupeAsrEchoes: false,
+            stitchJaFragments: false,
+        });
+        const texts = out.cues.map((c) => c.text);
+        assert.ok(texts.includes('おい'), texts);
+        assert.ok(texts.includes('こんにちは'), texts);
+        assert.ok(!texts.includes('…'), texts);
+        assert.ok(!texts.includes('はぁはぁ'), texts);
+        assert.ok(out.breathPlaceholderDropped >= 2);
     });
 
     it('cleanupAsrCues merges line-wrap ellipsis then strips leftover decorative', () => {

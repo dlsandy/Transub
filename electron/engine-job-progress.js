@@ -1,15 +1,144 @@
 /**
  * Engine batch → UI progress mapping (pure).
  */
-const TRANSLATE_LOAD_LO = 65;
-const TRANSLATE_WORK_LO = 70;
-const TRANSLATE_BAND_HI = 95;
+const stageWeights = require('../src/js/stage-time-weights-core');
 
-/** @type {Map<string, { sawWork: boolean, entryEmitted: boolean }>} */
+/** @type {ReturnType<typeof stageWeights.resolveStageTimeWeights>|null} */
+let lockedProgressWeights = null;
+
+/** @type {ReturnType<typeof createStageWallTracker>|null} */
+let batchStageWallTracker = null;
+
+/** Fallback constants matching classic dual bands (tests + soften default). */
+const TRANSLATE_LOAD_LO = stageWeights.CLASSIC_DUAL_BANDS.mtLoadLo;
+const TRANSLATE_WORK_LO = stageWeights.CLASSIC_DUAL_BANDS.mtWorkLo;
+const TRANSLATE_BAND_HI = stageWeights.CLASSIC_DUAL_BANDS.mtHi;
+
+/** @type {Map<string, { sawWork: boolean, entryEmitted: boolean, maxDone?: number, maxTotal?: number }>} */
 const translateProgressSessions = new Map();
 
 function normalizeProgressFileKey(filePath) {
     return String(filePath || '').replace(/\//g, '\\').toLowerCase();
+}
+
+function setProgressWeights(weights) {
+    lockedProgressWeights = weights && typeof weights === 'object' ? weights : null;
+}
+
+function getProgressWeights() {
+    return lockedProgressWeights;
+}
+
+function clearProgressWeights() {
+    lockedProgressWeights = null;
+}
+
+function resolveMtCatalogHints(mtModelId) {
+    const id = String(mtModelId || '').trim();
+    const hints = { mtModelId: id, engineMtModel: id };
+    if (!id) return hints;
+    try {
+        const sakura = require('../src/js/sakura-mt-catalog-core');
+        const entry = sakura?.findCatalogEntry?.(id);
+        if (!entry) return hints;
+        if (Number.isFinite(Number(entry.weightGiB))) hints.mtWeightGiB = Number(entry.weightGiB);
+        if (Number.isFinite(Number(entry.paramBillion))) hints.mtParamBillion = Number(entry.paramBillion);
+        if (Number.isFinite(Number(entry.activeParamBillion))) {
+            hints.mtActiveParamBillion = Number(entry.activeParamBillion);
+        }
+        if (entry.moe === true) hints.moe = true;
+    } catch { /* catalog optional */ }
+    return hints;
+}
+
+/**
+ * Resolve + optionally lock progress weights for a batch/item options bag.
+ * @param {object} [merged]
+ * @param {object} [extra]
+ */
+function buildProgressWeightsForOptions(merged = {}, extra = {}) {
+    const task = String(extra.task || merged.task || merged.engineTask || 'dual').trim();
+    const asrModel = String(
+        extra.asrModel || merged.engineAsrModel || merged.asrModel || '',
+    ).trim();
+    const mtModelId = String(
+        extra.mtModelId
+        || merged.engineMtModel
+        || merged.sakuraMtModel
+        || merged.llmMtModel
+        || merged.mtModel
+        || '',
+    ).trim();
+    let historyShares = extra.historyShares || null;
+    if (!historyShares && extra.historyEntries) {
+        historyShares = stageWeights.historySharesFromEntries(extra.historyEntries, {
+            device: merged.device || extra.device,
+            task,
+            asrModel,
+            mtModel: mtModelId,
+        });
+    }
+    const hints = resolveMtCatalogHints(mtModelId);
+    return stageWeights.resolveStageTimeWeights({
+        task,
+        asrModel,
+        engineAsrModel: asrModel,
+        mtModelId,
+        engineMtModel: mtModelId,
+        historyShares,
+        ...hints,
+        ...extra.mtHints,
+    });
+}
+
+function beginBatchStageWallTracking() {
+    batchStageWallTracker = createStageWallTracker();
+    return batchStageWallTracker;
+}
+
+function observeBatchStageWall(stage, nowMs = Date.now()) {
+    if (!batchStageWallTracker) return null;
+    return batchStageWallTracker.observe(stage, nowMs);
+}
+
+function snapshotBatchStageWall(nowMs = Date.now()) {
+    if (!batchStageWallTracker) return null;
+    return batchStageWallTracker.snapshot(nowMs);
+}
+
+function endBatchStageWallTracking(nowMs = Date.now()) {
+    const snap = batchStageWallTracker ? batchStageWallTracker.snapshot(nowMs) : null;
+    batchStageWallTracker = null;
+    return snap;
+}
+
+function resolveActiveBands(task) {
+    if (lockedProgressWeights?.bands) return lockedProgressWeights.bands;
+    return stageWeights.bandsFromPayload(null, task);
+}
+
+function resolveTranslateCaps() {
+    const t = lockedProgressWeights?.translate;
+    if (t && Number.isFinite(Number(t.loadLo))) {
+        return {
+            loadLo: Number(t.loadLo),
+            workLo: Number(t.workLo),
+            bandHi: Number(t.bandHi),
+        };
+    }
+    const b = lockedProgressWeights?.bands;
+    if (b && Number.isFinite(Number(b.mtLoadLo))) {
+        return {
+            loadLo: Number(b.mtLoadLo),
+            workLo: Number(b.mtWorkLo),
+            bandHi: Number(b.mtHi),
+        };
+    }
+    return {
+        loadLo: TRANSLATE_LOAD_LO,
+        workLo: TRANSLATE_WORK_LO,
+        bandHi: TRANSLATE_BAND_HI,
+    };
 }
 
 function getTranslateProgressSession(filePath) {
@@ -23,25 +152,27 @@ function getTranslateProgressSession(filePath) {
     return session;
 }
 
-function translateRatioCap(done, total) {
+function translateRatioCap(done, total, caps = null) {
+    const c = caps || resolveTranslateCaps();
     const d = Math.max(0, Number(done) || 0);
     const t = Math.max(0, Number(total) || 0);
     if (t <= 0) return null;
-    if (d <= 0) return TRANSLATE_LOAD_LO;
+    if (d <= 0) return c.loadLo;
     return Math.round(
-        TRANSLATE_WORK_LO + (d / t) * (TRANSLATE_BAND_HI - TRANSLATE_WORK_LO),
+        c.workLo + (d / t) * (c.bandHi - c.workLo),
     );
 }
 
 function applyTranslateProgressFloor(fields, session = {}, floor) {
+    const caps = resolveTranslateCaps();
     const f = Number(floor);
     const p = Number(fields.percent ?? fields.itemProgress);
     if (!Number.isFinite(f) || !Number.isFinite(p) || p >= f) return fields;
     const done = Number(session.maxDone) || 0;
     const total = Number(session.maxTotal) || 0;
-    if (f >= TRANSLATE_BAND_HI - 1 && done <= 0) return fields;
+    if (f >= caps.bandHi - 1 && done <= 0) return fields;
     if (total > 0) {
-        const cap = translateRatioCap(done, total);
+        const cap = translateRatioCap(done, total, caps);
         if (cap != null && f > cap + 3) return fields;
     }
     return {
@@ -83,7 +214,7 @@ function isPreTranslateProgressStage(stage) {
 }
 
 /**
- * Hold premature translate-band spikes (engine done@100 remapped to 95, adapter pct 100)
+ * Hold premature translate-band spikes (engine done@100 remapped to mtHi, adapter pct 100)
  * until batch detail shows real cue progress.
  * @param {object} fields
  * @param {{ sawWork?: boolean, entryEmitted?: boolean }} session
@@ -95,6 +226,7 @@ function softenTranslateProgressFields(fields = {}, session = {}, opts = {}) {
     if (stage !== 'translate' && stage !== 'mt') return fields;
     const pct = Number(fields.percent ?? fields.itemProgress);
     if (!Number.isFinite(pct)) return fields;
+    const caps = resolveTranslateCaps();
 
     const detail = String(fields.detail || fields.itemDetail || '');
     const batch = parseTranslateWorkNumerator(detail);
@@ -105,7 +237,7 @@ function softenTranslateProgressFields(fields = {}, session = {}, opts = {}) {
     }
     const workDone = batch?.done ?? session.maxDone ?? 0;
     const workTotal = batch?.total ?? session.maxTotal ?? 0;
-    const ratioCap = translateRatioCap(workDone, workTotal);
+    const ratioCap = translateRatioCap(workDone, workTotal, caps);
     let result = null;
     if (ratioCap != null) {
         const headroom = workDone <= 0 ? 5 : 2;
@@ -114,8 +246,8 @@ function softenTranslateProgressFields(fields = {}, session = {}, opts = {}) {
                 session.entryEmitted = true;
                 result = {
                     ...fields,
-                    percent: TRANSLATE_LOAD_LO,
-                    itemProgress: TRANSLATE_LOAD_LO,
+                    percent: caps.loadLo,
+                    itemProgress: caps.loadLo,
                     detail: detail && !/完成|done|finished/i.test(detail)
                         ? detail
                         : '翻译加载中…',
@@ -131,13 +263,13 @@ function softenTranslateProgressFields(fields = {}, session = {}, opts = {}) {
         }
     }
 
-    if (!result && !session.sawWork && pct > TRANSLATE_WORK_LO) {
+    if (!result && !session.sawWork && pct > caps.workLo) {
         if (!session.entryEmitted) {
             session.entryEmitted = true;
             result = {
                 ...fields,
-                percent: TRANSLATE_LOAD_LO,
-                itemProgress: TRANSLATE_LOAD_LO,
+                percent: caps.loadLo,
+                itemProgress: caps.loadLo,
                 detail: detail && !/完成|done|finished/i.test(detail)
                     ? detail
                     : '翻译加载中…',
@@ -145,8 +277,8 @@ function softenTranslateProgressFields(fields = {}, session = {}, opts = {}) {
         } else {
             result = {
                 ...fields,
-                percent: Math.min(pct, TRANSLATE_LOAD_LO + 5),
-                itemProgress: Math.min(pct, TRANSLATE_LOAD_LO + 5),
+                percent: Math.min(pct, caps.loadLo + 5),
+                itemProgress: Math.min(pct, caps.loadLo + 5),
             };
         }
     }
@@ -192,7 +324,7 @@ const ENGINE_STAGE_ZH = Object.freeze({
     pre_mt_qc: '译前质量门闸',
     qc_loop: 'QC 闭环',
     model: '加载识别模型',
-    transcribe: '原文提取',
+    transcribe: '原文听写',
     translate: '翻译',
     save: '保存',
     postprocess: '字幕后期处理',
@@ -211,80 +343,29 @@ function engineStageZh(stage) {
 }
 
 function clampPct(value, lo = 0, hi = 100) {
-    const n = Number(value);
-    if (!Number.isFinite(n)) return lo;
-    return Math.max(lo, Math.min(hi, n));
+    return stageWeights.clampPct(value, lo, hi);
 }
 
 function scaleBand(localPct, lo, hi) {
-    const ratio = clampPct(localPct) / 100;
-    return Math.round(lo + (hi - lo) * ratio);
+    return stageWeights.scaleBand(localPct, lo, hi);
 }
 
 function taskHasMt(task) {
-    const t = String(task || '').trim().toLowerCase();
-    return t === 'translate_mt' || t === 'dual' || t === 'translate';
+    return stageWeights.taskHasMt(task);
 }
 
 /**
  * Mirror transub_engine.progress.remap_job_progress — map stage-local percent to job-wide.
  * Engine SSE events are already remapped; call this only for bridge-originated ticks.
+ * @param {string} task
+ * @param {object} [event]
+ * @param {object} [weightsOrBands] locked weights, bands object, or progressBands payload
  */
-function remapJobProgress(task, event = {}) {
-    const ev = { ...event };
-    const stage = String(ev.stage || '').trim().toLowerCase();
-    const raw = clampPct(ev.percent);
-    const hasMt = taskHasMt(task);
-
-    let overall;
-    if (stage === 'done' || stage === 'batch_done') {
-        overall = 100;
-    } else if (stage === 'error' || stage === 'failed' || stage === 'cancelled') {
-        overall = raw > 0 ? Math.round(raw) : Math.round(clampPct(ev.percent));
-    } else if (stage === 'starting' || stage === 'queued') {
-        overall = 1;
-    } else if (['preprocess', 'denoise', 'separate', 'audio', 'scene'].includes(stage)) {
-        overall = scaleBand(raw, 1, 5);
-    } else if (['model', 'vad', 'vad_failover'].includes(stage)) {
-        overall = scaleBand(Math.max(raw, 5), 2, 5);
-    } else if (['asr_semantic_repair', 'semantic_repair', 'source_cleanup', 'pre_mt_qc'].includes(stage)) {
-        // End of extract-source band (before MT load 65–70).
-        overall = scaleBand(raw, hasMt ? 62 : 88, hasMt ? 65 : 92);
-    } else if (stage === 'translate' || stage === 'mt') {
-        const local = clampPct(raw);
-        if (hasMt && local <= 8) {
-            overall = scaleBand((local / 8) * 100, 65, 70);
-        } else if (hasMt) {
-            overall = scaleBand(((local - 8) / 92) * 100, 70, 95);
-        } else {
-            overall = scaleBand(local, 70, 95);
-        }
-    } else if (stage === 'cleanup') {
-        overall = scaleBand(raw, hasMt ? 95 : 92, hasMt ? 97 : 98);
-    } else if (stage === 'postprocess' || stage === 'finalize') {
-        overall = scaleBand(raw, 97, 99);
-    } else if (stage === 'save' || stage === 'write') {
-        overall = scaleBand(raw, hasMt ? 97 : 96, 98);
-    } else if (stage === 'qc_fix' || stage === 'qc' || stage === 'qc_loop') {
-        overall = scaleBand(raw, 98, 100);
-    } else if (['transcribe', 'asr', 'running', 'asr-second-opinion'].includes(stage)) {
-        overall = scaleBand(raw, 5, hasMt ? 65 : 92);
-    } else {
-        overall = Math.round(raw);
-    }
-
-    if (stage !== 'done' && stage !== 'batch_done' && overall >= 100) {
-        overall = 99;
-    }
-    if (overall < 1 && !['error', 'failed', 'cancelled'].includes(stage)) {
-        overall = 1;
-    }
-
-    return {
-        ...ev,
-        stage: stage || ev.stage,
-        percent: overall,
-    };
+function remapJobProgress(task, event = {}, weightsOrBands = null) {
+    const bands = weightsOrBands?.bands
+        || (weightsOrBands && Number.isFinite(Number(weightsOrBands.asrHi)) ? weightsOrBands : null)
+        || resolveActiveBands(task);
+    return stageWeights.remapWithBands(task, event, bands);
 }
 
 /**
@@ -325,6 +406,8 @@ function buildUiProgress({
     primaryAsr,
     asrAttempts,
     asrFailedOver,
+    rtfx,
+    filmAudioEnhance,
 } = {}) {
     const itemStage = mapEngineStageToItemStage(stage);
     let phase = 'running';
@@ -346,6 +429,7 @@ function buildUiProgress({
     const asr = String(asrModel || '').trim();
     const primary = String(primaryAsr || '').trim();
     const attempts = Math.floor(Number(asrAttempts) || 0);
+    const rtfxN = Number(rtfx);
     return {
         fullPath: file,
         index: index1,
@@ -372,6 +456,8 @@ function buildUiProgress({
         asrFailedOver: asrFailedOver === true || (asr && primary && asr !== primary && attempts > 1)
             ? true
             : undefined,
+        rtfx: Number.isFinite(rtfxN) && rtfxN > 0 ? rtfxN : undefined,
+        filmAudioEnhance: filmAudioEnhance == null ? undefined : !!filmAudioEnhance,
     };
 }
 
@@ -417,10 +503,76 @@ function mapEngineResultsToHistoryOutputs(results) {
     })).filter((o) => o.subtitlePath || o.videoPath);
 }
 
+/**
+ * Bucket a stage name into prep / asr / mt / finish for stageWallSec history.
+ */
+function stageWallBucket(stage) {
+    const s = String(stage || '').toLowerCase();
+    if (!s || s === 'starting' || s === 'queued' || s === 'denoise' || s === 'separate'
+        || s === 'scene' || s === 'vad' || s === 'vad_failover' || s === 'model'
+        || s === 'preprocess' || s === 'audio') {
+        return 'prep';
+    }
+    if (s === 'translate' || s === 'mt' || s === 'pip') return 'mt';
+    if (s === 'cleanup' || s === 'save' || s === 'write' || s === 'qc_fix' || s === 'qc'
+        || s === 'qc_loop' || s === 'postprocess' || s === 'finalize' || s === 'done'
+        || s === 'batch_done') {
+        return 'finish';
+    }
+    return 'asr';
+}
+
+function createStageWallTracker() {
+    /** @type {{ bucket: string, sinceMs: number }|null} */
+    let active = null;
+    const totals = { prep: 0, asr: 0, mt: 0, finish: 0 };
+
+    function observe(stage, nowMs = Date.now()) {
+        const bucket = stageWallBucket(stage);
+        const now = Number(nowMs) || Date.now();
+        if (active) {
+            const dt = Math.max(0, (now - active.sinceMs) / 1000);
+            if (dt > 0 && totals[active.bucket] != null) {
+                totals[active.bucket] += dt;
+            }
+        }
+        active = { bucket, sinceMs: now };
+        return { ...totals };
+    }
+
+    function snapshot(nowMs = Date.now()) {
+        observe(active?.bucket || 'finish', nowMs);
+        active = { bucket: active?.bucket || 'finish', sinceMs: Number(nowMs) || Date.now() };
+        return {
+            prep: Math.round(totals.prep),
+            asr: Math.round(totals.asr),
+            mt: Math.round(totals.mt),
+            finish: Math.round(totals.finish),
+        };
+    }
+
+    function reset() {
+        active = null;
+        totals.prep = 0;
+        totals.asr = 0;
+        totals.mt = 0;
+        totals.finish = 0;
+    }
+
+    return { observe, snapshot, reset };
+}
+
 module.exports = {
     TRANSLATE_LOAD_LO,
     TRANSLATE_WORK_LO,
     TRANSLATE_BAND_HI,
+    setProgressWeights,
+    getProgressWeights,
+    clearProgressWeights,
+    resolveMtCatalogHints,
+    buildProgressWeightsForOptions,
+    resolveActiveBands,
+    resolveTranslateCaps,
     getTranslateProgressSession,
     resetTranslateProgressSession,
     clearTranslateProgressSessions,
@@ -441,4 +593,12 @@ module.exports = {
     buildUiProgress,
     extractOutputPaths,
     mapEngineResultsToHistoryOutputs,
+    stageWallBucket,
+    createStageWallTracker,
+    beginBatchStageWallTracking,
+    observeBatchStageWall,
+    snapshotBatchStageWall,
+    endBatchStageWallTracking,
+    toProgressBandsPayload: stageWeights.toProgressBandsPayload,
+    resolveStageTimeWeights: stageWeights.resolveStageTimeWeights,
 };

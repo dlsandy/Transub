@@ -29,6 +29,9 @@ describe('sakura-mt-catalog-core', () => {
         assert.ok(sakuraCatalog.findCatalogEntry('orion-4b-v2608'));
         assert.ok(sakuraCatalog.findCatalogEntry('hy-mt2-1.8b'));
         assert.ok(sakuraCatalog.findCatalogEntry('hy-mt2-7b'));
+        assert.ok(sakuraCatalog.findCatalogEntry('hy-mt2-7b-abliterated'));
+        assert.ok(sakuraCatalog.findCatalogEntry('hy-mt3-30b-a3b-abliterated'));
+        assert.ok(sakuraCatalog.findCatalogEntry('hy-mt3-30b-a3b-abliterated-mini'));
         assert.ok(sakuraCatalog.findCatalogEntry('index-translate-2b'));
         assert.ok(sakuraCatalog.findCatalogEntry('index-translate-9b'));
         assert.ok(sakuraCatalog.findCatalogEntry('index-translate-35b-a3b'));
@@ -41,10 +44,7 @@ describe('sakura-mt-catalog-core', () => {
             assert.ok(sakuraCatalog.findCatalogEntry('hy-mt2-30b-a3b-heretic-mini'));
             assert.ok(sakuraCatalog.findCatalogEntry('hy-mt2-30b-a3b-heretic-quality'));
         }
-        assert.ok(sakuraCatalog.findCatalogEntry('hunyuan-mt-chimera-7b-abliterated'));
-        assert.ok(sakuraCatalog.findCatalogEntry('hunyuan-mt-7b-abliterated'));
-        assert.ok(sakuraCatalog.findCatalogEntry('hy-mt15-1.8b-abliterated'));
-        assert.ok(sakuraCatalog.findCatalogEntry('hy-mt15-7b-abliterated'));
+        assert.ok(sakuraCatalog.findCatalogEntry('hy-mt2-7b-abliterated'));
         assert.ok(sakuraCatalog.findCatalogEntry('translategemma-4b'));
         assert.ok(sakuraCatalog.findCatalogEntry('translategemma-4-sub-e2b'));
         assert.ok(sakuraCatalog.findCatalogEntry('translategemma-4-sub-e4b'));
@@ -56,10 +56,10 @@ describe('sakura-mt-catalog-core', () => {
         assert.strictEqual(sakuraCatalog.resolvePromptFamily('translategemma-4b'), 'translategemma');
         assert.strictEqual(sakuraCatalog.resolvePromptFamily('translategemma-4-sub-e2b'), 'translategemmasub');
         assert.strictEqual(sakuraCatalog.resolvePromptFamily('translategemma-4-sub-e4b'), 'translategemmasub');
-        assert.strictEqual(sakuraCatalog.resolvePromptFamily('hunyuan-mt-chimera-7b-abliterated'), 'hunyuan');
-        assert.strictEqual(sakuraCatalog.resolvePromptFamily('hunyuan-mt-7b-abliterated'), 'hunyuan');
-        assert.strictEqual(sakuraCatalog.resolvePromptFamily('hy-mt15-7b-abliterated'), 'hunyuan');
-        assert.strictEqual(sakuraCatalog.resolvePromptFamily('hy-mt15-1.8b-abliterated'), 'hunyuan');
+        assert.strictEqual(sakuraCatalog.resolvePromptFamily('hy-mt2-7b-abliterated'), 'hymt');
+        assert.strictEqual(sakuraCatalog.resolvePromptFamily('hy-mt2-1.8b'), 'hymt');
+        assert.strictEqual(sakuraCatalog.resolvePromptFamily('hy-mt3-30b-a3b-abliterated'), 'hymt');
+        assert.strictEqual(sakuraCatalog.resolvePromptFamily('hy-mt3-30b-a3b-abliterated-mini'), 'hymt');
         assert.strictEqual(sakuraCatalog.resolvePromptFamily('sakura-ln-korean-7b'), 'ln-korean');
         assert.strictEqual(sakuraCatalog.resolvePromptFamily('sakura-ln-ko2ja-14b'), 'ln-ko2ja');
         assert.strictEqual(sakuraCatalog.isJaZhOnlyMtModel('translategemma-4b'), false);
@@ -70,7 +70,7 @@ describe('sakura-mt-catalog-core', () => {
             sakuraCatalog.findCatalogEntry('translategemma-4-sub-e2b').fileName,
             'translate_gemma4_sub-E2B-Q4_K_XL.gguf',
         );
-        assert.strictEqual(sakuraCatalog.isJaZhOnlyMtModel('hunyuan-mt-chimera-7b-abliterated'), false);
+        assert.strictEqual(sakuraCatalog.isJaZhOnlyMtModel('hy-mt2-7b-abliterated'), false);
         assert.strictEqual(sakuraCatalog.isJaZhOnlyMtModel('hy-mt2-7b'), false);
         assert.strictEqual(sakuraCatalog.isJaZhOnlyMtModel('index-translate-9b'), false);
         assert.strictEqual(sakuraCatalog.isJaZhOnlyMtModel('sakura-ln-korean-7b'), false);
@@ -122,6 +122,7 @@ describe('sakura-mt-catalog-core', () => {
         assert.strictEqual(sakuraCatalog.resolvePromptFamily('murasaki-4b-v03-q8'), 'murasaki');
         assert.strictEqual(sakuraCatalog.resolvePromptFamily('orion-4b-v2608'), 'orion');
         assert.strictEqual(sakuraCatalog.resolvePromptFamily('hy-mt2-7b'), 'hymt');
+        assert.strictEqual(sakuraCatalog.resolvePromptFamily('hy-mt2-7b-abliterated'), 'hymt');
         assert.strictEqual(sakuraCatalog.resolvePromptFamily('hy-mt2-1.8b'), 'hymt');
         assert.strictEqual(sakuraCatalog.resolvePromptFamily('hy-mt2-30b-a3b-heretic'), 'hymt');
         assert.strictEqual(sakuraCatalog.resolvePromptFamily('hy-mt2-30b-a3b-heretic-mini'), 'hymt');
@@ -136,8 +137,8 @@ describe('sakura-mt-catalog-core', () => {
         assert.strictEqual(sakuraCatalog.mtModelSupportsPair('hy-mt2-30b-a3b-heretic', 'yue', 'zh'), true);
         assert.strictEqual(sakuraCatalog.mtModelSupportsPair('hy-mt2-30b-a3b-heretic', 'ja', 'ko'), false);
         assert.strictEqual(
-            sakuraCatalog.mtChunkProgressLabel('hunyuan-mt-chimera-7b-abliterated'),
-            'Hunyuan MT 翻译',
+            sakuraCatalog.mtChunkProgressLabel('hy-mt2-7b-abliterated'),
+            'Hy-MT2 翻译',
         );
         assert.strictEqual(
             sakuraCatalog.mtChunkProgressLabel('translategemma-4-sub-e2b'),
@@ -180,6 +181,10 @@ describe('sakura-mt-catalog-core', () => {
             '句级已译',
         );
         assert.strictEqual(sakuraCatalog.findCatalogEntry('hy-mt2-7b').fileName, 'Hy-MT2-7B-Q4_K_M.gguf');
+        assert.strictEqual(
+            sakuraCatalog.findCatalogEntry('hy-mt2-7b-abliterated').fileName,
+            'HY-MT2-7B-Abliterated-Q4_K_M.gguf',
+        );
         assert.strictEqual(sakuraCatalog.findCatalogEntry('hy-mt2-1.8b').fileName, 'Hy-MT2-1.8B-Q4_K_M.gguf');
         {
             const compact = sakuraCatalog.findCatalogEntry('hy-mt2-30b-a3b-heretic');
@@ -330,8 +335,8 @@ describe('sakura-mt-catalog-core', () => {
     });
 
     it('does not treat ASR / VAD ids as LLM inference MT (qwen3-asr etc.)', () => {
-        assert.ok(sakuraCatalog.isLlmInferenceMtModel('qwen25-7b'));
-        assert.ok(sakuraCatalog.isLlmInferenceMtModel('qwen3-8b'));
+        assert.ok(sakuraCatalog.isLlmInferenceMtModel('qwen3-4b-abliterated'));
+        assert.ok(sakuraCatalog.isLlmInferenceMtModel('qwen3-8b-abliterated'));
         assert.ok(sakuraCatalog.isLlmInferenceMtModel('sakura-1.5b'));
         assert.ok(sakuraCatalog.isLlmInferenceMtModel('hy-mt2-7b'));
         assert.ok(!sakuraCatalog.isLlmInferenceMtModel('qwen3-asr-0.6b'));
@@ -342,7 +347,7 @@ describe('sakura-mt-catalog-core', () => {
         assert.ok(!sakuraCatalog.isLlmInferenceMtModel('sensevoice-small'));
         assert.ok(!sakuraCatalog.isLlmInferenceMtModel('fsmn-vad'));
         assert.ok(sakuraCatalog.isNonTranslateEngineModelId('qwen3-asr-0.6b'));
-        assert.ok(!sakuraCatalog.isNonTranslateEngineModelId('qwen25-7b'));
+        assert.ok(!sakuraCatalog.isNonTranslateEngineModelId('qwen3-4b-abliterated'));
         assert.strictEqual(sakuraCatalog.resolveTranslateModeFromOptions({
             smartTranslate: false,
             engineMtModel: 'qwen3-asr-0.6b',
@@ -433,7 +438,7 @@ describe('sakura-translate-core', () => {
     it('Qwen/default path uses Yue→Mandarin wording when language=yue', () => {
         const msgs = sakuraCore.buildChatMessages(
             [{ index: 0, text: '拥有呢个世界一切嘅' }],
-            { language: 'yue', modelId: 'qwen25-7b' },
+            { language: 'yue', modelId: 'qwen3-4b-abliterated' },
         );
         assert.ok(msgs[0].content.includes('粤语书面语') || msgs[0].content.includes('普通话'));
         assert.ok(msgs[1].content.includes('粤语书面语'));

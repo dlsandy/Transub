@@ -132,9 +132,11 @@ describe('jev-laya-pipeline-core', () => {
         assert.ok(collected.soft.length + collected.hardExpand.length >= 1);
     });
 
-    it('score rank instructions ask for full-scale differentiation', () => {
+    it('score rank keeps full-scale rule in shared state (slim per-question text)', () => {
         const sc = pipe.buildScoreRankRequest('t', [{ index: 1, text: '译文', sourceText: '原文' }]);
-        assert.ok(String(sc.questions.s1.instructions).includes('full scale'));
+        assert.ok(String(sc.state?.rule || '').includes('full scale') || String(sc.state?.rule || '').includes('skip'));
+        assert.ok(String(sc.questions.s1.instructions).includes('rank id='));
         assert.ok(Array.isArray(sc.questions.s1.criteria) && sc.questions.s1.criteria.length >= 4);
+        assert.ok(Array.isArray(sc.state?.cues) && sc.state.cues.length === 1);
     });
 });

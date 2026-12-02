@@ -179,19 +179,45 @@
             smartTranslateAddressConsistency: fields.smartTranslateAddressConsistency !== false,
             smartTranslatePolishSampleLimit: norm.clampPolishSampleLimit
                 ? norm.clampPolishSampleLimit(fields.smartTranslatePolishSampleLimitRaw)
-                : 36,
+                : 72,
             jevDecisionMode: norm.normalizeJevDecisionMode
                 ? norm.normalizeJevDecisionMode(fields.jevDecisionMode)
                 : 'auto',
             jevDecisionEndpoint: norm.normalizeJevEndpointPref
                 ? norm.normalizeJevEndpointPref(fields.jevDecisionEndpoint || fields.jevEndpoint)
                 : (String(fields.jevDecisionEndpoint || fields.jevEndpoint || 'local').trim() || 'local'),
-            jevDecisionMinConfidence: norm.clampJevMinConfidence
-                ? norm.clampJevMinConfidence(fields.jevDecisionMinConfidenceRaw ?? fields.jevDecisionMinConfidence)
-                : 0.55,
+            jevDecisionWedgeProfile: norm.normalizeJevWedgeProfile
+                ? norm.normalizeJevWedgeProfile(fields.jevDecisionWedgeProfile)
+                : (String(fields.jevDecisionWedgeProfile || 'full').trim().toLowerCase() === 'balanced'
+                    ? 'balanced'
+                    : 'full'),
+            jevDecisionConfPreset: norm.normalizeJevConfPreset
+                ? norm.normalizeJevConfPreset(fields.jevDecisionConfPreset)
+                : 'custom',
+            jevDecisionMinConfidence: (() => {
+                if (norm.resolveJevMinConfidence) {
+                    return norm.resolveJevMinConfidence({
+                        jevDecisionConfPreset: fields.jevDecisionConfPreset,
+                        jevDecisionMinConfidence: fields.jevDecisionMinConfidenceRaw
+                            ?? fields.jevDecisionMinConfidence,
+                    });
+                }
+                if (norm.clampJevMinConfidence) {
+                    return norm.clampJevMinConfidence(
+                        fields.jevDecisionMinConfidenceRaw ?? fields.jevDecisionMinConfidence,
+                    );
+                }
+                return 0.55;
+            })(),
+            jevScoreConcurrency: norm.clampJevScoreConcurrency
+                ? norm.clampJevScoreConcurrency(fields.jevScoreConcurrency)
+                : (Number(fields.jevScoreConcurrency) >= 2 ? 2 : 1),
             asrSecondOpinion: norm.normalizeAsrSecondOpinion
                 ? norm.normalizeAsrSecondOpinion(fields.asrSecondOpinion)
                 : 'auto',
+            asrSecondOpinionModel: norm.normalizeAsrSecondOpinionModel
+                ? norm.normalizeAsrSecondOpinionModel(fields.asrSecondOpinionModel)
+                : (String(fields.asrSecondOpinionModel || '').trim() || 'auto'),
             hyMtWindowLines: norm.normalizeHyMtWindowLines
                 ? norm.normalizeHyMtWindowLines(fields.hyMtWindowLines)
                 : 'auto',
@@ -225,9 +251,50 @@
             filmBriefSampleMode: String(fields.filmBriefSampleMode || '').trim().toLowerCase() === 'full'
                 ? 'full'
                 : 'auto',
-            filmAudioEnhance: entitled && !!fields.filmAudioEnhance,
-            enhanceForVadOnly: entitled && !!fields.filmAudioEnhance && !!fields.enhanceForVadOnly,
-            filmVadPreset: entitled && !!fields.filmVadPreset && !fields.filmAudioEnhance,
+            filmAudioEnhanceMode: (() => {
+                if (norm.normalizeFilmAudioEnhanceMode) {
+                    return norm.normalizeFilmAudioEnhanceMode(
+                        fields.filmAudioEnhanceMode,
+                        { filmAudioEnhance: fields.filmAudioEnhance },
+                    );
+                }
+                const m = String(fields.filmAudioEnhanceMode || '').trim().toLowerCase();
+                if (m === 'on' || m === 'auto' || m === 'off') return m;
+                return fields.filmAudioEnhance ? 'on' : 'off';
+            })(),
+            filmAudioEnhance: (() => {
+                const mode = norm.normalizeFilmAudioEnhanceMode
+                    ? norm.normalizeFilmAudioEnhanceMode(
+                        fields.filmAudioEnhanceMode,
+                        { filmAudioEnhance: fields.filmAudioEnhance },
+                    )
+                    : (fields.filmAudioEnhance ? 'on' : 'off');
+                const allows = mode === 'on';
+                return entitled && allows;
+            })(),
+            filmSeparatorBackend: norm.normalizeFilmSeparatorBackend
+                ? norm.normalizeFilmSeparatorBackend(fields.filmSeparatorBackend)
+                : 'demucs',
+            enhanceForVadOnly: (() => {
+                const mode = norm.normalizeFilmAudioEnhanceMode
+                    ? norm.normalizeFilmAudioEnhanceMode(
+                        fields.filmAudioEnhanceMode,
+                        { filmAudioEnhance: fields.filmAudioEnhance },
+                    )
+                    : (fields.filmAudioEnhance ? 'on' : 'off');
+                const allows = mode === 'on' || mode === 'auto';
+                return entitled && allows && !!fields.enhanceForVadOnly;
+            })(),
+            filmVadPreset: (() => {
+                const mode = norm.normalizeFilmAudioEnhanceMode
+                    ? norm.normalizeFilmAudioEnhanceMode(
+                        fields.filmAudioEnhanceMode,
+                        { filmAudioEnhance: fields.filmAudioEnhance },
+                    )
+                    : (fields.filmAudioEnhance ? 'on' : 'off');
+                const allows = mode === 'on' || mode === 'auto';
+                return entitled && !!fields.filmVadPreset && !allows;
+            })(),
             filmVadThreshold: norm.optionalFiniteNumber
                 ? norm.optionalFiniteNumber(fields.filmVadThresholdRaw, { min: 0.05, max: 0.95 })
                 : null,
@@ -372,6 +439,20 @@
                 const v = String(fields.perfProfile || 'quality').trim().toLowerCase();
                 return v === 'speed' ? 'speed' : 'quality';
             })(),
+            qwenAsrRuntime: (() => {
+                if (norm.normalizeQwenAsrRuntime) {
+                    return norm.normalizeQwenAsrRuntime(fields.qwenAsrRuntime);
+                }
+                try {
+                    const { normalizeQwenAsrRuntime } = require('./qwen-asr-runtime-core');
+                    return normalizeQwenAsrRuntime(fields.qwenAsrRuntime);
+                } catch {
+                    const v = String(fields.qwenAsrRuntime || 'hf').trim().toLowerCase();
+                    if (v === 'llamacpp' || v === 'llama' || v === 'gguf') return 'llamacpp';
+                    return 'hf';
+                }
+            })(),
+            qwenAsrFallbackHf: fields.qwenAsrFallbackHf !== false,
             qwenAsrBatchMode: (() => {
                 if (norm.normalizeQwenAsrBatchMode) {
                     return norm.normalizeQwenAsrBatchMode(fields.qwenAsrBatchMode);
@@ -420,6 +501,9 @@
                     : 'zh-Hans'),
             autoUpdateCheckInterval: norm.normalizeAutoUpdateCheckInterval
                 ? norm.normalizeAutoUpdateCheckInterval(fields.autoUpdateCheckInterval)
+                : 'weekly',
+            tdpAutoCheckInterval: norm.normalizeAutoUpdateCheckInterval
+                ? norm.normalizeAutoUpdateCheckInterval(fields.tdpAutoCheckInterval)
                 : 'weekly',
             activePresetId: String(fields.activePresetId || '').trim(),
             activeComboPlanId: String(fields.activeComboPlanId || '').trim(),
@@ -501,11 +585,19 @@
         if (typeof mutex?.normalizeAudioOptionBundle === 'function') {
             const n = mutex.normalizeAudioOptionBundle(out);
             out.filmAudioEnhance = !!n.filmAudioEnhance && entitled;
-            out.enhanceForVadOnly = !!n.enhanceForVadOnly && out.filmAudioEnhance;
-            out.filmVadPreset = !!n.filmVadPreset && entitled && !out.filmAudioEnhance;
+            const modeAllows = out.filmAudioEnhanceMode === 'on' || out.filmAudioEnhanceMode === 'auto';
+            // Keep enhanceForVadOnly when mode is auto (runtime may enable separation).
+            out.enhanceForVadOnly = !!n.enhanceForVadOnly && entitled && modeAllows;
+            out.filmVadPreset = !!n.filmVadPreset && entitled && !modeAllows && !out.filmAudioEnhance;
             out.vadSensitive = !!n.vadSensitive;
             out.audioLightDenoise = !!n.audioLightDenoise;
             out.vadAggressive = !!n.vadAggressive && !out.vadSensitive;
+            if (out.filmAudioEnhance && out.filmAudioEnhanceMode !== 'on') {
+                out.filmAudioEnhanceMode = 'on';
+            }
+            if (!out.filmAudioEnhance && out.filmAudioEnhanceMode === 'on') {
+                out.filmAudioEnhanceMode = 'off';
+            }
         }
         return out;
     }

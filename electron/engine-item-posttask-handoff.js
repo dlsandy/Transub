@@ -185,12 +185,54 @@ async function runBasicQcFix(subPath, ctx = {}) {
     });
 }
 
-async function runSilenceSplit(subPath, mediaPath, maxChars) {
+async function runSilenceSplit(subPath, mediaPath, maxChars, pairPath = '') {
     if (!(maxChars > 0) || !mediaPath) return null;
     const qcSilenceSplit = require('./qc-silence-split');
     const { readSubtitleDocument, writeSubtitleDocument } = require('./extensions-bridge');
     const doc = readSubtitleDocument(subPath);
     if (!doc?.ok || !Array.isArray(doc.cues) || !doc.cues.length) return null;
+
+    const pair = String(pairPath || '').trim();
+    if (
+        pair
+        && path.resolve(pair) !== path.resolve(subPath)
+        && typeof qcSilenceSplit.runQcSilenceSplitOnPairedCues === 'function'
+    ) {
+        const pairDoc = readSubtitleDocument(pair);
+        if (pairDoc?.ok && Array.isArray(pairDoc.cues) && pairDoc.cues.length === doc.cues.length) {
+            const applied = await qcSilenceSplit.runQcSilenceSplitOnPairedCues(
+                doc.cues,
+                pairDoc.cues,
+                { mediaPath, maxChars, backupMode: 'off' },
+            );
+            if (applied.stats?.skipped || !(applied.stats?.splitCount > 0)) {
+                return {
+                    ok: true,
+                    written: false,
+                    summary: qcSilenceSplit.summarizeQcSilenceSplit(applied.stats),
+                };
+            }
+            const writtenTgt = writeSubtitleDocument(subPath, {
+                cues: applied.cues,
+                format: doc.format,
+                header: doc.header,
+                backupMode: 'off',
+            });
+            if (!writtenTgt.ok) return writtenTgt;
+            writeSubtitleDocument(pair, {
+                cues: applied.pairCues,
+                format: pairDoc.format,
+                header: pairDoc.header,
+                backupMode: 'off',
+            });
+            return {
+                ok: true,
+                written: true,
+                summary: qcSilenceSplit.summarizeQcSilenceSplit(applied.stats),
+            };
+        }
+    }
+
     const applied = await qcSilenceSplit.runQcSilenceSplitOnCues(doc.cues, {
         mediaPath,
         maxChars,
@@ -251,8 +293,10 @@ async function runItemQcAutoFix({
     const repairRequested = postTaskProgress.shouldRunQcRepairPass(mode);
     if (!repairRequested) {
         if (issueCount <= 0 && silenceMax > 0) {
+            const srcSidecar = String(item.sourceSubtitlePath || '').trim();
             for (const subPath of paths) {
-                await runSilenceSplit(subPath, mediaPath, silenceMax);
+                const pairPath = itemPaths.resolveQcSemanticPairPath(item, subPath) || srcSidecar;
+                await runSilenceSplit(subPath, mediaPath, silenceMax, pairPath);
             }
         }
         return { issueCount, qcFixedMode: '', qcFixedWritten: false, qcFixedSummary: '' };
@@ -384,7 +428,14 @@ async function runItemQcAutoFix({
                         qcFixedWritten = true;
                         if (fallback.summary) summaryParts.push(fallback.summary);
                     }
-                    if (silenceMax > 0) await runSilenceSplit(subPath, mediaPath, silenceMax);
+                    if (silenceMax > 0) {
+                        await runSilenceSplit(
+                            subPath,
+                            mediaPath,
+                            silenceMax,
+                            pairPath || srcSidecar || '',
+                        );
+                    }
                     docCache.invalidate(subPath);
                 } else {
                     if (res?.written) qcFixedWritten = true;
@@ -419,7 +470,14 @@ async function runItemQcAutoFix({
                     onLog?.(`QC 修复 ${path.basename(subPath)} · ${res.summary || '已写回'}`);
                     if (res.summary) summaryParts.push(res.summary);
                 }
-                if (silenceMax > 0) await runSilenceSplit(subPath, mediaPath, silenceMax);
+                if (silenceMax > 0) {
+                    await runSilenceSplit(
+                        subPath,
+                        mediaPath,
+                        silenceMax,
+                        pairPath || srcSidecar || '',
+                    );
+                }
                 docCache.invalidate(subPath);
             } catch (err) {
                 onLog?.(`QC 修复跳过 ${path.basename(subPath)}：${err.message || err}`);
@@ -649,7 +707,6 @@ async function runDropUselessEllipsisPass(item, options = {}, { engineTask, onPr
         return { dropped: 0, skipped: true };
     }
     const srcPath = String(item?.sourceSubtitlePath || '').trim();
-    if (!srcPath) return { dropped: 0 };
     const batchPostprocessPlan = require('./engine-batch-postprocess-plan');
     const uniqueZh = batchPostprocessPlan.collectUniqueZhSubtitlePaths(item, {
         resolve: path.resolve,
@@ -666,6 +723,8 @@ async function runDropUselessEllipsisPass(item, options = {}, { engineTask, onPr
 
     const { removeEllipsisOnlyDeliveryPair } = require('./extensions-bridge');
     let totalDropped = 0;
+    // ZH-only delivery still must drop bare「…」(DLDSS-575 shipped 9 flash ellipsis
+    // when sourceSubtitlePath was missing and this pass returned early).
     for (const zhPath of uniqueZh) {
         try {
             const sm = removeEllipsisOnlyDeliveryPair(zhPath, srcPath, {
@@ -858,8 +917,8 @@ async function runFinalPostBatchPolish(paths, item, options = {}, {
         itemStage: 'cleanup',
     });
 
+    const { applyPostBatchPipeline } = require('./post-batch-pipeline');
     try {
-        const { applyPostBatchPipeline } = require('./post-batch-pipeline');
         applyPostBatchPipeline(list, {
             ...options,
             engineTask,
@@ -1274,12 +1333,13 @@ async function runItemPostTaskHandoff(ctx = {}) {
             return cancelledPostTaskResult({ issueCount });
         }
         let inferenceDirect = false;
+        let blankPolicy = null;
         try {
-            const blankPolicy = require('../src/js/blank-mt-retry-policy-core');
+            blankPolicy = require('../src/js/blank-mt-retry-policy-core');
             inferenceDirect = !!blankPolicy.isInferenceBlankDirectFinalize?.(options);
         } catch { /* optional */ }
         if (inferenceDirect) {
-            // 推理 / 混合句级：译后清洗后只做一次单条直译，不再邻窗空白重译。
+            // 推理 / 混合：省略号直译对齐编辑器「批量重译」同模型邻窗（非单条弱窗）。
             const { runEllipsisQuickDirectPass } = require('./engine-ellipsis-quick-direct');
             const direct = await runEllipsisQuickDirectPass(item, options, {
                 engineTask,
@@ -1296,20 +1356,92 @@ async function runItemPostTaskHandoff(ctx = {}) {
                     blankRecovered: Number(direct?.filled) || 0,
                 });
             }
+            const directAttempted = [
+                ...new Set(
+                    [
+                        ...(Array.isArray(direct?.attemptedIndexes) ? direct.attemptedIndexes : []),
+                        ...(Array.isArray(direct?.exhaustedIndexes) ? direct.exhaustedIndexes : []),
+                    ]
+                        .map((n) => Number(n))
+                        .filter((n) => Number.isInteger(n) && n >= 0),
+                ),
+            ];
+            blankMeta = {
+                recovered: Number(direct?.filled) || 0,
+                left: Number(direct?.left) || 0,
+                blankRounds: Math.max(1, Number(direct?.rounds) || 1),
+            };
+            // Blank-MT after quick-direct: JA-echo / short stubs still need a pass.
+            // Speed profile: skip when quick-direct left no recoverable ellipsis.
+            // Indexes already burned in quick-direct: det-fill/delete only — no LLM re-spin.
+            const speedPerf = !!blankPolicy?.isSpeedPerfProfile?.(options);
+            const needExtraBlank = !speedPerf
+                || (Number(direct?.left) || 0) > 0
+                || (Number(direct?.underfillLeft) || 0) > 0;
+            if (needExtraBlank && !isPostTaskStopRequested(stopCtx)) {
+                onLog?.(
+                    (Number(direct?.left) || 0) > 0
+                        ? `省略号直译仍剩 ${direct.left} 条实词空白 · 追加空白重译（含日文残片/欠译）`
+                        : '省略号直译后扫空白/日文残片 · 追加空白重译（编辑器同款）',
+                );
+                const extra = await runBlankMtRetranslatePass(item, {
+                    ...options,
+                    blankMtFinalPass: true,
+                    recoverAllEllipsis: !speedPerf,
+                    blankMtFinalPassKeepSkip: true,
+                    blankMtSkipLlmIndexes: directAttempted,
+                    blankExhaustedIndexes: directAttempted,
+                    attemptedBlankIndexes: directAttempted,
+                }, {
+                    engineTask,
+                    onProgress,
+                    onLog,
+                    event,
+                    shouldStop,
+                    signal,
+                });
+                if (extra?.cancelled || isPostTaskStopRequested(stopCtx)) {
+                    onLog?.('任务收尾已停止');
+                    return cancelledPostTaskResult({
+                        issueCount,
+                        blankRecovered: Number(blankMeta.recovered) + (Number(extra?.recovered) || 0),
+                    });
+                }
+                if (!extra?.skipped) {
                     blankMeta = {
-                        recovered: Number(direct?.filled) || 0,
-                        left: Number(direct?.left) || 0,
-                        blankRounds: Math.max(1, Number(direct?.rounds) || 1),
+                        recovered: Number(blankMeta.recovered) + (Number(extra?.recovered) || 0),
+                        left: Number(extra?.left != null ? extra.left : blankMeta.left) || 0,
+                        blankRounds: Number(blankMeta.blankRounds) + Math.max(1, Number(extra?.blankRounds) || 1),
                     };
+                    if (options.mtSanitize !== false && (Number(extra?.recovered) || 0) > 0) {
+                        await runFinalMtSanitizePass(item, options, { engineTask, onProgress, onLog });
+                    }
+                }
+            }
         } else {
-            // Final delivery blank pass: ignore main-MT exhausted indexes so leftover
-            // lexical …… get another LLM / deterministic recover (avoid 漏翻).
+            // Final delivery blank pass: keep exhausted skip lists (no LLM re-spin);
+            // det-fill still runs. Speed skips recoverAll invent storm.
+            const speedPerf = (() => {
+                try {
+                    const blankPolicy = require('../src/js/blank-mt-retry-policy-core');
+                    return !!blankPolicy.isSpeedPerfProfile?.(options);
+                } catch {
+                    return false;
+                }
+            })();
+            const priorExhausted = [
+                ...(Array.isArray(options.blankMtSkipLlmIndexes) ? options.blankMtSkipLlmIndexes : []),
+                ...(Array.isArray(options.blankExhaustedIndexes) ? options.blankExhaustedIndexes : []),
+                ...(Array.isArray(options.attemptedBlankIndexes) ? options.attemptedBlankIndexes : []),
+            ];
             blankMeta = await runBlankMtRetranslatePass(item, {
                 ...options,
                 blankMtFinalPass: true,
-                blankMtSkipLlmIndexes: [],
-                blankExhaustedIndexes: [],
-                attemptedBlankIndexes: [],
+                recoverAllEllipsis: !speedPerf,
+                blankMtFinalPassKeepSkip: true,
+                blankMtSkipLlmIndexes: priorExhausted,
+                blankExhaustedIndexes: priorExhausted,
+                attemptedBlankIndexes: priorExhausted,
             }, {
                 engineTask,
                 onProgress,
@@ -1563,7 +1695,7 @@ async function runItemPostTaskHandoff(ctx = {}) {
                 }
             }
 
-            // Restore writes pre-polish text — re-apply viewing polish on ZH so「…」不回流。
+            // Restore writes pre-polish text — re-fill blanks then viewing polish so「…」不回流。
             if (restoredAny && translateLike) {
                 try {
                     const { applyPostBatchPipeline } = require('./post-batch-pipeline');
@@ -1572,6 +1704,52 @@ async function runItemPostTaskHandoff(ctx = {}) {
                         .map((r) => r.subPath)
                         .filter(Boolean);
                     if (zhOnly.length) {
+                        const jaPathGuard = String(srcPath || item?.sourceSubtitlePath || '').trim();
+                        let jaCuesGuard = [];
+                        if (jaPathGuard) {
+                            try {
+                                const jaDocGuard = readSubtitleDocument(jaPathGuard);
+                                if (jaDocGuard?.ok) jaCuesGuard = jaDocGuard.cues || [];
+                            } catch { /* optional */ }
+                        }
+                        const detFillZhOnly = (label) => {
+                            try {
+                                const mtSanitize = require('../src/js/mt-sanitize-core');
+                                if (
+                                    !jaCuesGuard.length
+                                    || typeof mtSanitize.fillBlankZhSlotsFromJa !== 'function'
+                                ) {
+                                    return;
+                                }
+                                let filledN = 0;
+                                for (const zhPath of zhOnly) {
+                                    if (
+                                        jaPathGuard
+                                        && path.resolve(jaPathGuard) === path.resolve(zhPath)
+                                    ) {
+                                        continue;
+                                    }
+                                    const zhDoc = readSubtitleDocument(zhPath);
+                                    if (!zhDoc?.ok) continue;
+                                    const filled = mtSanitize.fillBlankZhSlotsFromJa(
+                                        zhDoc.cues || [],
+                                        jaCuesGuard,
+                                    );
+                                    if (!(filled?.filled > 0)) continue;
+                                    const written = writeSubtitleDocument(zhPath, {
+                                        cues: filled.cues,
+                                        format: zhDoc.format,
+                                        header: zhDoc.header,
+                                        backupMode: 'off',
+                                    });
+                                    if (written?.ok) filledN += filled.filled;
+                                }
+                                if (filledN > 0) onLog?.(`${label} ${filledN} 条`);
+                            } catch (errFill) {
+                                onLog?.(`${label}跳过：${errFill.message || errFill}`);
+                            }
+                        };
+                        detFillZhOnly('时间轴护栏后 · 确定性补全');
                         applyPostBatchPipeline(zhOnly, {
                             ...options,
                             engineTask,
@@ -1579,6 +1757,8 @@ async function runItemPostTaskHandoff(ctx = {}) {
                             postBatchCpsSplit: false,
                         }, { onLog });
                         onLog?.('时间轴护栏后 · 已重跑观影精简');
+                        // Viewing polish can re-blank slots — fill again before gate.
+                        detFillZhOnly('观影精简后 · 确定性补全');
                     }
                 } catch (err) {
                     onLog?.(`护栏后观影精简跳过：${err.message || err}`);
@@ -1646,32 +1826,27 @@ async function runItemPostTaskHandoff(ctx = {}) {
         }
     }
 
-    // Absolute last file mutation before script convert: timing restore / credit re-write
-    // from engine snaps can reintroduce bare「…」that runDropUselessEllipsisPass already
-    // cleared earlier.
+    // Absolute last file mutation before script convert / gate recount: fill → drop → fill
+    // so viewing/timing restore cannot leave recoverable「…」that worsen 片中→收尾.
     if (translateLike) {
-        await runDropUselessEllipsisPass(item, options, {
-            engineTask,
-            onProgress,
-            onLog,
-        });
-        // Belt-and-suspenders: det-fill any leftover bare「…」via shared short-fill
-        // (りがとう truncation / Xです) even when earlier blank-LLM skipped.
-        try {
-            const mtSanitize = require('../src/js/mt-sanitize-core');
-            const { readSubtitleDocument, writeSubtitleDocument } = require('./extensions-bridge');
-            const batchPostprocessPlan = require('./engine-batch-postprocess-plan');
-            const uniqueZh = batchPostprocessPlan.collectUniqueZhSubtitlePaths(item, {
-                resolve: path.resolve,
-                existsSync: (p) => require('fs').existsSync(p),
-            });
-            const jaPath = String(item?.sourceSubtitlePath || '').trim();
-            let jaCues = [];
-            if (jaPath) {
-                const jaDoc = readSubtitleDocument(jaPath);
-                if (jaDoc?.ok) jaCues = jaDoc.cues || [];
-            }
-            if (jaCues.length && typeof mtSanitize.fillBlankZhSlotsFromJa === 'function') {
+        const runFinalDetFill = (label) => {
+            try {
+                const mtSanitize = require('../src/js/mt-sanitize-core');
+                const { readSubtitleDocument, writeSubtitleDocument } = require('./extensions-bridge');
+                const batchPostprocessPlan = require('./engine-batch-postprocess-plan');
+                const uniqueZh = batchPostprocessPlan.collectUniqueZhSubtitlePaths(item, {
+                    resolve: path.resolve,
+                    existsSync: (p) => require('fs').existsSync(p),
+                });
+                const jaPath = String(item?.sourceSubtitlePath || '').trim();
+                let jaCues = [];
+                if (jaPath) {
+                    const jaDoc = readSubtitleDocument(jaPath);
+                    if (jaDoc?.ok) jaCues = jaDoc.cues || [];
+                }
+                if (!jaCues.length || typeof mtSanitize.fillBlankZhSlotsFromJa !== 'function') {
+                    return 0;
+                }
                 let totalFilled = 0;
                 for (const zhPath of uniqueZh) {
                     if (path.resolve(zhPath) === path.resolve(jaPath)) continue;
@@ -1688,12 +1863,28 @@ async function runItemPostTaskHandoff(ctx = {}) {
                     });
                 }
                 if (totalFilled > 0) {
-                    onLog?.(`收尾确定性补全省略号 ${totalFilled} 条`);
+                    onLog?.(`${label} ${totalFilled} 条`);
                 }
+                return totalFilled;
+            } catch (err) {
+                onLog?.(`${label}跳过：${err.message || err}`);
+                return 0;
             }
-        } catch (err) {
-            onLog?.(`收尾确定性补全跳过：${err.message || err}`);
-        }
+        };
+        runFinalDetFill('收尾确定性补全省略号');
+        await runDropUselessEllipsisPass(item, options, {
+            engineTask,
+            onProgress,
+            onLog,
+        });
+        // Second drop after det-fill can surface newly classified ASR debris
+        // (e.g. 首りゃす) that was previously counted as lexical_blank recover.
+        await runDropUselessEllipsisPass(item, options, {
+            engineTask,
+            onProgress,
+            onLog,
+        });
+        runFinalDetFill('门禁前确定性补全省略号');
     }
 
     // OpenCC AFTER timing restore + ellipsis. GalTransl / force pair-restore rewrites ZH

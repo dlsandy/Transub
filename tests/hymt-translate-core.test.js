@@ -164,6 +164,89 @@ describe('hymt-translate-core', () => {
     it('stripHyMtLeak removes stop tokens', () => {
         const cleaned = hymt.stripHyMtLeak('你好<|hy_end_of_assistant|>');
         assert.strictEqual(cleaned, '你好');
+        const mt3 = hymt.stripHyMtLeak('你好<｜hy_User｜><think>x</think>');
+        assert.strictEqual(mt3, '你好');
+        assert.strictEqual(hymt.stripHyMtLeak('译文 可以一起进去吗？'), '可以一起进去吗？');
+        assert.strictEqual(hymt.stripHyMtLeak('翻译：温泉旅行挺不错的呢'), '温泉旅行挺不错的呢');
+    });
+
+    it('Hy-MT3 inference uses subtitle-cooled sampling, no_think, and 2-line auto windows for 30B', () => {
+        assert.ok(hymt.isHyMt3Model('hy-mt3-30b-a3b-abliterated'));
+        assert.ok(hymt.isHyMt330bModel('hy-mt3-30b-a3b-abliterated'));
+        assert.ok(hymt.isHyMt330bModel('Hy-MT3-30B-A3B-abliterated-Mix-16G'));
+        assert.ok(!hymt.isHyMt330bModel('hy-mt3-7b'));
+        assert.strictEqual(hymt.HYMT3_WINDOW_LINES_DEFAULT, 2);
+        assert.strictEqual(hymt.HYMT3_WINDOW_LINES_SOFT_AV, 1);
+        assert.strictEqual(hymt.HYMT3_WINDOW_LINES_CAP, 3);
+        const mt330 = hymt.resolveHyMtInferenceOptions({
+            modelId: 'hy-mt3-30b-a3b-abliterated',
+            contentProfile: 'av_soft',
+        });
+        // Subtitle-cooled (not official 0.7/top_p 1.0).
+        assert.strictEqual(mt330.temperature, 0.5);
+        assert.strictEqual(mt330.top_p, 0.6);
+        assert.strictEqual(mt330.top_k, 20);
+        assert.strictEqual(mt330.repetition_penalty, 1.05);
+        assert.strictEqual(mt330.disableThinking, true);
+        // Soft-AV MT3-30B: 1-line windows to cut neighbor bleed.
+        assert.strictEqual(mt330.windowLines, 1);
+        assert.strictEqual(hymt.resolveHyMtWindowLines({
+            modelId: 'hy-mt3-30b-a3b-abliterated',
+            contentProfile: 'av_soft',
+            _hyMtFragileChunk: true,
+        }), 1);
+        assert.ok(mt330.stop.includes('<｜hy_User｜>'));
+        assert.ok(mt330.stop.includes('<|hy_end_of_assistant|>'));
+        // Manual 4 is clamped to 3 on 30B; downgrade / blank-retry force 1.
+        assert.strictEqual(hymt.resolveHyMtWindowLines({
+            modelId: 'hy-mt3-30b-a3b-abliterated',
+            hyMtWindowLines: '4',
+        }), 3);
+        assert.strictEqual(hymt.resolveHyMtWindowLines({
+            modelId: 'hy-mt3-30b-a3b-abliterated',
+            hyMtWindowLines: '3',
+        }), 3);
+        assert.strictEqual(hymt.resolveHyMtWindowLines({
+            modelId: 'hy-mt3-30b-a3b-abliterated',
+            _hyMtWindowDowngrade: true,
+            hyMtWindowLines: '3',
+        }), 1);
+        const style = hymt.resolveHyMtStyleHint(
+            { modelId: 'hy-mt3-30b-a3b-abliterated', contentProfile: 'general' },
+            [{ text: 'こんにちは' }],
+        );
+        assert.ok(style.includes('听感顺口'));
+        assert.ok(style.includes('短句易读优先于字面堆砌') || style.includes('忌书面腔'));
+        assert.ok(style.includes('仅供消歧'));
+        assert.ok(!style.includes('补全省略主语'));
+        assert.ok(style.includes('谨致以') || style.includes('公文套话'));
+        assert.ok(!style.includes('先忠实完整'));
+        const styleMt2 = hymt.resolveHyMtStyleHint(
+            { modelId: 'hy-mt2', contentProfile: 'general' },
+            [{ text: 'こんにちは' }],
+        );
+        assert.ok(styleMt2.includes('听感顺口'));
+        assert.ok(styleMt2.includes('重组') || styleMt2.includes('口语'));
+        assert.ok(!styleMt2.includes('按字面忠实'));
+        assert.ok(!styleMt2.includes('仅供消歧'));
+        const mt37 = hymt.resolveHyMtInferenceOptions({
+            modelId: 'hy-mt3-7b',
+            contentProfile: 'general',
+        });
+        assert.strictEqual(mt37.temperature, 0.5);
+        assert.strictEqual(mt37.top_k, 20);
+        assert.strictEqual(mt37.disableThinking, true);
+        assert.ok(mt37.windowLines >= 1);
+        const mt2 = hymt.resolveHyMtInferenceOptions({
+            modelId: 'hy-mt2',
+            contentProfile: 'general',
+        });
+        assert.strictEqual(mt2.disableThinking, false);
+        assert.strictEqual(mt2.temperature, 0.5);
+        assert.strictEqual(hymt.resolveHyMtWindowLines({
+            modelId: 'hy-mt2',
+            hyMtWindowLines: '4',
+        }), 4);
     });
 
     it('stripHyMtLeak and looksLikeHyMtPromptLeak catch instruction echoes', () => {
@@ -314,9 +397,11 @@ describe('hymt-translate-core', () => {
 
     it('sakura core routes hy-mt2 ids to hymt family and messages', () => {
         assert.strictEqual(catalog.resolvePromptFamily('hy-mt2-7b'), 'hymt');
+        assert.strictEqual(catalog.resolvePromptFamily('hy-mt2-7b-abliterated'), 'hymt');
         assert.strictEqual(catalog.resolvePromptFamily('hy-mt2-1.8b'), 'hymt');
         for (const modelId of [
             'hy-mt2-7b',
+            'hy-mt2-7b-abliterated',
             'hy-mt2-1.8b',
             'hy-mt2-30b-a3b-heretic',
             'hy-mt2-30b-a3b-heretic-mini',
@@ -378,10 +463,17 @@ describe('hymt-translate-core', () => {
         assert.match(msgs[0].content, /普通话/);
     });
 
-    it('routes Hunyuan Chimera abliterated to hunyuan direct-translate prompts', () => {
-        assert.strictEqual(hymt.isHyMtModel('hunyuan-mt-chimera-7b-abliterated'), false);
-        assert.ok(hymt.isHunyuanMtModel('hunyuan-mt-chimera-7b-abliterated'));
-        assert.strictEqual(catalog.resolvePromptFamily('hunyuan-mt-chimera-7b-abliterated'), 'hunyuan');
+    it('keeps orphan Hunyuan-MT / Chimera id patterns on hunyuan prompts (catalog removed)', () => {
+        for (const id of [
+            'hunyuan-mt-chimera-7b-abliterated',
+            'hunyuan-mt-7b-abliterated',
+            'hy-mt15-7b-abliterated',
+            'hy-mt15-1.8b-abliterated',
+        ]) {
+            assert.strictEqual(hymt.isHyMtModel(id), false, id);
+            assert.ok(hymt.isHunyuanMtModel(id), id);
+            assert.strictEqual(catalog.resolvePromptFamily(id), 'hunyuan', id);
+        }
         const msgs = sakuraCore.buildChatMessages(
             [{ index: 0, text: 'こんにちは' }],
             {
@@ -394,15 +486,18 @@ describe('hymt-translate-core', () => {
         assert.ok(msgs[0].content.includes('こんにちは'));
     });
 
-    it('routes Huihui Hunyuan-MT / HY-MT1.5 abliterated to hunyuan prompts (not Hy-MT2)', () => {
-        for (const id of [
-            'hunyuan-mt-7b-abliterated',
-            'hy-mt15-7b-abliterated',
-            'hy-mt15-1.8b-abliterated',
-        ]) {
-            assert.strictEqual(hymt.isHyMtModel(id), false, id);
-            assert.ok(hymt.isHunyuanMtModel(id), id);
-            assert.strictEqual(catalog.resolvePromptFamily(id), 'hunyuan', id);
-        }
+    it('routes Hy-MT2 7B Abliterated to hymt family', () => {
+        assert.ok(hymt.isHyMtModel('hy-mt2-7b-abliterated'));
+        assert.strictEqual(hymt.isHunyuanMtModel('hy-mt2-7b-abliterated'), false);
+        assert.strictEqual(catalog.resolvePromptFamily('hy-mt2-7b-abliterated'), 'hymt');
+    });
+
+    it('routes Hy-MT3 30B Abliterated to hymt family', () => {
+        assert.ok(hymt.isHyMtModel('hy-mt3-30b-a3b-abliterated'));
+        assert.ok(hymt.isHyMtModel('hy-mt3-30b-a3b-abliterated-mini'));
+        assert.strictEqual(hymt.isHunyuanMtModel('hy-mt3-30b-a3b-abliterated'), false);
+        assert.strictEqual(catalog.resolvePromptFamily('hy-mt3-30b-a3b-abliterated'), 'hymt');
+        assert.strictEqual(catalog.resolvePromptFamily('hy-mt3-30b-a3b-abliterated-mini'), 'hymt');
+        assert.strictEqual(catalog.mtChunkProgressLabel('hy-mt3-30b-a3b-abliterated'), 'Hy-MT3 翻译');
     });
 });

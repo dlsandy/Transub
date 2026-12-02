@@ -244,6 +244,27 @@ for (const p of ['docs/', '.cursor/', 'tmp/', 'shared/']) {
 }
 if (!NEVER_GIT_TRACK.includes('AGENTS.md')) fail('NEVER_GIT_TRACK missing AGENTS.md');
 else ok('NEVER_GIT_TRACK includes AGENTS.md');
+if (!NEVER_GIT_TRACK.includes('src/js/mt-opaque-strings.impl.js')) {
+    fail('NEVER_GIT_TRACK missing src/js/mt-opaque-strings.impl.js (adult opaque impl)');
+} else {
+    ok('NEVER_GIT_TRACK includes adult opaque impl');
+}
+
+// 7b) Adult plaintext gate (public Core)
+try {
+    const { spawnSync } = require('child_process');
+    const r = spawnSync(process.execPath, [path.join(root, 'tools', 'check-adult-plaintext.js')], {
+        encoding: 'utf8',
+        cwd: root,
+    });
+    if (r.status !== 0) {
+        fail(`adult plaintext check failed:\n${(r.stdout || '') + (r.stderr || '')}`.trim());
+    } else {
+        ok('adult plaintext check (public Core)');
+    }
+} catch (err) {
+    fail(`adult plaintext check error: ${err.message || err}`);
+}
 
 // 8) Settings round-trip: assembleSavedOptionsFromFields keys ⊆ normalizeTransWithAiRuntimeOptions
 try {

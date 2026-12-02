@@ -6,7 +6,11 @@ const { asString, asPlainObject } = require('./ipc-validate');
 const entitlement = require('../src/js/advanced-entitlement-core');
 const licenseCrypto = require('../src/js/advanced-license-crypto-core');
 const { readAdvancedDoc, writeAdvancedDoc } = require('./advanced-license-data');
-const { getAdvancedDeviceId, getDeviceLabel } = require('./advanced-device-id');
+const {
+    getAdvancedDeviceId,
+    getDeviceLabel,
+    getLicenseSupportDiagnostics,
+} = require('./advanced-device-id');
 const byok = require('./advanced-byok');
 const { loadAdvancedModule, getAdvancedModuleInfo } = require('./advanced-module-loader');
 const managedCatalog = require('../src/js/advanced-managed-llm-catalog-core');
@@ -25,6 +29,7 @@ const { createAdvancedReconstructOrchestration } = require('./advanced-reconstru
 const { createAdvancedLicenseLifecycle } = require('./advanced-license-lifecycle');
 const { createAdvancedManagedLlmJobs } = require('./advanced-managed-llm-jobs');
 const { registerAdvancedManagedLlmIpc } = require('./advanced-managed-llm-ipc');
+const { registerAdvancedTdpIpc } = require('./advanced-tdp-ipc');
 const { createJevRuntime } = require('./jev-runtime');
 const { registerJevIpc } = require('./jev-ipc');
 
@@ -178,6 +183,7 @@ function managedStatusForDoc(doc) {
 
 const {
     activateWithKey,
+    recoverWithKey,
     revalidateLicense,
     deactivateLicense,
 } = createAdvancedLicenseLifecycle({
@@ -562,13 +568,56 @@ function setupAdvancedBridge(api, deps = {}) {
             return { ok: false, error: redeemed.error || '领取失败', code: redeemed.code };
         }
         const activated = await activateWithKey(redeemed.licenseKey, { transfer: false });
-        if (!activated.ok) return activated;
+        if (!activated.ok) {
+            return {
+                ...activated,
+                licenseKey: redeemed.licenseKey,
+                licenseId: redeemed.licenseId || activated.status?.licenseId,
+                outTradeNo: redeemed.outTradeNo || outTradeNo,
+                hint: activated.hint
+                    || (activated.code === 'device_limit'
+                        ? '订单已领取。可点「换机到本机」或「本机重装恢复」'
+                        : activated.hint),
+            };
+        }
         return {
             ...activated,
             licenseKey: redeemed.licenseKey,
             message: activated.message || (redeemed.cached ? '已领取并激活（订单曾发货）' : '已领取并激活'),
             licenseId: redeemed.licenseId || activated.status?.licenseId,
             outTradeNo: redeemed.outTradeNo || outTradeNo,
+        };
+    });
+
+    register('transub-advanced-recover', async (_event, payload = {}) => {
+        const doc = readAdvancedDoc().doc;
+        const key = asString(payload.licenseKey || payload.key || doc.license?.key, 4096).trim();
+        if (!key) return { ok: false, error: '请输入许可密钥' };
+        return recoverWithKey(key);
+    });
+
+    register('transub-advanced-support-diagnostics', async (_event, payload = {}) => {
+        const doc = readAdvancedDoc().doc;
+        const outTradeNo = asString(payload.outTradeNo || payload.out_trade_no || payload.order, 128).trim();
+        const diagnostics = getLicenseSupportDiagnostics({
+            licenseId: doc.license?.licenseId || '',
+            outTradeNo,
+        });
+        const lines = [
+            'Transub Pro 激活诊断',
+            `licenseId: ${diagnostics.licenseId || '(空)'}`,
+            `outTradeNo: ${diagnostics.outTradeNo || '(空)'}`,
+            `deviceId: ${diagnostics.deviceId || '(空)'}`,
+            `deviceLabel: ${diagnostics.deviceLabel || ''}`,
+            `platform: ${diagnostics.platform}/${diagnostics.arch}`,
+            `hostname: ${diagnostics.hostname || ''}`,
+            `fingerprint: ${diagnostics.fingerprintVersion}`,
+            `hasMachineToken: ${diagnostics.hasMachineToken ? 'yes' : 'no'}`,
+        ];
+        return {
+            ok: true,
+            diagnostics,
+            text: `${lines.join('\n')}\n`,
         };
     });
 
@@ -628,7 +677,9 @@ function setupAdvancedBridge(api, deps = {}) {
 
     register('transub-advanced-qc-smart-fix', async (event, payload = {}) => {
         cancelContextReconstruct();
-        await waitForComputeLockIdle();
+        if (!(await waitForComputeLockIdle())) {
+            return { ok: false, code: 'compute_busy', error: '计算资源正忙，请稍后再试' };
+        }
         singleAbortController = new AbortController();
         try {
             return await runQcSmartFix({
@@ -642,7 +693,9 @@ function setupAdvancedBridge(api, deps = {}) {
 
     register('transub-advanced-qc-llm-split', async (event, payload = {}) => {
         cancelContextReconstruct();
-        await waitForComputeLockIdle();
+        if (!(await waitForComputeLockIdle())) {
+            return { ok: false, code: 'compute_busy', error: '计算资源正忙，请稍后再试' };
+        }
         singleAbortController = new AbortController();
         try {
             const computeLock = require('./compute-task-lock');
@@ -661,7 +714,9 @@ function setupAdvancedBridge(api, deps = {}) {
 
     register('transub-advanced-context-reconstruct', async (event, payload = {}) => {
         cancelContextReconstruct();
-        await waitForComputeLockIdle();
+        if (!(await waitForComputeLockIdle())) {
+            return { ok: false, code: 'compute_busy', error: '计算资源正忙，请稍后再试' };
+        }
         singleAbortController = new AbortController();
         try {
             return await runContextReconstruct({
@@ -675,7 +730,9 @@ function setupAdvancedBridge(api, deps = {}) {
 
     register('transub-advanced-film-context-reconstruct', async (event, payload = {}) => {
         cancelContextReconstruct();
-        await waitForComputeLockIdle();
+        if (!(await waitForComputeLockIdle())) {
+            return { ok: false, code: 'compute_busy', error: '计算资源正忙，请稍后再试' };
+        }
         singleAbortController = new AbortController();
         try {
             return await runFilmContextReconstruct({
@@ -762,7 +819,9 @@ function setupAdvancedBridge(api, deps = {}) {
 
     register('transub-advanced-smart-translate', async (event, payload = {}) => {
         cancelContextReconstruct();
-        await waitForComputeLockIdle();
+        if (!(await waitForComputeLockIdle())) {
+            return { ok: false, code: 'compute_busy', error: '计算资源正忙，请稍后再试' };
+        }
         singleAbortController = new AbortController();
         try {
             return await runSmartTranslate({
@@ -776,7 +835,9 @@ function setupAdvancedBridge(api, deps = {}) {
 
     register('transub-advanced-bilingual-semantic-review', async (event, payload = {}) => {
         cancelContextReconstruct();
-        await waitForComputeLockIdle();
+        if (!(await waitForComputeLockIdle())) {
+            return { ok: false, code: 'compute_busy', error: '计算资源正忙，请稍后再试' };
+        }
         singleAbortController = new AbortController();
         try {
             return await runBilingualSemanticReview({
@@ -795,43 +856,7 @@ function setupAdvancedBridge(api, deps = {}) {
         return { ok: true, module: info };
     });
 
-    // Language data pack (TDP) — CDN open download; Pro-only apply.
-    // Defer syncAppliedState off the first advanced IPC so entitlement/UI can settle first.
-    try {
-        const tdpRuntime = require('./tdp-runtime');
-        const schedule = (typeof setImmediate === 'function')
-            ? setImmediate
-            : (fn) => setTimeout(fn, 0);
-        schedule(() => {
-            try {
-                tdpRuntime.syncAppliedState();
-            } catch (syncErr) {
-                console.warn('[tdp] deferred sync failed:', syncErr?.message || syncErr);
-            }
-        });
-
-        register('transub-tdp-get-status', async () => ({
-            ok: true,
-            tdp: tdpRuntime.localStatus(),
-        }));
-
-        register('transub-tdp-check', async () => tdpRuntime.checkForUpdate());
-
-        register('transub-tdp-pull', async (event) => {
-            const sendProgress = (info) => {
-                try {
-                    event.sender.send('transub-tdp-progress', info);
-                } catch { /* ignore */ }
-            };
-            return tdpRuntime.pullUpdate({ onProgress: sendProgress });
-        });
-
-        register('transub-tdp-cancel-pull', async () => tdpRuntime.cancelPull());
-
-        register('transub-tdp-sync', async () => tdpRuntime.syncAppliedState());
-    } catch (err) {
-        console.warn('[tdp] bridge setup skipped:', err?.message || err);
-    }
+    registerAdvancedTdpIpc(register);
 }
 
 module.exports = {

@@ -360,12 +360,13 @@
      * ASR / subtitle censor circles → readable kana for anchor matching.
      */
     function normalizeAsrCensorJa(src = '') {
+        // Replacement targets via d() so public Core stays adult-plaintext clean.
         return String(src || '')
-            .replace(/おま[○◯〇]/g, 'おまん')
-            .replace(/マ[○◯〇]/g, 'マン')
-            .replace(/ち[○◯〇]ぽ/g, 'ちんぽ')
-            .replace(/チ[○◯〇]ポ/g, 'チンポ')
-            .replace(/おち[○◯〇]/g, 'おちん');
+            .replace(/おま[○◯〇]/g, d('44GK44G+44KT'))
+            .replace(/マ[○◯〇]/g, d('44Oe44Oz'))
+            .replace(/ち[○◯〇]ぽ/g, d('44Gh44KT44G9'))
+            .replace(/チ[○◯〇]ポ/g, d('44OB44Oz44Od'))
+            .replace(/おち[○◯〇]/g, d('44GK44Gh44KT'));
     }
 
     /**

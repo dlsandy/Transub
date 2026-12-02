@@ -46,7 +46,7 @@
         semantic_repair: '原文校正',
         pre_mt_qc: '译前质量门闸',
         model: '加载识别模型',
-        transcribe: '原文提取',
+        transcribe: '原文听写',
         translate: '翻译中',
         qc_fix: '译文校正 · QC修复',
         qc_loop: 'QC 闭环',
@@ -62,7 +62,7 @@
         const dual = ctx.itemDualPhase;
         if (dual === 'transcribe') {
             if (stage === 'starting') return uiTx('双语 · 准备原文');
-            if (stage === 'transcribe') return uiTx('双语 · 生成原文');
+            if (stage === 'transcribe') return uiTx('双语 · 原文听写');
             if (stage === 'save') return uiTx('保存原文字幕');
             // Named stages (原文校正 / 加载识别模型 / …) — no redundant dual prefix.
             return base;
@@ -88,7 +88,7 @@
             return base;
         }
         if (task === 'translate' && stage === 'transcribe') return uiTx('翻译中');
-        if (task === 'transcribe' && stage === 'transcribe') return uiTx('原文提取');
+        if (task === 'transcribe' && stage === 'transcribe') return uiTx('原文听写');
         return base;
     }
 
@@ -99,7 +99,7 @@
         let scrubbed = scrub(rawDetail);
         if (ctx.itemDualPhase) {
             scrubbed = scrubbed
-                .replace(/^(生成原文|生成译文|双语准备中|双语生成中|已合并.*)[….]*\s*/u, '')
+                .replace(/^(生成原文|原文听写|生成译文|双语准备中|双语生成中|已合并.*)[….]*\s*/u, '')
                 .trim();
         }
         return scrubbed;
@@ -113,7 +113,7 @@
         let scrubbed = scrub(detail);
         if (ctx.itemDualPhase) {
             scrubbed = scrubbed
-                .replace(/^(生成原文|生成译文|双语准备中|双语生成中)[….]*\s*/u, '')
+                .replace(/^(生成原文|原文听写|生成译文|双语准备中|双语生成中)[….]*\s*/u, '')
                 .trim();
         }
         const winApi = (typeof globalThis !== 'undefined' && globalThis.TransubComputeBusyUi)

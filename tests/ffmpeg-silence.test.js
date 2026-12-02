@@ -128,6 +128,39 @@ function testInferSpeechEndFromSilenceNoTrailing() {
     assert.strictEqual(newEnd, null);
 }
 
+function testInferSpeechEndDisablesInteriorTrim() {
+    // Mid-cue pause after 35% would previously chop the end early
+    const interior = inferSpeechEndFromSilence(0, 8000, [
+        { startMs: 3500, endMs: 3900 },
+    ], {
+        minDurMs: 500,
+        minTrailingSilenceMs: 300,
+        tailPadMs: 150,
+        allowInteriorTrailingTrim: false,
+    });
+    assert.strictEqual(interior, null, 'interior pause must not trim when flag is false');
+
+    const withDefault = inferSpeechEndFromSilence(0, 8000, [
+        { startMs: 3500, endMs: 3900 },
+    ], {
+        minDurMs: 500,
+        minTrailingSilenceMs: 300,
+        tailPadMs: 150,
+    });
+    assert.ok(withDefault != null && withDefault < 8000, 'default still allows interior trim for editor snap');
+
+    const edge = inferSpeechEndFromSilence(0, 8000, [
+        { startMs: 7200, endMs: 8000 },
+    ], {
+        minDurMs: 700,
+        minTrailingSilenceMs: 300,
+        tailPadMs: 150,
+        allowInteriorTrailingTrim: false,
+    });
+    assert.ok(edge != null && edge <= 7350 && edge >= 7200,
+        `edge-reaching silence may still trim, got ${edge}`);
+}
+
 function testInferSpeechStartFromSilence() {
     const startMs = 10000;
     const endMs = 15000;
@@ -305,6 +338,40 @@ function testApplySilenceEdgeBoundaries() {
     assert.ok(cues[0].endMs < cues[1].startMs);
 }
 
+function testApplySilenceEdgeBoundariesWithWiderPads() {
+    const cues = applySilenceEdgeBoundaries([
+        { startMs: 0, endMs: 5000, text: '左半句对白' },
+        { startMs: 5000, endMs: 10000, text: '右半句继续说' },
+    ], [
+        { startMs: 4700, endMs: 5400 },
+    ], 0, 10000, {
+        headPadMs: 150,
+        tailPadMs: 150,
+        minDurMs: 700,
+    });
+    assert.strictEqual(cues.length, 2);
+    assert.ok(cues[0].endMs <= 4850 && cues[0].endMs >= 4700,
+        `left end near silence start+150, got ${cues[0].endMs}`);
+    assert.ok(cues[1].startMs >= 5250 && cues[1].startMs <= 5400,
+        `right start near silence end-150, got ${cues[1].startMs}`);
+    assert.ok(cues[0].endMs < cues[1].startMs);
+}
+
+function testPickScoredIgnoresMicroBreathWhenAudioRatio() {
+    const points = pickScoredSilenceSplitPoints([
+        { startMs: 2800, endMs: 2950 }, // 150ms breath — below QC 280ms floor
+        { startMs: 5000, endMs: 5400 }, // 400ms clear pause
+    ], 0, 10000, {
+        idealBreakMs: [],
+        maxSplits: 2,
+        allowAudioRatioSplit: true,
+        edgeMs: 400,
+    });
+    assert.ok(points.length >= 1);
+    assert.ok(points.every((ms) => ms >= 5000 && ms <= 5400),
+        `only long pause should cut, got ${JSON.stringify(points)}`);
+}
+
 describe("ffmpeg-silence", () => {
     it("parse silence detect log", () => {
         testParseSilenceDetectLog();
@@ -332,6 +399,9 @@ describe("ffmpeg-silence", () => {
     });
     it("infer speech end from silence no trailing", () => {
         testInferSpeechEndFromSilenceNoTrailing();
+    });
+    it("infer speech end disables interior trim", () => {
+        testInferSpeechEndDisablesInteriorTrim();
     });
     it("infer speech start from silence", () => {
         testInferSpeechStartFromSilence();
@@ -362,5 +432,11 @@ describe("ffmpeg-silence", () => {
     });
     it("apply silence edge boundaries", () => {
         testApplySilenceEdgeBoundaries();
+    });
+    it("apply silence edge boundaries with wider pads", () => {
+        testApplySilenceEdgeBoundariesWithWiderPads();
+    });
+    it("pick scored ignores micro breath when audio ratio", () => {
+        testPickScoredIgnoresMicroBreathWhenAudioRatio();
     });
 });

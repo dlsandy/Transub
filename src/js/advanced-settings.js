@@ -1125,9 +1125,9 @@
     function applyTdpStatus(tdp, check = null) {
         if (!tdp) return;
         const ver = tdp.installedVersion || (tdp.bundledAvailable ? uiTx('内置') : uiTx('无'));
-        const useLine = tdp.entitled
-            ? (tdp.applied ? uiTx('已热加载使用中') : uiTx('已开通 Pro，可更新并应用'))
-            : uiTx('开通 Pro 后可使用语言优化包');
+        const useLine = tdp.applied
+            ? uiTx('已热加载使用中')
+            : (tdp.bundledAvailable ? uiTx('可应用内置或在线更新') : uiTx('尚未安装，可检查更新下载'));
         const remoteVer = check?.remote?.version || lastTdpCheck?.remote?.version || '';
         const updateAvailable = !!(check?.updateAvailable ?? lastTdpCheck?.updateAvailable);
         if (updateAvailable && remoteVer) {
@@ -1249,6 +1249,18 @@
         }
     }
 
+    function formatLicenseActionMessage(res) {
+        const api = window.TransubAdvancedLicenseActionMessages;
+        if (api && typeof api.formatLicenseActionMessage === 'function') {
+            return api.formatLicenseActionMessage(res, uiTx);
+        }
+        if (!res) return uiTx('失败');
+        if (res.ok) return res.message || uiTx('完成');
+        const hint = String(res.hint || '').trim();
+        const error = String(res.error || '').trim() || uiTx('失败');
+        return hint && hint !== error ? `${error} ${hint}` : error;
+    }
+
     async function withAction(statusEl, fn) {
         setText(statusEl, '处理中…');
         try {
@@ -1257,9 +1269,9 @@
                 if (res.status) applyStatus(res.status);
                 else await refresh();
                 if (res.managed) applyManagedStatus(res.managed);
-                setText(statusEl, res.message || '完成');
+                setText(statusEl, formatLicenseActionMessage(res));
             } else {
-                setText(statusEl, res?.error || '失败');
+                setText(statusEl, formatLicenseActionMessage(res));
                 if (res?.status) applyStatus(res.status);
                 if (res?.managed) applyManagedStatus(res.managed);
             }
@@ -1344,6 +1356,44 @@
                 await electron.transubTdpSync?.();
                 await refreshTdp();
                 return res;
+            });
+        });
+        bindClick('advancedRecoverBtn', async () => {
+            const key = String(els.keyInput()?.value || '').trim();
+            if (!(await askConfirm({
+                title: uiTx('本机重装恢复'),
+                message: uiTx('用于重装系统或更换软件路径后无法激活的情况：绕过换机冷却，将许可绑定到本机。每个自然年最多 2 次。确定继续？'),
+            }))) return;
+            void withAction(els.actionStatus(), async () => {
+                if (!electron.transubAdvancedRecover) {
+                    return { ok: false, error: '当前版本不支持本机重装恢复' };
+                }
+                const res = await electron.transubAdvancedRecover({ licenseKey: key });
+                await electron.transubTdpSync?.();
+                await refreshTdp();
+                return res;
+            });
+        });
+        bindClick('advancedCopySupportBtn', () => {
+            void withAction(els.actionStatus(), async () => {
+                if (!electron.transubAdvancedSupportDiagnostics) {
+                    return { ok: false, error: '当前版本不支持复制诊断信息' };
+                }
+                const outTradeNo = String(els.orderInput()?.value || '').trim();
+                const res = await electron.transubAdvancedSupportDiagnostics({ outTradeNo });
+                if (!res?.ok || !res.text) {
+                    return { ok: false, error: res?.error || '无法生成诊断信息' };
+                }
+                try {
+                    if (navigator?.clipboard?.writeText) {
+                        await navigator.clipboard.writeText(res.text);
+                    } else {
+                        return { ok: false, error: '剪贴板不可用', hint: res.text };
+                    }
+                } catch (err) {
+                    return { ok: false, error: err?.message || '复制失败', hint: res.text };
+                }
+                return { ok: true, message: uiTx('已复制激活诊断信息') };
             });
         });
         bindClick('advancedRevalidateBtn', () => {
@@ -1522,19 +1572,23 @@
                 const recommendedTag = String(
                     window.TransubAdvancedManagedLlmCatalog?.LLAMA_CPP_TAG
                     || managedSnapshot?.runtime?.package?.tag
-                    || 'b12032',
+                    || 'b12359',
+                ).trim();
+                const stableSemver = String(
+                    window.TransubAdvancedManagedLlmCatalog?.LLAMA_CPP_STABLE_SEMVER
+                    || 'v1.0.0',
                 ).trim();
                 const versionChoice = await askConfirmChoice({
                     title: uiTx('选择运行时版本'),
                     message: uiTf(
                         '请选择要安装 / 更新的 llama-server（llama.cpp）版本：\n\n'
-                        + '• Transub 官方建议版（{recommendedTag}）：经本产品验证，推荐日常使用。\n'
-                        + '• llama.cpp 官方最新版：从 GitHub 拉取上游最新构建，可能尚未经本产品充分验证。\n\n'
+                        + '• Transub 官方建议版（{recommendedTag}，llama.cpp {stableSemver} 稳定）：经本产品验证，推荐日常使用。\n'
+                        + '• llama.cpp 官方最新版（nightly）：从 GitHub 拉取上游最新构建，可能尚未经本产品充分验证。\n\n'
                         + '若所选版本已安装且匹配，将跳过下载。{sizeHint}{accelNote}',
-                        { recommendedTag, sizeHint, accelNote },
+                        { recommendedTag, stableSemver, sizeHint, accelNote },
                     ),
-                    primaryLabel: uiTx('安装建议版'),
-                    tertiaryLabel: uiTx('安装最新版'),
+                    primaryLabel: uiTx('安装建议版（稳定）'),
+                    tertiaryLabel: uiTx('安装最新版（nightly）'),
                     secondaryLabel: uiTx('取消'),
                 });
                 if (versionChoice === 'secondary') return { ok: false, error: '已取消' };

@@ -74,9 +74,18 @@ async function runQcSilenceSplitOnCues(cues, options = {}) {
         textCharCount: splitApi.textCharCount
             ? ((t) => splitApi.textCharCount(t))
             : undefined,
+        buildPeerParts: (peerCue, sourceParts, opts) => {
+            if (typeof splitApi.buildPeerCuesMatchingParts !== 'function') return null;
+            return splitApi.buildPeerCuesMatchingParts(peerCue?.text, sourceParts, {
+                breakWords: opts?.breakWords || breakWords,
+                includePunctuation: true,
+                gapMs: Number(options.gapMs) >= 0 ? Number(options.gapMs) : 1,
+            });
+        },
         planSilenceCueSplit: (cue, opts) => silencePlan.planSilenceCueSplit(cue, {
             ...opts,
             breakWords,
+            allowAudioRatioSplit: true,
         }, {
             videoPath: mediaPath,
             ffmpegPath,
@@ -129,6 +138,8 @@ async function runQcSilenceSplitOnCues(cues, options = {}) {
         silenceDur: options.silenceDur,
         padMs: options.padMs,
         breakWords,
+        peerCues: options.peerCues,
+        maxRounds: options.maxRounds,
     }, deps);
 
     if (applied.stats && !applied.stats.skipped && applied.stats.splitCount > 0) {
@@ -142,6 +153,15 @@ async function runQcSilenceSplitOnCues(cues, options = {}) {
                     enforceMaxDur: false,
                     gapMs: Number(options.gapMs) >= 0 ? Number(options.gapMs) : 1,
                 });
+                if (Array.isArray(applied.peerCues) && applied.peerCues.length) {
+                    qc.applySmartAdjustToCues(applied.peerCues, {
+                        fixOverlap: options.fixOverlap !== false,
+                        fixCps: false,
+                        enforceMinDur: false,
+                        enforceMaxDur: false,
+                        gapMs: Number(options.gapMs) >= 0 ? Number(options.gapMs) : 1,
+                    });
+                }
             }
         } catch (_) { /* optional */ }
     }
@@ -149,10 +169,42 @@ async function runQcSilenceSplitOnCues(cues, options = {}) {
     return applied;
 }
 
+/**
+ * Silence-split JA/source by audio, mirror cuts onto ZH/target (keep cue counts aligned).
+ * @returns {{ cues: object[], pairCues: object[], stats: object }}
+ */
+async function runQcSilenceSplitOnPairedCues(targetCues, sourceCues, options = {}) {
+    const src = Array.isArray(sourceCues) ? sourceCues : [];
+    const tgt = Array.isArray(targetCues) ? targetCues : [];
+    if (!src.length || !tgt.length || src.length !== tgt.length) {
+        return {
+            cues: tgt.slice(),
+            pairCues: src.slice(),
+            stats: {
+                skipped: true,
+                reason: src.length !== tgt.length ? 'pair_count_mismatch' : 'no_targets',
+                splitCount: 0,
+                added: 0,
+            },
+        };
+    }
+    // Plan on source (JA / audio-aligned); mirror onto target (ZH)
+    const applied = await runQcSilenceSplitOnCues(src, {
+        ...options,
+        peerCues: tgt,
+    });
+    return {
+        cues: Array.isArray(applied.peerCues) ? applied.peerCues : tgt.slice(),
+        pairCues: applied.cues,
+        stats: applied.stats,
+    };
+}
+
 module.exports = {
     runQcSilenceSplitOnCues,
+    runQcSilenceSplitOnPairedCues,
     // re-export for callers that only need clamp
     clampQcSilenceSplitChars: (...args) => resolveQcSilenceCore().clampQcSilenceSplitChars(...args),
     summarizeQcSilenceSplit: (...args) => resolveQcSilenceCore().summarizeQcSilenceSplit(...args),
-    DEFAULT_QC_SILENCE_SPLIT_CHARS: 15,
+    DEFAULT_QC_SILENCE_SPLIT_CHARS: 22,
 };

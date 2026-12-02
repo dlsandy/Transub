@@ -33,6 +33,20 @@ function registerEngineRuntimeIpc(register, host = {}) {
         path,
     } = h;
 
+    register('transub-engine-download-qwen-asr-gguf', async (_event, payload = {}) => {
+        try {
+            const options = await readMergedOptions(payload);
+            const modelId = String(payload.modelId || payload.asrModel || options.engineAsrModel || '').trim();
+            const { downloadQwenAsrGguf, resolveEngineModelsRoot } = require('./engine-qwen-llama');
+            return await downloadQwenAsrGguf(modelId, {
+                modelsRoot: resolveEngineModelsRoot(options),
+                engineInstallPath: options.engineInstallPath,
+            });
+        } catch (err) {
+            return { ok: false, error: err?.message || String(err) };
+        }
+    });
+
     register('transub-engine-download-models', async (_event, payload = {}) => {
         try {
             const options = await readMergedOptions(payload);
@@ -249,12 +263,22 @@ function registerEngineRuntimeIpc(register, host = {}) {
             const options = await readMergedOptions(payload);
             const ensure = await ensureEngineRunning(options);
             if (!ensure.ok) return ensure;
-            const res = await getAudioSeparateRuntime(ensure.baseUrl, { timeoutMs: 20000 });
+            const backend = String(
+                payload.backend
+                || payload.separatorBackend
+                || options.filmSeparatorBackend
+                || options.separatorBackend
+                || '',
+            ).trim();
+            const res = await getAudioSeparateRuntime(ensure.baseUrl, {
+                timeoutMs: 20000,
+                backend: backend || undefined,
+            });
             if (!res.ok) {
                 return {
                     ok: false,
                     error: res.data?.message || res.data?.error
-                        || `Demucs 状态查询失败 (HTTP ${res.status})`,
+                        || `人声分离状态查询失败 (HTTP ${res.status})`,
                     status: res.status,
                     raw: res.data,
                 };

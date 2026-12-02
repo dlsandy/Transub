@@ -120,6 +120,28 @@ describe('env-doctor-guide-core', () => {
         assert.match(guide.nextStep, /驱动/);
     });
 
+    it('guides llama.cpp outdated-only to update runtime', () => {
+        const guide = Guide.buildBeginnerGuide({
+            items: [
+                { id: 'gpu', status: 'ok', vendor: 'nvidia' },
+                {
+                    id: 'llamaServerRuntime',
+                    status: 'warn',
+                    outdated: true,
+                    updateAvailable: true,
+                    catalogTag: 'b12359',
+                    detail: '已安装 b12032，建议更新至 b12359',
+                },
+            ],
+            fix: { fixable: true, ensureLlamaRuntime: true },
+            versionGatePassed: false,
+        }, { doctorMode: true });
+        assert.equal(guide.primaryAction, 'fix');
+        assert.match(guide.headline, /AI 运行时|可更新/);
+        assert.match(guide.nextStep, /b12359|一键修复/);
+        assert.match(guide.tip, /llama\.cpp|FP8|MoE/);
+    });
+
     it('decorateItemsForBeginners rewrites labels', () => {
         const out = Guide.decorateItemsForBeginners([
             { id: 'gpuRuntime', label: 'GPU 运行时', status: 'fail' },

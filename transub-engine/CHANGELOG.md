@@ -9,9 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Mini-BS-RoFormer (18M/8M) instant `istft … window overlap add min: 1`**: HiDolen Hub weights register `stft_window` as non-persistent; Transformers 5.x often leaves that buffer uninitialized so every chunk dies in STFT/iSTFT. Engine vocal separator re-inits the Hann window after load, clamps shrunk `chunk_size` / `overlap_size` / `gap_size`, and pads sub-minimum time tiles before `separate()`.
 - **Qwen3 island ASR multi-hour slowdown**: do not pre-`.copy()` every island PCM at `frame_build` (lazy per-batch slice); cap each generate by ~48s spoken audio; after OOM batch-halving, gradually recover the session cap after sustained successes so a single early OOM does not pin the rest of a 2h+ job at batch 1–2.
 
 ### Added
+
+- **Long-job ASR session refresh**: at island/window boundaries, after enough *spoken* seconds, soft-flush CUDA (`empty_cache`) or hard-unload ASR weights and lazy-reload (long-run aging mitigation without scene-only gating). Profiles: Qwen 20/60 min, anime/kotoba CT2 10/20 min, other Whisper / SenseVoice chunked 20/40 min. Throughput heartbeats log `asr_throughput` (spoken/wall/RTFx); progress stage `asr_refresh`. Hard refresh preserves Qwen island batch OOM session caps. Module: `asr/session_refresh.py`. Disable with `TRANSUB_ENGINE_ASR_REFRESH=off`; override seconds via `TRANSUB_ENGINE_ASR_REFRESH_SPOKEN_S` / `TRANSUB_ENGINE_ASR_REFRESH_<PROFILE>_SPOKEN_S`.
 
 - **Qwen3-ASR `ten_pcm` post-timing** (Transub Pro parity): after TEN/FireRed island ASR, re-slot cues onto island PCM subspans (char-weight) then waveform snap → silent shift → onset delay → hold → end clamp. Default on; disable with `vad.asrTiming=off`, request `asrTiming=off`, or `TRANSUB_ENGINE_ASR_TIMING=off`. ForcedAligner path polish-only (no reallocate). Modules: `asr/ten_pcm_{allocate,polish,pack}.py`.
 

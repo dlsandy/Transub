@@ -55,6 +55,8 @@ const LANG_PAIR = {
     ja: { language: 'ja', subtitleTargetLang: 'zh-Hans', group: 'ja', src: '日语', dst: '简中' },
     en: { language: 'en', subtitleTargetLang: 'zh-Hans', group: 'western', src: '英语', dst: '简中' },
     ko: { language: 'ko', subtitleTargetLang: 'zh-Hans', group: 'ko', src: '韩语', dst: '简中' },
+    zh: { language: 'zh', subtitleTargetLang: 'zh-Hans', group: 'zh', src: '华语', dst: '简中' },
+    yue: { language: 'yue', subtitleTargetLang: 'zh-Hans', group: 'zh', src: '粤语', dst: '简中' },
 };
 
 /** ASR stack per language × hardware */
@@ -167,13 +169,95 @@ const ASR = {
             asrName: 'Whisper turbo',
         },
     },
+    zh: {
+        low: {
+            models: ['sensevoice-small', 'silero-vad'],
+            asr: 'sensevoice-small',
+            vad: 'silero-vad',
+            contentProfile: 'film',
+            activePresetId: 'zh-sensevoice',
+            extra: { vadEnabled: true, audioLightDenoise: true },
+            asrName: 'SenseVoice',
+        },
+        balanced: {
+            models: ['sensevoice-small', 'silero-vad'],
+            asr: 'sensevoice-small',
+            vad: 'silero-vad',
+            contentProfile: 'film',
+            activePresetId: 'zh-sensevoice',
+            extra: { vadEnabled: true, audioLightDenoise: true, beamSize: 5 },
+            asrName: 'SenseVoice',
+        },
+        quality: {
+            models: ['whisper-large-v3-turbo', 'silero-vad'],
+            asr: 'whisper-large-v3-turbo',
+            vad: 'silero-vad',
+            contentProfile: 'film',
+            activePresetId: 'zh-vad-only',
+            extra: {
+                vadEnabled: true,
+                filmVadPreset: true,
+                audioLightDenoise: false,
+                beamSize: 5,
+            },
+            asrName: 'Whisper turbo',
+        },
+    },
+    yue: {
+        low: {
+            models: ['qwen3-asr-1.7b', 'firered-vad', 'qwen3-forced-aligner-0.6b'],
+            asr: 'qwen3-asr-1.7b',
+            vad: 'firered-vad',
+            contentProfile: 'film',
+            activePresetId: 'zh-yue-qwen3',
+            extra: {
+                vadEnabled: true,
+                timingAlign: true,
+                timingAlignModel: 'qwen3-forced-aligner-0.6b',
+                vadMaxSingleSegmentMs: 7500,
+            },
+            asrName: 'Qwen3-ASR 粤语',
+        },
+        balanced: {
+            models: ['qwen3-asr-1.7b', 'firered-vad', 'qwen3-forced-aligner-0.6b'],
+            asr: 'qwen3-asr-1.7b',
+            vad: 'firered-vad',
+            contentProfile: 'film',
+            activePresetId: 'zh-yue-qwen3',
+            extra: {
+                vadEnabled: true,
+                timingAlign: true,
+                timingAlignModel: 'qwen3-forced-aligner-0.6b',
+                vadMaxSingleSegmentMs: 7500,
+            },
+            asrName: 'Qwen3-ASR 粤语',
+        },
+        quality: {
+            models: ['qwen3-asr-1.7b', 'firered-vad', 'qwen3-forced-aligner-0.6b'],
+            asr: 'qwen3-asr-1.7b',
+            vad: 'firered-vad',
+            contentProfile: 'film',
+            activePresetId: 'zh-yue-qwen3',
+            extra: {
+                vadEnabled: true,
+                timingAlign: true,
+                timingAlignModel: 'qwen3-forced-aligner-0.6b',
+                vadMaxSingleSegmentMs: 7500,
+                beamSize: 5,
+            },
+            asrName: 'Qwen3-ASR 粤语',
+        },
+    },
 };
 
-/** Dialogue polish model (smart only). Not a translate-only GGUF. */
+/**
+ * Dialog / polish chat models (not translate-only GGUF).
+ * Must match `advanced-managed-llm-catalog-core` — plain qwen3-4b/8b/14b were retired.
+ */
 const POLISH = {
-    low: { id: 'qwen3-4b', name: 'Qwen3 4B' },
-    balanced: { id: 'qwen3-8b', name: 'Qwen3 8B' },
-    quality: { id: 'qwen3-14b', name: 'Qwen3 14B' },
+    low: { id: 'qwen3-4b-abliterated', name: 'Huihui Qwen3 4B' },
+    balanced: { id: 'qwen3-8b-abliterated', name: 'Huihui Qwen3 8B' },
+    quality: { id: 'qwen3-14b-abliterated', name: 'Huihui Qwen3 14B' },
 };
 
 /** Local MT model per language × hardware (llm / smart base) */
@@ -193,13 +277,89 @@ const MT = {
         balanced: { id: 'sakura-ln-korean-7b', name: 'LN-Korean 7B' },
         quality: { id: 'sakura-ln-korean-14b', name: 'LN-Korean 14B' },
     },
+    zh: {
+        low: { id: 'hy-mt2-1.8b', name: 'Hy-MT2 1.8B' },
+        balanced: { id: 'hy-mt2-7b', name: 'Hy-MT2 7B' },
+        quality: { id: 'hy-mt2-7b-abliterated', name: 'Hy-MT2 7B Abliterated' },
+    },
+    yue: {
+        low: { id: 'hy-mt2-1.8b', name: 'Hy-MT2 1.8B' },
+        balanced: { id: 'hy-mt2-7b', name: 'Hy-MT2 7B' },
+        quality: { id: 'hy-mt2-7b-abliterated', name: 'Hy-MT2 7B Abliterated' },
+    },
 };
 
 const SCENE = {
     ja: '软对白',
     en: '欧美剧',
     ko: '韩剧',
+    zh: '华语片',
+    yue: '粤语',
 };
+
+/** Official one-click defaults (also surfaced by recommend-core). */
+const OFFICIAL_IDS = new Set([
+    'ja-llm-bal',
+    'ja-smart-10-12',
+    'ja-smart-hymt-mini',
+    'ja-smart-hymt-compact',
+    'ja-smart-hymt-quality',
+    'zh-llm-bal',
+    'yue-llm-bal',
+    'yue-smart-bal',
+]);
+
+/**
+ * Hy-MT2 30B MoE hybrid (Pro): Mini / Compact / Quality + Huihui polish.
+ * Aligns with CHANGELOG 「推荐翻译组合」.
+ */
+function buildJaHyMtMoeHybrid(spec) {
+    const polish = spec.polish || { id: 'qwen3-8b-abliterated', name: 'Huihui Qwen3 8B' };
+    return {
+        id: spec.id,
+        version: 1,
+        group: 'ja',
+        name: spec.name,
+        description: spec.description,
+        language: 'ja',
+        subtitleTargetLang: 'zh-Hans',
+        translateMode: 'smart',
+        requiresPro: true,
+        official: true,
+        featured: true,
+        hardware: {
+            tier: spec.tier,
+            preferCuda: true,
+            minVramGb: spec.minVramGb,
+            minSystemRamGb: spec.minSystemRamGb,
+            label: spec.hwLabel,
+        },
+        models: [
+            'qwen3-asr-1.7b-ja-anime-galgame',
+            'silero-vad',
+            spec.mtId,
+            polish.id,
+        ],
+        options: {
+            language: 'ja',
+            subtitleTargetLang: 'zh-Hans',
+            device: 'cuda',
+            engineAsrModel: 'qwen3-asr-1.7b-ja-anime-galgame',
+            engineVadModel: 'silero-vad',
+            contentProfile: 'av_soft',
+            vadEnabled: true,
+            timingAlign: true,
+            timingAlignModel: 'ten',
+            beamSize: 1,
+            translateMode: 'smart',
+            engineLlmMtModel: spec.mtId,
+            smartTranslateModelId: polish.id,
+            engineProfile: spec.engineProfile,
+            activePresetId: 'ja-av-qwen3-galgame-ten',
+        },
+        _summary: spec.summary,
+    };
+}
 
 function hardwareBlock(hwKey) {
     const h = HW[hwKey];
@@ -217,27 +377,28 @@ function buildPlan(langKey, mode, hwKey) {
     const hw = HW[hwKey];
     const asr = ASR[langKey][hwKey];
     const mt = MT[langKey][hwKey];
-    const polish = mode === 'smart' ? POLISH[hwKey] : null;
+    // smart = hybrid polish; dialog = line-level chat — both need a non-translate chat GGUF
+    const chat = (mode === 'smart' || mode === 'dialog') ? POLISH[hwKey] : null;
     const requiresPro = mode === 'dialog' || mode === 'smart';
     const modeLabel = MODE_LABEL[mode];
     const id = `${langKey}-${mode}-${hwKey === 'balanced' ? 'bal' : hwKey === 'quality' ? 'qual' : 'perf'}`;
     const name = `${SCENE[langKey]} · ${modeLabel} · ${hw.tag}`;
     const mtPart = mode === 'dialog'
-        ? '对话模型按行'
-        : (polish ? `${mt.name} 翻译 + ${polish.name} 润色` : mt.name);
+        ? `${chat.name} 对话模型按行`
+        : (chat ? `${mt.name} 翻译 + ${chat.name} 润色` : mt.name);
     const summary = `${lang.src}→${lang.dst} · ${asr.asrName} + ${mtPart} · ${hw.tag}`;
     const description = [
         `${SCENE[langKey]}：${asr.asrName} 听写`,
         mode === 'llm' ? `+ ${mt.name} 本地推理翻译` : null,
-        mode === 'dialog' ? '+ 智能翻译（对话模型按行）' : null,
-        mode === 'smart' ? `+ 混合翻译（${mt.name} 句级翻译，${polish.name} 剧情贴合润色）` : null,
+        mode === 'dialog' ? `+ 智能翻译（${chat.name} 对话模型按行）` : null,
+        mode === 'smart' ? `+ 混合翻译（${mt.name} 句级翻译，${chat.name} 剧情贴合润色）` : null,
         `硬件档：${hw.label}。`,
         requiresPro ? '需 Pro。' : null,
     ].filter(Boolean).join('');
 
     const models = [...asr.models];
     if (mode === 'llm' || mode === 'smart') models.push(mt.id);
-    if (polish) models.push(polish.id);
+    if (chat) models.push(chat.id);
 
     const options = {
         language: lang.language,
@@ -252,11 +413,12 @@ function buildPlan(langKey, mode, hwKey) {
         activePresetId: asr.activePresetId,
         ...asr.extra,
     };
-    if (polish) options.smartTranslateModelId = polish.id;
+    if (chat) options.smartTranslateModelId = chat.id;
 
     return {
         id,
-        version: polish ? 2 : 1,
+        // v3: Huihui abliterated chat ids (+ dialog now pins smartTranslateModelId)
+        version: chat ? 3 : 1,
         group: lang.group,
         name,
         description,
@@ -264,6 +426,8 @@ function buildPlan(langKey, mode, hwKey) {
         subtitleTargetLang: lang.subtitleTargetLang,
         translateMode: mode,
         requiresPro,
+        official: OFFICIAL_IDS.has(id),
+        featured: false,
         hardware: hardwareBlock(hwKey),
         models,
         options,
@@ -436,6 +600,8 @@ const featured = [
         subtitleTargetLang: 'zh-Hans',
         translateMode: 'smart',
         requiresPro: true,
+        official: true,
+        featured: true,
         hardware: {
             tier: 'balanced',
             preferCuda: true,
@@ -468,6 +634,43 @@ const featured = [
         },
         _summary: '日语→简中 · Qwen3 Galgame + GalTransl 7B + Huihui Qwen3 8B 润色 · 10–12GB',
     },
+    buildJaHyMtMoeHybrid({
+        id: 'ja-smart-hymt-mini',
+        name: '日语软对白 · 混合 · Hy-MT2 Mini',
+        description: '官方 MoE 混合（约 8–10GB 显存）：Qwen3-ASR Galgame 听写 + Hy-MT2 30B Heretic APEX Mini 句级翻译 + Huihui Qwen3 8B Abliterated 润色。需 Pro；可走专家层内存分流。',
+        mtId: 'hy-mt2-30b-a3b-heretic-mini',
+        tier: 'balanced',
+        minVramGb: 8,
+        minSystemRamGb: 16,
+        hwLabel: '均衡 · 8–10GB 显存（Hy-MT2 Mini）',
+        engineProfile: 'balanced',
+        summary: '日语→简中 · Qwen3 Galgame + Hy-MT2 30B Mini + Huihui 8B · 官方 MoE',
+    }),
+    buildJaHyMtMoeHybrid({
+        id: 'ja-smart-hymt-compact',
+        name: '日语软对白 · 混合 · Hy-MT2 Compact',
+        description: '官方 MoE 混合（约 10–12GB 显存，推荐）：Qwen3-ASR Galgame 听写 + Hy-MT2 30B Heretic APEX Compact 句级翻译 + Huihui Qwen3 8B Abliterated 润色。需 Pro；可走专家层内存分流。',
+        mtId: 'hy-mt2-30b-a3b-heretic',
+        tier: 'balanced',
+        minVramGb: 10,
+        minSystemRamGb: 24,
+        hwLabel: '均衡 · 10–12GB 显存（Hy-MT2 Compact）',
+        engineProfile: 'balanced',
+        summary: '日语→简中 · Qwen3 Galgame + Hy-MT2 30B Compact + Huihui 8B · 官方 MoE',
+    }),
+    buildJaHyMtMoeHybrid({
+        id: 'ja-smart-hymt-quality',
+        name: '日语软对白 · 混合 · Hy-MT2 Quality',
+        description: '官方 MoE 混合（≥约 16GB 显存）：Qwen3-ASR Galgame 听写 + Hy-MT2 30B Heretic APEX Quality 句级翻译 + Huihui Qwen3 14B Abliterated 润色。需 Pro。',
+        mtId: 'hy-mt2-30b-a3b-heretic-quality',
+        polish: { id: 'qwen3-14b-abliterated', name: 'Huihui Qwen3 14B' },
+        tier: 'quality',
+        minVramGb: 16,
+        minSystemRamGb: 32,
+        hwLabel: '质量 · ≥16GB 显存（Hy-MT2 Quality）',
+        engineProfile: 'quality',
+        summary: '日语→简中 · Qwen3 Galgame + Hy-MT2 30B Quality + Huihui 14B · 官方 MoE',
+    }),
 ];
 
 function main() {
@@ -477,7 +680,7 @@ function main() {
     }
 
     const plans = [];
-    for (const lang of ['ja', 'en', 'ko']) {
+    for (const lang of ['ja', 'en', 'ko', 'zh', 'yue']) {
         for (const mode of ['llm', 'dialog', 'smart']) {
             for (const hw of ['low', 'balanced', 'quality']) {
                 plans.push(buildPlan(lang, mode, hw));
@@ -503,6 +706,8 @@ function main() {
             subtitleTargetLang: p.subtitleTargetLang,
             translateMode: p.translateMode,
             requiresPro: p.requiresPro,
+            official: !!p.official,
+            featured: !!p.featured,
             hardware: {
                 tier: p.hardware.tier,
                 minVramGb: p.hardware.minVramGb,
@@ -513,7 +718,7 @@ function main() {
 
     const manifest = {
         schemaVersion: 1,
-        updatedAt: '2026-09-19T11:30:00+08:00',
+        updatedAt: '2026-12-02T10:00:00+08:00',
         plans: manifestPlans,
     };
     fs.writeFileSync(path.join(ROOT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');

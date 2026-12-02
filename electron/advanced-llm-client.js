@@ -225,7 +225,7 @@ function supportsThinkingControls(baseUrl, model) {
     if (/127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\]|::1|:11434|\bollama\b/.test(u)) {
         return true;
     }
-    if (/qwen3|ornith/.test(m)) return true;
+    if (/qwen3|ornith|hy-?mt3/.test(m)) return true;
     return false;
 }
 
@@ -502,11 +502,16 @@ async function chatCompletions(options = {}) {
                 ...(opts.cachePrompt === false || opts.cache_prompt === false
                     ? { cache_prompt: false }
                     : {}),
-                // Qwen3 hybrid: disable CoT so max_tokens is spent on JSON, not thinking.
+                // Qwen3 / Hy-MT3: disable CoT so max_tokens is spent on translation, not thinking.
                 ...(sendThinkingControls && disableThinking
                     ? {
-                        chat_template_kwargs: { enable_thinking: false },
+                        chat_template_kwargs: {
+                            enable_thinking: false,
+                            // Hy-MT3 hy_v3 jinja: reasoning_effort ∈ {no_think, light, …}
+                            reasoning_effort: 'no_think',
+                        },
                         think: false,
+                        reasoning_effort: 'no_think',
                     }
                     : {}),
                 ...(sendThinkingControls && enableThinkingExplicit

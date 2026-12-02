@@ -571,10 +571,47 @@
         return terms.sort((a, b) => b.length - a.length || a.localeCompare(b, 'zh-CN'));
     }
 
+    function wantsQwenAsrPromptHints(options = {}) {
+        if (options.forQwen3 === true || options.asrBackend === 'qwen3') return true;
+        const asr = String(
+            options.engineAsrModel || options.asrModel || options.asrModelId || '',
+        ).trim();
+        return /qwen3-asr/i.test(asr);
+    }
+
     /**
-     * 将术语表转为 faster-whisper 可用的 initial_prompt / hotwords（不改 TransWithAI 源码，仅写 generation_config）。
+     * Qwen3-ASR HF system prompt: space-joined terms only (no didactic Chinese lead-in —
+     * the model may echo instructional text into cues).
+     */
+    function buildQwenAsrPromptHints(glossary, options = {}) {
+        const maxTerms = Math.max(1, Math.min(80, Number(options.maxTerms) || 40));
+        const terms = collectProtectTerms(glossary, options).slice(0, maxTerms);
+        if (!terms.length) {
+            return {
+                initial_prompt: '',
+                hotwords: '',
+                termCount: 0,
+                backend: 'qwen3',
+            };
+        }
+        const joined = terms.join(' ');
+        return {
+            initial_prompt: joined,
+            hotwords: joined,
+            termCount: terms.length,
+            backend: 'qwen3',
+        };
+    }
+
+    /**
+     * 将术语表转为 ASR 可用的 initial_prompt / hotwords。
+     * Whisper: didactic ZH lead-in + hotwords string.
+     * Qwen3: space-joined terms as HF ``prompt`` (via initial_prompt / hotwords).
      */
     function buildAsrPromptHints(glossary, options = {}) {
+        if (wantsQwenAsrPromptHints(options)) {
+            return buildQwenAsrPromptHints(glossary, options);
+        }
         const maxTerms = Math.max(1, Math.min(80, Number(options.maxTerms) || 40));
         const terms = collectProtectTerms(glossary, options).slice(0, maxTerms);
         if (!terms.length) {
@@ -818,6 +855,8 @@
         removeEntry,
         mergeGlossaries,
         collectProtectTerms,
+        wantsQwenAsrPromptHints,
+        buildQwenAsrPromptHints,
         buildAsrPromptHints,
         buildJaAvAsrPromptHints,
         parseAsrBlacklistNote,

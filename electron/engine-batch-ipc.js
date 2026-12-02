@@ -247,12 +247,15 @@ function registerEngineBatchIpc(register, host = {}) {
                             onProgress: (info) => {
                                 if (s.batchCancelled) return;
                                 const detail = info?.message || info?.detail || info?.phase || '翻译中';
-                                appendEngineLogLine(
-                                    `[engine-translate] ${detail}`,
-                                    invokeSender,
-                                );
                                 const mapped = mapAdapterMtProgress(info, resumeMtUi);
-                                if (mapped) sendProgress(invokeSender, mapped);
+                                if (mapped) {
+                                    sendProgress(invokeSender, mapped);
+                                } else if (!info?.logOnly && detail) {
+                                    appendEngineLogLine(
+                                        `[engine-translate] ${detail}`,
+                                        invokeSender,
+                                    );
+                                }
                             },
                         });
                         const built = buildResumeMtOverrides({

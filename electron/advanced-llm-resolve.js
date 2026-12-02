@@ -8,6 +8,26 @@ const managed = require('./advanced-managed-llm');
 const { asString, asPlainObject } = require('./ipc-validate');
 
 /**
+ * When 语境/原文校正位误选了句级专训（Hy-MT / Sakura…），改用润色对话模型，
+ * 避免 ASR 结束后白加载翻译专用 GGUF。
+ * @param {object} managedDoc
+ * @param {string} probeId
+ * @returns {{ modelId: string, remappedFrom: string }}
+ */
+function resolveChatCapableManagedModelId(managedDoc, probeId) {
+    const probe = asString(probeId, 128).trim();
+    if (probe && catalog.supportsAdvancedReconstruct(probe)) {
+        return { modelId: probe, remappedFrom: '' };
+    }
+    // Same preference as smart-translate chat path: 润色模型, never invent another id.
+    const smart = asString(managedDoc?.smartTranslateModelId, 128).trim();
+    if (smart && catalog.supportsAdvancedReconstruct(smart)) {
+        return { modelId: smart, remappedFrom: probe || 'translate_only' };
+    }
+    return { modelId: probe, remappedFrom: '' };
+}
+
+/**
  * @param {object} doc - normalized advanced doc
  * @param {object} [overrides]
  * @param {boolean} [overrides.requireReconstructCapable] - 语境/影片理解等需通用对话模型
@@ -24,9 +44,32 @@ async function resolveAdvancedLlmConfig(doc, overrides = {}) {
     }
 
     let resolved;
+    let remappedFrom = '';
     if (source === 'managed') {
+        // Gate / remap translate-only models BEFORE ensureLlamaServer — otherwise
+        // ASR→原文校正 can spend minutes loading Hy-MT / Sakura only to reject them.
+        const managedDoc = catalog.normalizeManagedLlm(doc?.managedLlm);
+        let probeId = asString(
+            patch.activeModelId || managedDoc.activeModelId,
+            128,
+        ).trim();
+        if (patch.requireReconstructCapable || patch.requireSmartTranslateCapable) {
+            const choice = resolveChatCapableManagedModelId(managedDoc, probeId);
+            if (choice.modelId && choice.modelId !== probeId) {
+                remappedFrom = choice.remappedFrom || probeId;
+                probeId = choice.modelId;
+            }
+        }
+        if (patch.requireReconstructCapable) {
+            const block = catalog.getReconstructModelBlock(probeId);
+            if (block) return { ...block, source: 'managed' };
+        }
+        if (patch.requireSmartTranslateCapable) {
+            const block = catalog.getSmartTranslateModelBlock(probeId);
+            if (block) return { ...block, source: 'managed' };
+        }
         resolved = await managed.resolveManagedEndpoint(doc, {
-            activeModelId: patch.activeModelId,
+            activeModelId: probeId || patch.activeModelId,
             afterAsr: patch.afterAsr === true,
             parallelPurpose: patch.parallelPurpose || 'mt',
             onProgress: typeof patch.onProgress === 'function' ? patch.onProgress : undefined,
@@ -96,9 +139,13 @@ async function resolveAdvancedLlmConfig(doc, overrides = {}) {
         }
     }
 
+    if (remappedFrom) {
+        return { ...resolved, remappedFrom };
+    }
     return resolved;
 }
 
 module.exports = {
     resolveAdvancedLlmConfig,
+    resolveChatCapableManagedModelId,
 };

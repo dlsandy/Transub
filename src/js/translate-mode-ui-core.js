@@ -762,16 +762,19 @@
                 // Keep clickable so locked users get the unlock prompt.
                 els.filmAudioEnhanceWrap.classList.remove('pointer-events-none');
             }
-            if (els.filmAudioEnhanceCheck) {
-                els.filmAudioEnhanceCheck.disabled = locked;
+            if (els.filmAudioEnhanceModeSelect) {
+                els.filmAudioEnhanceModeSelect.disabled = locked;
             }
             if (els.enhanceForVadOnlyWrap) {
-                const enhanceOn = !locked && !!els.filmAudioEnhanceCheck?.checked;
+                const mode = String(els.filmAudioEnhanceModeSelect?.value || 'off').trim().toLowerCase();
+                const enhanceOn = !locked && (mode === 'on' || mode === 'auto');
                 els.enhanceForVadOnlyWrap.classList.toggle('opacity-50', !enhanceOn);
                 els.enhanceForVadOnlyWrap.classList.remove('pointer-events-none');
             }
             if (els.enhanceForVadOnlyCheck) {
-                els.enhanceForVadOnlyCheck.disabled = locked || !els.filmAudioEnhanceCheck?.checked;
+                const mode = String(els.filmAudioEnhanceModeSelect?.value || 'off').trim().toLowerCase();
+                els.enhanceForVadOnlyCheck.disabled = locked
+                    || !(mode === 'on' || mode === 'auto');
             }
             if (els.filmVadPresetWrap) {
                 els.filmVadPresetWrap.classList.toggle('opacity-50', locked);

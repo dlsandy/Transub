@@ -102,6 +102,11 @@
                 syncExpertExtraChipsUi: late(h, 'syncExpertExtraChipsUi'),
                 setPostBatchQcFixMenuOpen: late(h, 'setPostBatchQcFixMenuOpen'),
                 setPostBatchQcFixMode: late(h, 'setPostBatchQcFixMode'),
+                getFilmAudioEnhanceMenuOpen: () => (typeof h.getFilmAudioEnhanceMenuOpen === 'function'
+                    ? !!h.getFilmAudioEnhanceMenuOpen()
+                    : !!h.filmAudioEnhanceMenuOpen),
+                setFilmAudioEnhanceMenuOpen: late(h, 'setFilmAudioEnhanceMenuOpen'),
+                setFilmAudioEnhanceMode: late(h, 'setFilmAudioEnhanceMode'),
                 setParamsModeMenuOpen: late(h, 'setParamsModeMenuOpen'),
                 setParamsModeAsrPickMode: late(h, 'setParamsModeAsrPickMode'),
                 selectParamsModeAsrManual: late(h, 'selectParamsModeAsrManual'),
@@ -197,6 +202,8 @@
                 syncTranslateModeChipUi: late(h, 'syncTranslateModeChipUi'),
                 syncMtModelChipUi: late(h, 'syncMtModelChipUi'),
                 syncPostBatchQcFixChipUi: late(h, 'syncPostBatchQcFixChipUi'),
+                syncFilmAudioEnhanceChipUi: late(h, 'syncFilmAudioEnhanceChipUi'),
+                setFilmAudioEnhanceMenuOpen: late(h, 'setFilmAudioEnhanceMenuOpen'),
                 syncTranslateStyleChipUi: () => {
                     try { h.getTranslateStylePickerUi?.()?.syncTranslateStyleChipUi?.(); } catch { /* ignore */ }
                 },
@@ -346,6 +353,7 @@
                 els: h.els,
                 electron: h.electron,
                 comboPlansApi: (g && g.TransubComboPlans) || {},
+                comboPlansRecommendApi: (g && g.TransubComboPlansRecommend) || {},
                 missingModelsApi: (g && g.TransubEngineMissingModels) || {},
                 downloadFormatApi: (g && g.TransubEngineDownloadFormat) || {},
                 uiTf: late(h, 'uiTf'),
@@ -374,6 +382,41 @@
                 syncTranslateChipUi: late(h, 'syncTranslateChipUi'),
                 getActiveComboPlanId: () => h.getActiveComboPlanId(),
                 setActiveComboPlanId: (id) => h.setActiveComboPlanId(id),
+                getCachedHardwareRecommend: () => (typeof h.getCachedHardwareRecommend === 'function'
+                    ? h.getCachedHardwareRecommend()
+                    : h.cachedHardwareRecommend),
+                setCachedHardwareRecommend: (v) => {
+                    if (typeof h.setCachedHardwareRecommend === 'function') h.setCachedHardwareRecommend(v);
+                    else h.cachedHardwareRecommend = v;
+                },
+                refreshEngineGpuStatus: (...a) => (typeof h.refreshEngineGpuStatus === 'function'
+                    ? h.refreshEngineGpuStatus(...a)
+                    : null),
+                getFormLanguage: () => {
+                    const opts = typeof h.buildSavedOptionsFromForm === 'function'
+                        ? (h.buildSavedOptionsFromForm() || {})
+                        : {};
+                    return opts.language
+                        || h.els?.languageSelect?.value
+                        || h.els?.language?.value
+                        || 'ja';
+                },
+                getFormTargetLang: () => {
+                    const opts = typeof h.buildSavedOptionsFromForm === 'function'
+                        ? (h.buildSavedOptionsFromForm() || {})
+                        : {};
+                    return opts.subtitleTargetLang
+                        || h.els?.subtitleTargetLang?.value
+                        || 'zh-Hans';
+                },
+                getFormDevice: () => {
+                    const opts = typeof h.buildSavedOptionsFromForm === 'function'
+                        ? (h.buildSavedOptionsFromForm() || {})
+                        : {};
+                    return opts.device
+                        || h.els?.deviceSelect?.value
+                        || '';
+                },
             }),
         );
         h.bindComboPlansUi = () => h.getComboPlansUi()?.bind?.();

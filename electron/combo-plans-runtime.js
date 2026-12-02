@@ -179,6 +179,8 @@ function cacheManifest(manifest) {
                 subtitleTargetLang: p.subtitleTargetLang,
                 translateMode: p.translateMode,
                 requiresPro: p.requiresPro,
+                official: !!p.official,
+                featured: !!p.featured,
                 hardware: p.hardware,
             })),
         });

@@ -382,18 +382,22 @@ describe('env-check', () => {
 
     it('planEnvFixes updates outdated llama-server runtime', () => {
         const { planEnvFixes } = require('../electron/env-check');
-        // Soft outdated (ok status) must not force auto-fix / block the doctor gate.
-        const outdatedOk = planEnvFixes([
+        // 3.3.2+: outdated pin is warn + one-click update (blocks doctor gate until fixed).
+        const outdatedWarn = planEnvFixes([
             {
                 id: 'llamaServerRuntime',
-                status: 'ok',
-                detail: '已安装 b10077（建议版 b10666，可在设置中更新）',
+                status: 'warn',
+                detail: '已安装 b10077，建议更新至 b12359，llama.cpp v1.0.0 稳定',
                 outdated: true,
+                updateAvailable: true,
+                recommendInstall: true,
                 installedTag: 'b10077',
-                catalogTag: 'b10666',
+                catalogTag: 'b12359',
+                recommendRuntimeId: 'win-cuda13-x64',
             },
         ]);
-        assert.equal(outdatedOk.ensureLlamaRuntime, false);
+        assert.equal(outdatedWarn.ensureLlamaRuntime, true);
+        assert.ok(outdatedWarn.steps.some((s) => /建议版 b12359|更新 AI 运行时/.test(String(s.label || ''))));
 
         const mismatch = planEnvFixes([
             {

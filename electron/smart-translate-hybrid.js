@@ -38,13 +38,22 @@ function resolveHybridChunkModelId(preferredId, targetOpts = {}) {
     const installedIds = listInstalledTranslateOnlyIds();
     try {
         const hymtCore = require('../src/js/hymt-translate-core');
-        if (hymtCore.isHyMtModel?.(preferred) && hymtCore.maybeUpgradeHyMtModelId) {
-            preferred = hymtCore.maybeUpgradeHyMtModelId(preferred, installedIds, {
+        if (hymtCore.isHyMtModel?.(preferred)) {
+            const ladderOpts = {
                 contentProfile: targetOpts.contentProfile || targetOpts.senseProfile,
                 senseProfile: targetOpts.senseProfile || targetOpts.contentProfile,
                 vramGb: targetOpts.vramGb,
                 preferLargerHyMt: targetOpts.preferLargerHyMt,
-            }) || preferred;
+                preferSmallerHyMt: targetOpts.preferSmallerHyMt,
+            };
+            if (typeof hymtCore.maybeDowngradeHyMtModelId === 'function') {
+                preferred = hymtCore.maybeDowngradeHyMtModelId(preferred, installedIds, ladderOpts)
+                    || preferred;
+            }
+            if (typeof hymtCore.maybeUpgradeHyMtModelId === 'function') {
+                preferred = hymtCore.maybeUpgradeHyMtModelId(preferred, installedIds, ladderOpts)
+                    || preferred;
+            }
         }
     } catch { /* keep preferred */ }
     return core.pickHybridMtModelId({
@@ -310,6 +319,7 @@ async function runHybridChunkTranslate(payload = {}) {
     const sakuraCommon = {
         glossary,
         castNames,
+        filmBrief: p.filmBrief && typeof p.filmBrief === 'object' ? p.filmBrief : null,
         nameMap: p.nameMap,
         sakuraNsfwPrompt: p.sakuraNsfwPrompt,
         nsfwPrompt: p.nsfwPrompt,
@@ -340,6 +350,20 @@ async function runHybridChunkTranslate(payload = {}) {
             ? core.resolveHybridWindowLines({
                 windowLines: p.windowLines,
                 modelId,
+                promptFamily: p.promptFamily,
+                hyMtWindowLines: p.hyMtWindowLines,
+                perfProfile: p.perfProfile,
+                contentProfile: p.contentProfile || p.senseProfile,
+                senseProfile: p.senseProfile || p.contentProfile,
+                glossaryTerms: Array.isArray(p.glossaryTerms)
+                    ? p.glossaryTerms
+                    : (glossary && typeof glossary === 'object'
+                        ? Object.keys(glossary).map((term) => ({
+                            term,
+                            translation: glossary[term],
+                        }))
+                        : undefined),
+                hyMtMinimalPrompt: !!p.hyMtMinimalPrompt,
                 _blankRetry: !!p._blankRetry,
                 _skipAlignAudit: !!p._skipAlignAudit,
             })
@@ -350,6 +374,8 @@ async function runHybridChunkTranslate(payload = {}) {
         _blankRetry: !!p._blankRetry,
         _skipAlignAudit: !!p._skipAlignAudit || !!p._blankRetry,
         hyMtMinimalPrompt: !!p.hyMtMinimalPrompt,
+        hyMtWindowLines: p.hyMtWindowLines,
+        perfProfile: p.perfProfile,
         _batchMode: true,
         _skipComputeLock: true,
         _engineExternalMt: !!p._engineExternalMt,

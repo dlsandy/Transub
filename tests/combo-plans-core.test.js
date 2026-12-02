@@ -152,4 +152,22 @@ describe('combo-plans-core', () => {
         assert.strictEqual(m.plans.length, 1);
         assert.strictEqual(m.plans[0].hardware.tier, 'low');
     });
+
+    it('normalize remaps retired plain Qwen3 chat ids to Huihui abliterated', () => {
+        const plan = normalizeComboPlan({
+            id: 'legacy-smart',
+            language: 'ja',
+            subtitleTargetLang: 'zh-Hans',
+            translateMode: 'smart',
+            models: ['whisper-ja-1.5b', 'sakura-1.5b', 'qwen3-4b'],
+            options: {
+                engineAsrModel: 'whisper-ja-1.5b',
+                engineLlmMtModel: 'sakura-1.5b',
+                smartTranslateModelId: 'qwen3-4b',
+            },
+        });
+        assert.ok(plan.models.includes('qwen3-4b-abliterated'));
+        assert.ok(!plan.models.includes('qwen3-4b'));
+        assert.strictEqual(plan.options.smartTranslateModelId, 'qwen3-4b-abliterated');
+    });
 });

@@ -1,0 +1,43 @@
+{
+  "id": "ja-smart-hymt-mini",
+  "version": 1,
+  "group": "ja",
+  "name": "日语软对白 · 混合 · Hy-MT2 Mini",
+  "description": "官方 MoE 混合（约 8–10GB 显存）：Qwen3-ASR Galgame 听写 + Hy-MT2 30B Heretic APEX Mini 句级翻译 + Huihui Qwen3 8B Abliterated 润色。需 Pro；可走专家层内存分流。",
+  "language": "ja",
+  "subtitleTargetLang": "zh-Hans",
+  "translateMode": "smart",
+  "requiresPro": true,
+  "official": true,
+  "featured": true,
+  "hardware": {
+    "tier": "balanced",
+    "preferCuda": true,
+    "minVramGb": 8,
+    "minSystemRamGb": 16,
+    "label": "均衡 · 8–10GB 显存（Hy-MT2 Mini）"
+  },
+  "models": [
+    "qwen3-asr-1.7b-ja-anime-galgame",
+    "silero-vad",
+    "hy-mt2-30b-a3b-heretic-mini",
+    "qwen3-8b-abliterated"
+  ],
+  "options": {
+    "language": "ja",
+    "subtitleTargetLang": "zh-Hans",
+    "device": "cuda",
+    "engineAsrModel": "qwen3-asr-1.7b-ja-anime-galgame",
+    "engineVadModel": "silero-vad",
+    "contentProfile": "av_soft",
+    "vadEnabled": true,
+    "timingAlign": true,
+    "timingAlignModel": "ten",
+    "beamSize": 1,
+    "translateMode": "smart",
+    "engineLlmMtModel": "hy-mt2-30b-a3b-heretic-mini",
+    "smartTranslateModelId": "qwen3-8b-abliterated",
+    "engineProfile": "balanced",
+    "activePresetId": "ja-av-qwen3-galgame-ten"
+  }
+}

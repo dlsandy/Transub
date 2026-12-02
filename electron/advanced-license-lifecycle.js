@@ -157,7 +157,7 @@ function createAdvancedLicenseLifecycle(host = {}) {
                     ok: false,
                     error: bindResult.error,
                     code: 'device_limit',
-                    hint: '可调用换机（每 30 天最多 1 次）',
+                    hint: bindResult.hint || '可换机到本机，或使用「本机重装恢复」（每年有限次数）',
                 };
             }
         }
@@ -260,7 +260,8 @@ function createAdvancedLicenseLifecycle(host = {}) {
             if (!entitlement.isDeviceBound(merged, deviceId)) {
                 // Persist server view so local entitlement matches unbound state.
                 const savedUnbound = persistLicense(doc, merged);
-                try { require('./tdp-runtime').clearAppliedOverlay(); } catch { /* ignore */ }
+                // Language pack stays applied without Pro — do not clear TDP overlay.
+                try { require('./tdp-runtime').syncAppliedState(); } catch { /* ignore */ }
                 const unboundStatus = host.publicStatus(savedUnbound.ok ? savedUnbound.doc : doc, deviceId);
                 afterLicenseChanged(unboundStatus);
                 return {
@@ -280,7 +281,7 @@ function createAdvancedLicenseLifecycle(host = {}) {
         }
 
         if (!entitlement.isDeviceBound(lic, deviceId)) {
-            try { require('./tdp-runtime').clearAppliedOverlay(); } catch { /* ignore */ }
+            try { require('./tdp-runtime').syncAppliedState(); } catch { /* ignore */ }
             return { ok: false, error: '本机未绑定，请先激活或换机', code: 'device_unbound' };
         }
 
@@ -316,17 +317,132 @@ function createAdvancedLicenseLifecycle(host = {}) {
         const license = host.entitlement.emptyLicenseState();
         const saved = persistLicense(doc, license);
         if (!saved.ok) return { ok: false, error: saved.error };
-        try {
-            require('./tdp-runtime').clearAppliedOverlay();
-        } catch { /* ignore */ }
+        // Keep language pack applied after Pro deactivate.
+        try { require('./tdp-runtime').syncAppliedState(); } catch { /* ignore */ }
         const status = host.publicStatus(saved.doc, deviceId);
         afterLicenseChanged(status);
         return { ok: true, status };
     }
 
+    /**
+     * Same-machine reinstall recovery: bypass transfer cooldown with yearly quota.
+     */
+    async function recoverWithKey(licenseKey) {
+        const deviceId = host.getAdvancedDeviceId();
+        const label = host.getDeviceLabel();
+        const now = Date.now();
+        const { licenseCrypto, entitlement } = host;
+
+        const verified = licenseCrypto.verifyLicenseKey(licenseKey);
+        if (!verified.ok) {
+            return { ok: false, error: verified.error };
+        }
+
+        const current = host.readAdvancedDoc();
+        const doc = current.doc;
+        host.ensureByokLoaded(doc);
+
+        let license = entitlement.normalizeLicenseState({
+            ...doc.license,
+            key: verified.key,
+            licenseId: verified.payload.licenseId,
+            features: verified.payload.features,
+            product: verified.payload.product,
+            expiresAt: verified.payload.expiresAt || null,
+        });
+
+        if (doc.license?.licenseId && doc.license.licenseId !== verified.payload.licenseId) {
+            license.devices = [];
+            license.lastTransferAt = null;
+            license.activatedAt = null;
+            license.lastValidatedAt = null;
+            license.recoveryLog = [];
+        }
+
+        if (host.shouldUseLicenseServer()) {
+            const afdian = require('./advanced-afdian');
+            const remote = await afdian.recoverLicenseDevice({
+                licenseKey: verified.key,
+                deviceId,
+                label,
+            });
+            if (!remote.ok) {
+                return {
+                    ok: false,
+                    error: remote.error || '本机重装恢复失败',
+                    code: remote.code,
+                    hint: remote.hint,
+                    recoveriesUsed: remote.recoveriesUsed,
+                    recoveriesRemaining: remote.recoveriesRemaining,
+                    maxRecoveriesPerYear: remote.maxRecoveriesPerYear,
+                };
+            }
+            license.devices = Array.isArray(remote.devices) ? remote.devices : license.devices;
+            if (remote.lastTransferAt != null) license.lastTransferAt = remote.lastTransferAt;
+            if (!license.activatedAt) license.activatedAt = new Date(now).toISOString();
+            license = entitlement.markValidated(license, now);
+            const saved = persistLicense(doc, license);
+            if (!saved.ok) return { ok: false, error: saved.error };
+            const status = host.publicStatus(saved.doc, deviceId);
+            afterLicenseChanged(status);
+            try { require('./tdp-runtime').syncAppliedState(); } catch { /* ignore */ }
+            const remaining = remote.recoveriesRemaining;
+            const used = remote.recoveriesUsed;
+            return {
+                ok: true,
+                recovered: !!remote.recovered,
+                alreadyBound: !!remote.alreadyBound,
+                status,
+                serverBound: true,
+                recoveriesUsed: used,
+                recoveriesRemaining: remaining,
+                maxRecoveriesPerYear: remote.maxRecoveriesPerYear,
+                message: remote.alreadyBound
+                    ? '本机已绑定，无需恢复'
+                    : (Number.isFinite(remaining)
+                        ? `已恢复到本机（本年还可恢复 ${remaining} 次）`
+                        : '已恢复到本机'),
+            };
+        }
+
+        if (typeof entitlement.recoverToDevice !== 'function') {
+            return { ok: false, error: '当前版本不支持本机重装恢复', code: 'misconfigured' };
+        }
+        const recovered = entitlement.recoverToDevice(license, deviceId, { now, label });
+        if (!recovered.ok) {
+            return {
+                ok: false,
+                error: recovered.error,
+                code: recovered.code,
+                hint: recovered.hint,
+                recoveriesUsed: recovered.recoveriesUsed,
+                recoveriesRemaining: recovered.recoveriesRemaining,
+            };
+        }
+        license = entitlement.markValidated(recovered.license, now);
+        const saved = persistLicense(doc, license);
+        if (!saved.ok) return { ok: false, error: saved.error };
+        const status = host.publicStatus(saved.doc, deviceId);
+        afterLicenseChanged(status);
+        try { require('./tdp-runtime').syncAppliedState(); } catch { /* ignore */ }
+        return {
+            ok: true,
+            recovered: !!recovered.recovered,
+            alreadyBound: !!recovered.alreadyBound,
+            status,
+            serverBound: false,
+            recoveriesUsed: recovered.recoveriesUsed,
+            recoveriesRemaining: recovered.recoveriesRemaining,
+            message: recovered.alreadyBound
+                ? '本机已绑定，无需恢复'
+                : `已恢复到本机（本年还可恢复 ${recovered.recoveriesRemaining} 次）`,
+        };
+    }
+
     return {
         persistLicense,
         activateWithKey,
+        recoverWithKey,
         revalidateLicense,
         deactivateLicense,
     };

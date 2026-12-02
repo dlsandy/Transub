@@ -1,0 +1,41 @@
+{
+  "id": "zh-llm-qual",
+  "version": 1,
+  "group": "zh",
+  "name": "华语片 · 推理 · 质量",
+  "description": "华语片：Whisper turbo 听写+ Hy-MT2 7B Abliterated 本地推理翻译硬件档：质量 · >12GB 显存。",
+  "language": "zh",
+  "subtitleTargetLang": "zh-Hans",
+  "translateMode": "llm",
+  "requiresPro": false,
+  "official": false,
+  "featured": false,
+  "hardware": {
+    "tier": "quality",
+    "preferCuda": true,
+    "minVramGb": 12,
+    "minSystemRamGb": 32,
+    "label": "质量 · >12GB 显存"
+  },
+  "models": [
+    "whisper-large-v3-turbo",
+    "silero-vad",
+    "hy-mt2-7b-abliterated"
+  ],
+  "options": {
+    "language": "zh",
+    "subtitleTargetLang": "zh-Hans",
+    "device": "cuda",
+    "engineAsrModel": "whisper-large-v3-turbo",
+    "engineVadModel": "silero-vad",
+    "contentProfile": "film",
+    "translateMode": "llm",
+    "engineLlmMtModel": "hy-mt2-7b-abliterated",
+    "engineProfile": "quality",
+    "activePresetId": "zh-vad-only",
+    "vadEnabled": true,
+    "filmVadPreset": true,
+    "audioLightDenoise": false,
+    "beamSize": 5
+  }
+}

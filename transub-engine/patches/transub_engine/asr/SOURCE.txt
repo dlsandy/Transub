@@ -1,0 +1,17 @@
+Transub engine runtime patches (Qwen3-ASR llama.cpp dual runtime).
+
+Files under this tree are copied into:
+  transub-engine/runtime/Lib/site-packages/transub_engine/asr/
+
+Also patch (merge manually into site-packages when updating):
+  - qwen3_infer.py          — dispatch HF vs llama.cpp generate
+  - qwen3_asr.py            — accept qwen_asr_runtime / qwen_llama; skip Torch load for llamacpp
+  - __init__.py (asr)       — pass qwen_asr_runtime / qwen_llama through run_asr
+  - ../job_pipeline.py      — parse qwenAsrRuntime + qwenLlama from job request
+
+New modules (copy as-is):
+  - qwen3_runtime_select.py
+  - qwen3_llamacpp_generate.py
+
+Purpose: dual-mode Qwen3-ASR (HF default | llama.cpp mtmd) with greedy decode,
+language + glossary prompt parity, and island orchestration unchanged.

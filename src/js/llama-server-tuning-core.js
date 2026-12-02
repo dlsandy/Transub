@@ -91,7 +91,11 @@
         const base = Number.isFinite(configured) && configured > 0
             ? Math.min(64, Math.round(configured))
             : 14;
-        const vram = resolveGpuVramMiB(input);
+        // Prefer total VRAM for offload heuristics (free fluctuates during handoff).
+        const total = Number(input.gpuTotalMiB);
+        const vram = (Number.isFinite(total) && total > 0)
+            ? total
+            : resolveGpuVramMiB(input);
         if (!(vram > 0)) return base;
         const vramGiB = vram / 1024;
         if (vramGiB >= 22) return 0;
@@ -102,7 +106,8 @@
         });
         const deficit = weight - vramGiB;
         let need = base;
-        if (deficit > 6) need = Math.max(need, 24);
+        // Mix-16 (~16) on 10GB → deficit≈6: need heavy expert CPU offload.
+        if (deficit >= 6) need = Math.max(need, 24);
         else if (deficit > 3) need = Math.max(need, 20);
         else if (deficit > 1.5) need = Math.max(need, 18);
         // Near-fit Mini (~10.5 on 10GB): do not force ≥18 offload — that kills tok/s.
@@ -121,7 +126,11 @@
             ?? input.llamaServer?.nGpuLayers,
         );
         const hasCfg = Number.isFinite(configured) && configured >= 0;
-        const vram = resolveGpuVramMiB(input);
+        // Card capacity (total) drives -ngl; free MiB is reserved for KV / runtime.
+        const total = Number(input.gpuTotalMiB);
+        const vram = (Number.isFinite(total) && total > 0)
+            ? total
+            : resolveGpuVramMiB(input);
         if (!(vram > 0)) return hasCfg ? Math.round(configured) : 99;
         const vramGiB = vram / 1024;
         const weight = modelWeightGiB(input.paramBillion, {
@@ -133,6 +142,23 @@
         if (weight > vramGiB * 1.25) cap = 20;
         else if (weight > vramGiB * 1.08) cap = 40;
         else if (weight > vramGiB * 0.92) cap = 60;
+        // Sparse MoE (Hy-MT3 ~3B active): with enough --n-cpu-moe the full GGUF is not
+        // GPU-resident. Allow denser -ngl; ensureLlamaServer still steps down on OOM.
+        const active = Number(input.activeParamBillion);
+        const cpuMoe = (input.moe === true || Number(input.nCpuMoe) > 0
+            || Number(input.llamaServer?.nCpuMoe) > 0)
+            ? resolveNCpuMoe(input)
+            : 0;
+        if (
+            cpuMoe >= 12
+            && Number.isFinite(active)
+            && active > 0
+            && active <= 4
+            && vramGiB >= 9
+        ) {
+            if (weight > vramGiB * 1.05) cap = Math.max(cap, 55);
+            else cap = Math.max(cap, 60);
+        }
         if (!hasCfg) return cap;
         if (configured === 0) return 0;
         return Math.min(Math.round(configured), cap);
@@ -148,16 +174,26 @@
         const base = Number.isFinite(configured) && configured > 0
             ? Math.round(configured)
             : 8192;
-        const vram = resolveGpuVramMiB(input);
+        const total = Number(input.gpuTotalMiB);
+        const vram = (Number.isFinite(total) && total > 0)
+            ? total
+            : resolveGpuVramMiB(input);
         if (!(vram > 0)) return Math.max(512, base);
         const vramGiB = vram / 1024;
         const weight = modelWeightGiB(input.paramBillion, {
             weightGiB: input.weightGiB,
             sizeBytes: input.sizeBytes,
         });
+        const active = Number(input.activeParamBillion);
+        const sparseMoe = input.moe === true
+            && Number.isFinite(active)
+            && active > 0
+            && active <= 4;
         let maxCtx = base;
-        if (weight > vramGiB * 1.4) maxCtx = Math.min(maxCtx, 2048);
-        else if (weight > vramGiB * 1.15) maxCtx = Math.min(maxCtx, 4096);
+        if (weight > vramGiB * 1.4) {
+            // Sparse MoE on ≥10GB: keep 4k for numbered Hy-MT windows; dense stays 2k.
+            maxCtx = Math.min(maxCtx, (sparseMoe && vramGiB >= 9) ? 4096 : 2048);
+        } else if (weight > vramGiB * 1.15) maxCtx = Math.min(maxCtx, 4096);
         else if (weight > vramGiB * 0.95 && vramGiB < 12) maxCtx = Math.min(maxCtx, 4096);
         return Math.max(512, maxCtx);
     }
@@ -196,6 +232,78 @@
         const n = parseLlamaBuildNumber(tag);
         if (!n) return true;
         return n >= 10645;
+    }
+
+    /**
+     * FP8 KV cache (`-ctk/-ctv f8_e4m3`) since ~b12274 (llama.cpp v1.0).
+     * @param {unknown} tag
+     * @returns {boolean}
+     */
+    function runtimeSupportsFp8Kv(tag) {
+        const n = parseLlamaBuildNumber(tag);
+        if (!n) return true;
+        return n >= 12274;
+    }
+
+    /**
+     * MoE host-expert CPU share (`--moe-cache-cpu-share`) in v1.0.0 era.
+     * @param {unknown} tag
+     * @returns {boolean}
+     */
+    function runtimeSupportsMoeCacheCpuShare(tag) {
+        const n = parseLlamaBuildNumber(tag);
+        if (!n) return true;
+        return n >= 12300;
+    }
+
+    /**
+     * `--sleep-idle-seconds` + Windows unbuffered load (v1.0.0 / ~b12300+).
+     * @param {unknown} tag
+     * @returns {boolean}
+     */
+    function runtimeSupportsLlamaV10Flags(tag) {
+        const n = parseLlamaBuildNumber(tag);
+        if (!n) return true;
+        return n >= 12300;
+    }
+
+    /**
+     * Unified `--load-mode` (replaces --no-mmap) since ~b10441.
+     * @param {unknown} tag
+     * @returns {boolean}
+     */
+    function runtimeSupportsLoadMode(tag) {
+        const n = parseLlamaBuildNumber(tag);
+        if (!n) return true;
+        return n >= 10441;
+    }
+
+    /**
+     * CUDA `--decode-overlap` — experimental MoE/decode path.
+     * Not present on official ggml-org llama.cpp builds (incl. b12359 / v1.0.0);
+     * only enable via explicit `decodeOverlap: true` when the binary is known to
+     * accept the flag (e.g. a moe-cache fork). Auto-on caused #100 spawn failures.
+     * @param {unknown} tag
+     * @returns {boolean}
+     */
+    function runtimeSupportsDecodeOverlap(tag) {
+        return runtimeSupportsLlamaV10Flags(tag);
+    }
+
+    /**
+     * Normalize llama-server accel backend id.
+     * @param {unknown} value
+     * @returns {'cuda'|'vulkan'|'rocm'|'sycl'|'cpu'|''}
+     */
+    function normalizeLlamaBackend(value) {
+        const s = String(value || '').trim().toLowerCase();
+        if (!s) return '';
+        if (s.includes('cuda')) return 'cuda';
+        if (s.includes('rocm') || s.includes('hip')) return 'rocm';
+        if (s.includes('sycl')) return 'sycl';
+        if (s.includes('vulkan')) return 'vulkan';
+        if (s === 'cpu' || s.includes('cpu')) return 'cpu';
+        return '';
     }
 
     /**
@@ -279,6 +387,197 @@
     }
 
     /**
+     * Share of MoE cache misses computed on CPU (`--moe-cache-cpu-share`).
+     * 0 = omit flag (upload-only misses). Explicit 0 still omits.
+     * @param {object} [input]
+     * @returns {number} 0..1, or 0 to omit
+     */
+    function resolveMoeCacheCpuShare(input = {}) {
+        if (!runtimeSupportsMoeCacheCpuShare(input.runtimeTag)) return 0;
+        if (resolveMoeCacheMiB(input) <= 0) return 0;
+        const hasExplicit = Object.prototype.hasOwnProperty.call(input, 'moeCacheCpuShare')
+            || Object.prototype.hasOwnProperty.call(input.llamaServer || {}, 'moeCacheCpuShare');
+        const raw = Number(
+            input.moeCacheCpuShare ?? input.llamaServer?.moeCacheCpuShare,
+        );
+        if (hasExplicit && Number.isFinite(raw)) {
+            if (raw <= 0) return 0;
+            return Math.min(0.95, Math.max(0, raw));
+        }
+        const vram = resolveGpuVramMiB(input);
+        if (!(vram > 0)) return 0.5;
+        const vramGiB = vram / 1024;
+        // Mid/low VRAM + host experts: CPU share often beats PCIe upload on misses.
+        if (vramGiB >= 20) return 0;
+        if (vramGiB >= 14) return 0.35;
+        return 0.5;
+    }
+
+    /**
+     * Resolve KV cache types. Auto FP8 (`f8_e4m3`) only on CUDA when runtime supports it
+     * and VRAM / parallel / ctx heuristics say so. Vulkan/CPU keep catalog q8/q4.
+     * @param {object} [input]
+     * @returns {{ cacheTypeK: string, cacheTypeV: string, usedFp8: boolean }}
+     */
+    function resolveCacheTypes(input = {}) {
+        const catalogK = String(input.cacheTypeK || '').trim();
+        const catalogV = String(input.cacheTypeV || '').trim();
+        const backend = normalizeLlamaBackend(input.llamaBackend || input.backend);
+        const ngl = Number(input.nGpuLayers);
+        const gpuOk = !Number.isFinite(ngl) || ngl > 0;
+        const fp8ForcedOff = input.fp8Kv === false || input.fp8Kv === 0 || input.fp8Kv === '0';
+        const fp8ForcedOn = input.fp8Kv === true || input.fp8Kv === 1 || input.fp8Kv === '1';
+        const canFp8 = runtimeSupportsFp8Kv(input.runtimeTag)
+            && backend === 'cuda'
+            && gpuOk
+            && !fp8ForcedOff;
+
+        let wantFp8 = false;
+        if (canFp8 && fp8ForcedOn) {
+            wantFp8 = true;
+        } else if (canFp8) {
+            const vram = resolveGpuVramMiB(input);
+            const vramGiB = vram > 0 ? vram / 1024 : 0;
+            const slots = Math.max(1, Math.round(Number(input.parallelSlots) || 1));
+            const ctx = Number(input.contextSize) || 8192;
+            const forceSingle = input.forceSingleSlot === true;
+            const multiSlot = !forceSingle && slots > 1;
+            if (vramGiB > 0 && vramGiB < 16) wantFp8 = true;
+            else if (multiSlot) wantFp8 = true;
+            else if (vramGiB > 0 && vramGiB < 20 && ctx >= 8192) wantFp8 = true;
+        }
+
+        if (wantFp8) {
+            return { cacheTypeK: 'f8_e4m3', cacheTypeV: 'f8_e4m3', usedFp8: true };
+        }
+        return { cacheTypeK: catalogK, cacheTypeV: catalogV, usedFp8: false };
+    }
+
+    /**
+     * Align with desktop idle unload (~5 min). 0 = omit flag.
+     * @param {object} [input]
+     * @returns {number}
+     */
+    function resolveSleepIdleSeconds(input = {}) {
+        if (!runtimeSupportsLlamaV10Flags(input.runtimeTag)) return 0;
+        const hasExplicit = Object.prototype.hasOwnProperty.call(input, 'sleepIdleSeconds');
+        const raw = Number(input.sleepIdleSeconds);
+        if (hasExplicit && Number.isFinite(raw)) {
+            if (raw <= 0) return 0;
+            return Math.min(3600, Math.round(raw));
+        }
+        return 300;
+    }
+
+    /**
+     * MoE host experts: prefer `--load-mode none` so expert-cache uploads are pinned.
+     * Fall back to mmap when system RAM is too tight for the GGUF weight.
+     * @param {object} [input]
+     * @returns {string} '' = omit
+     */
+    function resolveLoadMode(input = {}) {
+        if (!runtimeSupportsLoadMode(input.runtimeTag)) return '';
+        const rawExplicit = input.loadMode ?? input.llamaServer?.loadMode;
+        // undefined from opts flatten must not count as an explicit disable.
+        if (rawExplicit != null && String(rawExplicit).trim() !== '') {
+            const explicit = String(rawExplicit).trim().toLowerCase();
+            if (explicit === 'auto' || explicit === 'default') return '';
+            return explicit;
+        }
+        const nCpuMoe = resolveNCpuMoe(input);
+        const moeCache = resolveMoeCacheMiB(input);
+        if (nCpuMoe <= 0 && moeCache <= 0) return '';
+        const weight = modelWeightGiB(input.paramBillion, {
+            weightGiB: input.weightGiB,
+            sizeBytes: input.sizeBytes,
+        });
+        const ramGiB = Number(input.systemRamGiB);
+        if (Number.isFinite(ramGiB) && ramGiB > 0 && weight > ramGiB * 0.82) {
+            return 'mmap';
+        }
+        return 'none';
+    }
+
+    /**
+     * Micro-batch (`-ub`) for CUDA small-batch MT. 0 = omit.
+     * @param {object} [input]
+     * @returns {number}
+     */
+    function resolveUbatch(input = {}) {
+        const rawExplicit = input.ubatch ?? input.nUbatch ?? input.llamaServer?.ubatch;
+        if (rawExplicit != null && rawExplicit !== '') {
+            const raw = Number(rawExplicit);
+            if (Number.isFinite(raw)) {
+                if (raw <= 0) return 0;
+                return Math.min(2048, Math.max(32, Math.round(raw)));
+            }
+        }
+        const backend = normalizeLlamaBackend(input.llamaBackend || input.backend);
+        const ngl = Number(input.nGpuLayers);
+        if (backend !== 'cuda') return 0;
+        if (Number.isFinite(ngl) && ngl <= 0) return 0;
+        const slots = Math.max(1, Math.round(Number(input.parallelSlots) || 1));
+        if (input.forceSingleSlot === true) return 256;
+        if (slots > 1) return 512;
+        const b = Number(input.activeParamBillion) || Number(input.paramBillion) || 7;
+        if (b <= 7) return 512;
+        return 256;
+    }
+
+    /**
+     * Whether CUDA MoE should enable `--decode-overlap`.
+     * Default off: official Transub runtimes reject the flag (`invalid argument`).
+     * Opt in only with `decodeOverlap: true` on a binary that documents the flag.
+     * @param {object} [input]
+     * @returns {boolean}
+     */
+    function resolveDecodeOverlap(input = {}) {
+        if (input.decodeOverlap === false || input.decodeOverlap === 0 || input.decodeOverlap === '0') {
+            return false;
+        }
+        if (!(input.decodeOverlap === true || input.decodeOverlap === 1 || input.decodeOverlap === '1')) {
+            return false;
+        }
+        if (!runtimeSupportsDecodeOverlap(input.runtimeTag)) return false;
+        const backend = normalizeLlamaBackend(input.llamaBackend || input.backend);
+        if (backend !== 'cuda') return false;
+        const ngl = Number(input.nGpuLayers);
+        if (Number.isFinite(ngl) && ngl <= 0) return false;
+        return resolveMoeCacheMiB(input) > 0;
+    }
+
+    /**
+     * KV overhead scale vs f16 baseline (FP8 ≈ half).
+     * @param {object} [input]
+     * @returns {number}
+     */
+    function resolveKvOverheadScale(input = {}) {
+        const cache = resolveCacheTypes(input);
+        if (cache.usedFp8) return 0.52;
+        const k = String(cache.cacheTypeK || '').toLowerCase();
+        const v = String(cache.cacheTypeV || '').toLowerCase();
+        if (k.includes('q4') || v.includes('q4')) return 0.45;
+        if (k.includes('q8') || v.includes('q8')) return 0.58;
+        return 1;
+    }
+
+    /**
+     * Single-slot only for MTP / catalog force / Script-Mode ids — not every MoE.
+     * @param {object} [entry]
+     * @param {object} [ls]
+     * @param {string} [specType]
+     * @returns {boolean}
+     */
+    function shouldForceSingleSlot(entry = {}, ls = {}, specType = '') {
+        if (ls.forceSingleSlot === true || entry?.forceSingleSlot === true) return true;
+        const spec = String(specType || ls.specType || entry?.specType || '').trim().toLowerCase();
+        if (spec === 'draft-mtp') return true;
+        const id = String(entry?.id || entry?.promptFamily || '').toLowerCase();
+        if (/murasaki/.test(id)) return true;
+        return false;
+    }
+
+    /**
      * Draft-context ubatch. Smaller than the main ubatch saves VRAM during speculative decode.
      * @param {object} [input]
      * @param {boolean} [specActive]
@@ -299,15 +598,21 @@
      * Rough KV / slot overhead GiB for heuristics only.
      * @param {number} paramBillion
      * @param {number} contextSize
+     * @param {{ kvScale?: number }} [opts]
      * @returns {number}
      */
-    function slotOverheadGiB(paramBillion, contextSize) {
+    function slotOverheadGiB(paramBillion, contextSize, opts = {}) {
         const ctx = Math.max(512, Number(contextSize) || 8192);
         const ctxFactor = ctx / 4096;
         const b = Number(paramBillion) || 7;
-        if (b <= 3) return 0.55 * ctxFactor;
-        if (b <= 7) return 0.85 * ctxFactor;
-        return 1.2 * ctxFactor;
+        let base = 1.2 * ctxFactor;
+        if (b <= 3) base = 0.55 * ctxFactor;
+        else if (b <= 7) base = 0.85 * ctxFactor;
+        const scale = Number(opts.kvScale);
+        if (Number.isFinite(scale) && scale > 0 && scale < 1.5) {
+            return Math.max(0.15, base * scale);
+        }
+        return base;
     }
 
     /**
@@ -323,6 +628,7 @@
         if (mode === 'off') return 1;
         if (purpose === 'smart' && !smartOk) return 1;
         if (input.afterAsr === true) return 1;
+        if (input.forceSingleSlot === true) return 1;
 
         const nGpuLayers = Number(input.nGpuLayers);
         if (Number.isFinite(nGpuLayers) && nGpuLayers <= 0) return 1;
@@ -345,8 +651,17 @@
             const b = billionForSlots;
             if (b <= 3) return 3;
             if (b <= 7) return 2;
+            // Active-param MoE (Hy-MT / Index) can take 2 slots when KV is cheap (FP8).
+            if (input.moe === true && b <= 5) return 2;
             return 1;
         })();
+
+        const kvScale = resolveKvOverheadScale({
+            ...input,
+            parallelSlots: 2,
+            contextSize,
+            nGpuLayers: Number.isFinite(nGpuLayers) ? nGpuLayers : 99,
+        });
 
         const maxByVram = (() => {
             if (!freeMiB) return capByModel;
@@ -359,10 +674,10 @@
             const gpuFrac = nCpuMoe > 0
                 ? Math.max(0.4, 1 - Math.min(0.55, nCpuMoe / 40))
                 : 1;
-            const overhead = slotOverheadGiB(billionForSlots, contextSize);
+            const overhead = slotOverheadGiB(billionForSlots, contextSize, { kvScale });
             const headroom = freeGiB - (base * gpuFrac);
             if (headroom < overhead * 0.5) return 1;
-            const extra = Math.floor(Math.max(0, headroom) / Math.max(0.35, overhead));
+            const extra = Math.floor(Math.max(0, headroom) / Math.max(0.28, overhead));
             return Math.max(1, Math.min(4, 1 + extra));
         })();
 
@@ -392,13 +707,15 @@
     /**
      * Extra pause after VRAM wait before spawning llama-server (ms).
      * Skip when nvidia-smi already shows enough free memory.
+     * v1.0+ Windows unbuffered load shortens cold-start settle.
      * @param {object} [input]
      * @returns {number}
      */
     function resolveLlamaHandoffSettleMs(input = {}) {
         if (input.headroomOk === true) return 0;
-        if (input.releasedOk === true) return 400;
-        return 800;
+        const fastLoad = runtimeSupportsLlamaV10Flags(input.runtimeTag);
+        if (input.releasedOk === true) return fastLoad ? 200 : 400;
+        return fastLoad ? 450 : 800;
     }
 
     /**
@@ -421,7 +738,8 @@
         if (nCpuMoe > 0) {
             weight *= Math.max(0.4, 1 - Math.min(0.55, nCpuMoe / 40));
         }
-        const baseGiB = weight + slotOverheadGiB(slotBillion, contextSize);
+        const kvScale = resolveKvOverheadScale(input);
+        const baseGiB = weight + slotOverheadGiB(slotBillion, contextSize, { kvScale });
         const slackGiB = 0.45;
         return Math.max(2048, Math.round((baseGiB + slackGiB) * 1024));
     }
@@ -545,6 +863,8 @@
         const nGpuLayers = Number(input.nGpuLayers);
         const alias = String(input.alias || input.modelId || 'model').trim() || 'model';
         const parallelSlots = Math.max(1, Math.min(4, Math.round(Number(input.parallelSlots) || 1)));
+        const forceSingle = input.forceSingleSlot === true;
+        const effectiveSlots = forceSingle ? 1 : parallelSlots;
 
         const args = [
             '-m', modelPath,
@@ -554,11 +874,23 @@
             '-ngl', String(Number.isFinite(nGpuLayers) ? nGpuLayers : 99),
             '-a', alias,
         ];
+        // Qwen3-ASR / multimodal: audio encoder projector (required for mtmd ASR).
+        const mmprojPath = String(input.mmprojPath || input.mmproj || '').trim();
+        if (mmprojPath) {
+            args.push('--mmproj', mmprojPath);
+        }
+        if (input.noMmprojOffload === true) {
+            args.push('--no-mmproj-offload');
+        }
         // forceSingleSlot must win: MT auto-plan may still pass parallelSlots=2 for ≤7B.
-        if (input.forceSingleSlot === true) {
+        if (forceSingle) {
             args.push('-np', '1');
         } else if (parallelSlots > 1) {
             args.push('-np', String(parallelSlots));
+        }
+        // Unified KV: multi-slot prefill benefits from flash_attn_ext_rows (v0.9+).
+        if (effectiveSlots > 1) {
+            args.push('-kvu');
         }
         if (input.llamaJinja === true) {
             args.push('--jinja');
@@ -567,17 +899,40 @@
         if (Number.isFinite(batchSize) && batchSize >= 32) {
             args.push('-b', String(Math.min(4096, Math.round(batchSize))));
         }
-        if (input.flashAttn === true) {
+        const ubatch = resolveUbatch({
+            ...input,
+            parallelSlots: effectiveSlots,
+            forceSingleSlot: forceSingle,
+            nGpuLayers: Number.isFinite(nGpuLayers) ? nGpuLayers : 99,
+        });
+        if (ubatch > 0) {
+            args.push('-ub', String(ubatch));
+        }
+        const cacheTypes = resolveCacheTypes({
+            ...input,
+            parallelSlots: effectiveSlots,
+            forceSingleSlot: forceSingle,
+            contextSize: Number.isFinite(contextSize) ? contextSize : 8192,
+            nGpuLayers: Number.isFinite(nGpuLayers) ? nGpuLayers : 99,
+        });
+        const gpuFaOk = (!Number.isFinite(nGpuLayers) || nGpuLayers > 0)
+            && input.flashAttn !== false;
+        const wantFa = input.flashAttn === true
+            || (cacheTypes.usedFp8 && input.flashAttn !== false)
+            || gpuFaOk;
+        if (wantFa) {
             args.push('-fa', 'on');
         }
         const reasoning = String(input.reasoning ?? '').trim().toLowerCase();
         if (reasoning === 'off' || input.reasoning === false) {
             args.push('--reasoning', 'off');
         }
-        const cacheK = String(input.cacheTypeK || '').trim();
-        if (cacheK) args.push('--cache-type-k', cacheK);
-        const cacheV = String(input.cacheTypeV || '').trim();
-        if (cacheV) args.push('--cache-type-v', cacheV);
+        if (cacheTypes.cacheTypeK) {
+            args.push('--cache-type-k', cacheTypes.cacheTypeK);
+        }
+        if (cacheTypes.cacheTypeV) {
+            args.push('--cache-type-v', cacheTypes.cacheTypeV);
+        }
         const nCpuMoe = resolveNCpuMoe(input);
         if (nCpuMoe > 0) {
             args.push('--n-cpu-moe', String(nCpuMoe));
@@ -586,9 +941,24 @@
         if (moeCacheMiB > 0) {
             args.push('--moe-cache-mib', String(moeCacheMiB));
         }
+        const moeCacheCpuShare = resolveMoeCacheCpuShare(input);
+        if (moeCacheCpuShare > 0) {
+            args.push('--moe-cache-cpu-share', String(moeCacheCpuShare));
+        }
+        const loadMode = resolveLoadMode(input);
+        if (loadMode) {
+            args.push('--load-mode', loadMode);
+        }
+        if (resolveDecodeOverlap(input)) {
+            args.push('--decode-overlap');
+        }
         const nCpuFfn = resolveNCpuFfn(input);
         if (nCpuFfn > 0) {
             args.push('--n-cpu-ffn', String(nCpuFfn));
+        }
+        const sleepIdle = resolveSleepIdleSeconds(input);
+        if (sleepIdle > 0) {
+            args.push('--sleep-idle-seconds', String(sleepIdle));
         }
         const temp = Number(input.temp ?? input.temperature);
         if (Number.isFinite(temp) && temp >= 0) {
@@ -647,6 +1017,9 @@
             ? entry.chatDefaults
             : {};
         const specType = String(ls.specType || entry?.specType || '').trim().toLowerCase();
+        const backend = normalizeLlamaBackend(
+            hints.llamaBackend || hints.backend || ls.backend,
+        );
         const baseOpts = {
             moe: entry?.moe === true || ls.moe === true,
             weightGiB: entry?.weightGiB,
@@ -660,6 +1033,9 @@
             gpuFreeMiB: hints.gpuFreeMiB,
             gpuTotalMiB: hints.gpuTotalMiB,
             runtimeTag: hints.runtimeTag,
+            llamaBackend: backend,
+            moeCacheCpuShare: ls.moeCacheCpuShare ?? entry?.moeCacheCpuShare,
+            fp8Kv: ls.fp8Kv ?? entry?.fp8Kv ?? hints.fp8Kv,
         };
         const preferNgl = resolvePreferNgl(baseOpts);
         return {
@@ -677,7 +1053,14 @@
             reasoning: ls.reasoning,
             cacheTypeK: ls.cacheTypeK,
             cacheTypeV: ls.cacheTypeV,
-            forceSingleSlot: ls.forceSingleSlot === true || entry?.moe === true,
+            moeCacheMiB: ls.moeCacheMiB ?? entry?.moeCacheMiB,
+            moeCacheCpuShare: baseOpts.moeCacheCpuShare,
+            fp8Kv: baseOpts.fp8Kv,
+            loadMode: ls.loadMode ?? entry?.loadMode,
+            ubatch: ls.ubatch ?? entry?.ubatch,
+            decodeOverlap: ls.decodeOverlap ?? entry?.decodeOverlap,
+            llamaBackend: backend,
+            forceSingleSlot: shouldForceSingleSlot(entry, ls, specType),
             specType: specType === 'draft-mtp' ? 'draft-mtp' : '',
             specDraftNMax: ls.specDraftNMax,
             temp: ls.temp ?? chat.temperature,
@@ -749,11 +1132,26 @@
         resolveLlamaContextSize,
         resolveGpuVramMiB,
         resolveMoeCacheMiB,
+        resolveMoeCacheCpuShare,
+        resolveCacheTypes,
+        resolveSleepIdleSeconds,
+        resolveLoadMode,
+        resolveUbatch,
+        resolveDecodeOverlap,
+        resolveKvOverheadScale,
+        shouldForceSingleSlot,
         resolveSpecDraftNUbatch,
         parseLlamaBuildNumber,
+        normalizeLlamaBackend,
         runtimeSupportsLlamaV07Flags,
         runtimeSupportsNCpuFfn,
+        runtimeSupportsFp8Kv,
+        runtimeSupportsMoeCacheCpuShare,
+        runtimeSupportsLlamaV10Flags,
+        runtimeSupportsLoadMode,
+        runtimeSupportsDecodeOverlap,
         resolveLlamaServerOptsFromEntry,
         modelWeightGiB,
+        slotOverheadGiB,
     };
 }));

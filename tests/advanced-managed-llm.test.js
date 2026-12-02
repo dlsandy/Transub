@@ -8,29 +8,46 @@ describe('advanced-managed-llm-catalog-core', () => {
         assert.ok(list.length >= 8);
         assert.ok(list.every((m) => m.id && m.fileName && m.name && m.family && (m.ggufUrl || m.localOnly)));
         assert.ok(list.some((m) => m.recommended));
-        assert.ok(catalog.findCatalogEntry('qwen25-7b'));
-        assert.ok(catalog.findCatalogEntry('Qwen2.5-7B-Instruct-Q4_K_M.gguf'));
-        assert.ok(catalog.findCatalogEntry('qwen25-3b'));
-        assert.ok(catalog.findCatalogEntry('qwen25-1.5b'));
-        assert.ok(catalog.findCatalogEntry('qwen3-4b'));
-        assert.ok(catalog.findCatalogEntry('qwen3-8b'));
-        assert.ok(catalog.findCatalogEntry('qwen3-4b-thinking'));
         assert.ok(catalog.findCatalogEntry('qwen3-4b-abliterated'));
+        assert.ok(catalog.findCatalogEntry('qwen35-2b-abliterated'));
         assert.ok(catalog.findCatalogEntry('qwen3-8b-abliterated'));
         assert.ok(catalog.findCatalogEntry('qwen3-8b-abliterated-q5'));
         assert.ok(catalog.findCatalogEntry('qwen3-14b-abliterated'));
-        assert.ok(catalog.findCatalogEntry('qwen35-2b-abliterated'));
-        assert.ok(catalog.findCatalogEntry('qwen35-4b-abliterated'));
+        // Retired plain ids still resolve (combo-plan / settings aliases)
+        assert.strictEqual(catalog.remapRetiredChatModelId('qwen3-4b'), 'qwen3-4b-abliterated');
+        assert.strictEqual(catalog.remapRetiredChatModelId('qwen3-8b'), 'qwen3-8b-abliterated');
+        assert.strictEqual(catalog.remapRetiredChatModelId('qwen3-14b'), 'qwen3-14b-abliterated');
+        assert.strictEqual(catalog.findCatalogEntry('qwen3-4b')?.id, 'qwen3-4b-abliterated');
+        assert.strictEqual(catalog.findCatalogEntry('qwen3-8b')?.id, 'qwen3-8b-abliterated');
+        assert.strictEqual(catalog.findCatalogEntry('qwen3-14b')?.id, 'qwen3-14b-abliterated');
+        const remapped = catalog.normalizeManagedLlm({
+            smartTranslateModelId: 'qwen3-4b',
+            activeModelId: 'qwen3-8b',
+        });
+        assert.strictEqual(remapped.smartTranslateModelId, 'qwen3-4b-abliterated');
+        assert.strictEqual(remapped.activeModelId, 'qwen3-8b-abliterated');
         assert.ok(catalog.findCatalogEntry('qwen35-9b-abliterated'));
         assert.ok(catalog.findCatalogEntry('qwen35-9b-abliterated-q5'));
         assert.ok(catalog.findCatalogEntry('qwen3-30b-a3b-abliterated'));
         assert.ok(catalog.findCatalogEntry('qwen35-35b-a3b-abliterated'));
         assert.ok(catalog.findCatalogEntry('qwen38-27b'));
         assert.ok(catalog.findCatalogEntry('qwen38-27b-iq4xs'));
+        assert.ok(catalog.findCatalogEntry('qwen38-27b-abliterated'));
+        assert.ok(catalog.findCatalogEntry('qwen38-27b-abliterated-iq4xs'));
+        assert.ok(catalog.findCatalogEntry('qwen38-27b-abliterated-iq3xxs'));
+        assert.ok(catalog.findCatalogEntry('Huihui-Qwen3.8-27B-abliterated.Q4_K_M.gguf'));
+        assert.ok(catalog.findCatalogEntry('Huihui-Qwen3.8-27B-abliterated.IQ4_XS.gguf'));
+        assert.ok(catalog.findCatalogEntry('Huihui-Qwen3.8-27B-abliterated-UD-IQ3_XXS.gguf'));
         assert.strictEqual(catalog.findCatalogEntry('qwen38-27b').llamaServer?.nCpuFfn, 12);
         assert.strictEqual(catalog.findCatalogEntry('qwen38-27b').moe, undefined);
-        assert.ok(catalog.findCatalogEntry('qwen35-4b'));
-        assert.ok(catalog.findCatalogEntry('qwen35-4b-uncensored-aggressive'));
+        assert.strictEqual(catalog.findCatalogEntry('qwen38-27b-abliterated')?.paramBillion, 27);
+        assert.strictEqual(catalog.findCatalogEntry('qwen38-27b-abliterated')?.llamaServer?.nCpuFfn, 12);
+        assert.ok(catalog.isProScaleModel('qwen38-27b-abliterated'));
+        assert.ok(catalog.isProScaleModel('qwen38-27b-abliterated-iq3xxs'));
+        const huihui38 = catalog.resolveChatDefaults(catalog.findCatalogEntry('qwen38-27b-abliterated'));
+        assert.strictEqual(huihui38?.disableThinking, true);
+        assert.strictEqual(huihui38?.temperature, 0.16);
+        assert.strictEqual(huihui38?.polishTemperature, 0.24);
         assert.ok(catalog.findCatalogEntry('qwen35-9b-uncensored-aggressive'));
         assert.ok(catalog.findCatalogEntry('gemma4-e2b-abliterated'));
         assert.ok(catalog.findCatalogEntry('gemma4-e4b-abliterated'));
@@ -39,18 +56,12 @@ describe('advanced-managed-llm-catalog-core', () => {
         assert.ok(catalog.findCatalogEntry('Huihui-gemma-4-E4B-it-abliterated.Q4_K_M.gguf'));
         assert.ok(catalog.findCatalogEntry('Huihui-gemma-4-12B-it-abliterated.Q4_K_M.gguf'));
         assert.ok(catalog.findCatalogEntry('glm47-flash-heretic'));
-        assert.ok(catalog.findCatalogEntry('Qwen_Qwen3.5-4B-Q4_K_M.gguf'));
-        assert.ok(catalog.findCatalogEntry('Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf'));
         assert.ok(catalog.findCatalogEntry('Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf'));
         assert.ok(catalog.findCatalogEntry('glm-4.7-flash-heretic.Q4_K_M.gguf'));
         assert.ok(catalog.findCatalogEntry('Huihui-Qwen3-8B-abliterated-v2.Q4_K_M.gguf'));
         assert.ok(catalog.findCatalogEntry('Huihui-Qwen3-8B-abliterated-v2.Q5_K_M.gguf'));
         assert.ok(catalog.findCatalogEntry('Huihui-Qwen3.5-9B-abliterated.Q5_K_M.gguf'));
         assert.ok(catalog.findCatalogEntry('Huihui-Qwen3-30B-A3B-Instruct-2507-abliterated.Q4_K_M.gguf'));
-        const qwen35u4 = catalog.findCatalogEntry('qwen35-4b-uncensored-aggressive');
-        assert.strictEqual(qwen35u4?.family, 'qwen');
-        assert.strictEqual(qwen35u4?.freePipelineTranslate, true);
-        assert.strictEqual(catalog.resolveChatDefaults(qwen35u4)?.disableThinking, true);
         const qwen35u9 = catalog.findCatalogEntry('qwen35-9b-uncensored-aggressive');
         assert.strictEqual(qwen35u9?.paramBillion, 9);
         assert.ok(catalog.isProScaleModel('qwen35-9b-uncensored-aggressive'));
@@ -59,7 +70,6 @@ describe('advanced-managed-llm-catalog-core', () => {
         assert.strictEqual(glmHeretic?.moe, true);
         assert.strictEqual(glmHeretic?.activeParamBillion, 3);
         assert.ok(catalog.isProScaleModel('glm47-flash-heretic'));
-        assert.ok(!catalog.isProScaleModel('qwen35-4b-uncensored-aggressive'));
         const huihui8 = catalog.resolveChatDefaults(catalog.findCatalogEntry('qwen3-8b-abliterated'));
         assert.strictEqual(huihui8?.disableThinking, true);
         assert.strictEqual(huihui8?.temperature, 0.15);
@@ -76,7 +86,7 @@ describe('advanced-managed-llm-catalog-core', () => {
         assert.strictEqual(catalog.findCatalogEntry('qwen3-8b-abliterated-q5')?.recommended, true);
         assert.strictEqual(catalog.findCatalogEntry('qwen35-9b-abliterated-q5')?.recommended, true);
         assert.ok(!catalog.isProScaleModel('qwen35-2b-abliterated'));
-        assert.ok(!catalog.isProScaleModel('qwen35-4b-abliterated'));
+        assert.ok(!catalog.isProScaleModel('qwen3-4b-abliterated'));
         assert.ok(catalog.isProScaleModel('qwen35-9b-abliterated'));
         assert.ok(catalog.isProScaleModel('qwen3-30b-a3b-abliterated'));
         assert.strictEqual(catalog.findCatalogEntry('qwen3-30b-a3b-abliterated')?.moe, true);
@@ -88,21 +98,17 @@ describe('advanced-managed-llm-catalog-core', () => {
         assert.strictEqual(catalog.findCatalogEntry('gemma4-26b-a4b-abliterated')?.moe, true);
         assert.strictEqual(catalog.findCatalogEntry('gemma4-26b-a4b-abliterated')?.activeParamBillion, 4);
         assert.strictEqual(catalog.resolveChatDefaults(catalog.findCatalogEntry('gemma4-e4b-abliterated'))?.disableThinking, true);
-        assert.ok(catalog.findCatalogEntry('qwen3-32b'));
-        assert.ok(catalog.findCatalogEntry('qwen25-72b'));
-        assert.ok(catalog.findCatalogEntry('gemma3-4b'));
-        assert.ok(catalog.findCatalogEntry('gemma3-27b'));
+        assert.ok(catalog.findCatalogEntry('mistral-small-24b'));
+        assert.ok(catalog.findCatalogEntry('llama33-70b'));
         assert.ok(catalog.findCatalogEntry('phi4-mini'));
         assert.ok(catalog.findCatalogEntry('deepseek-r1-7b'));
         assert.ok(catalog.findCatalogEntry('deepseek-r1-32b'));
-        assert.ok(catalog.findCatalogEntry('llama33-70b'));
         assert.ok(catalog.findCatalogEntry('sakura-1.5b'));
         assert.ok(catalog.findCatalogEntry('sakura-7b'));
         assert.ok(catalog.findCatalogEntry('murasaki-4b-v03'));
         assert.ok(catalog.findCatalogEntry('murasaki-4b-v03-q6k'));
         assert.ok(catalog.findCatalogEntry('murasaki-4b-v03-q8'));
         assert.strictEqual(catalog.findCatalogEntry('murasaki-4b-v03-f16'), null);
-        assert.ok(catalog.findCatalogEntry('murasaki-4b-v03-q8'));
         assert.strictEqual(catalog.findCatalogEntry('murasaki-8b-v02'), null);
         assert.strictEqual(catalog.findCatalogEntry('murasaki-14b-v02'), null);
         assert.ok(catalog.findCatalogEntry('orion-4b-v2608'));
@@ -111,10 +117,27 @@ describe('advanced-managed-llm-catalog-core', () => {
         assert.ok(catalog.findCatalogEntry('translategemma-4-sub-e4b'));
         assert.ok(catalog.findCatalogEntry('translategemma-12b'));
         assert.ok(catalog.findCatalogEntry('translategemma-27b'));
-        assert.ok(catalog.findCatalogEntry('hunyuan-mt-chimera-7b-abliterated'));
-        assert.ok(catalog.findCatalogEntry('hunyuan-mt-7b-abliterated'));
-        assert.ok(catalog.findCatalogEntry('hy-mt15-1.8b-abliterated'));
-        assert.ok(catalog.findCatalogEntry('hy-mt15-7b-abliterated'));
+        assert.strictEqual(catalog.findCatalogEntry('hunyuan-mt-chimera-7b-abliterated'), null);
+        assert.strictEqual(catalog.findCatalogEntry('hy-mt15-7b-abliterated'), null);
+        assert.ok(catalog.findCatalogEntry('hy-mt2-7b-abliterated'));
+        const hyMt2Abl = catalog.findCatalogEntry('hy-mt2-7b-abliterated');
+        assert.strictEqual(hyMt2Abl.family, 'hunyuan');
+        assert.strictEqual(hyMt2Abl.translateOnly, true);
+        assert.strictEqual(hyMt2Abl.freePipelineTranslate, true);
+        assert.strictEqual(hyMt2Abl.fileName, 'HY-MT2-7B-Abliterated-Q4_K_M.gguf');
+        const hyMt3Abl = catalog.findCatalogEntry('hy-mt3-30b-a3b-abliterated');
+        assert.ok(hyMt3Abl);
+        assert.strictEqual(hyMt3Abl.family, 'hunyuan');
+        assert.strictEqual(hyMt3Abl.translateOnly, true);
+        assert.strictEqual(hyMt3Abl.moe, true);
+        assert.strictEqual(hyMt3Abl.activeParamBillion, 3);
+        assert.strictEqual(hyMt3Abl.freePipelineTranslate, true);
+        assert.strictEqual(hyMt3Abl.fileName, 'Hy-MT3-30B-A3B-abliterated-Mix-16G.gguf');
+        assert.ok(catalog.findCatalogEntry('hy-mt3-30b-a3b-abliterated-mini'));
+        assert.strictEqual(
+            catalog.findCatalogEntry('hy-mt3-30b-a3b-abliterated-mini').fileName,
+            'Hy-MT3-30B-A3B-abliterated-Mix-12G.gguf',
+        );
         const tg4 = catalog.findCatalogEntry('translategemma-4b');
         assert.strictEqual(tg4.family, 'translategemma');
         assert.strictEqual(tg4.translateOnly, true);
@@ -131,24 +154,11 @@ describe('advanced-managed-llm-catalog-core', () => {
         assert.strictEqual(tgSub.translateOnly, true);
         assert.strictEqual(tgSub.freePipelineTranslate, true);
         assert.strictEqual(tgSub.fileName, 'translate_gemma4_sub-E4B-Q4_K_XL.gguf');
-        const chimera = catalog.findCatalogEntry('hunyuan-mt-chimera-7b-abliterated');
-        assert.strictEqual(chimera.family, 'hunyuan');
-        assert.strictEqual(chimera.translateOnly, true);
-        assert.strictEqual(chimera.freePipelineTranslate, true);
-        const hunyuanAblit = catalog.findCatalogEntry('hunyuan-mt-7b-abliterated');
-        assert.strictEqual(hunyuanAblit.family, 'hunyuan');
-        assert.strictEqual(hunyuanAblit.translateOnly, true);
-        assert.strictEqual(hunyuanAblit.freePipelineTranslate, true);
-        const hyMt15 = catalog.findCatalogEntry('hy-mt15-7b-abliterated');
-        assert.strictEqual(hyMt15.family, 'hunyuan');
-        assert.strictEqual(hyMt15.translateOnly, true);
         assert.strictEqual(catalog.findCatalogEntry('translategemma-12b').freePipelineTranslate, false);
         assert.ok(catalog.isTranslateOnlyModel('translategemma-4b'));
         assert.ok(catalog.isTranslateOnlyModel('translategemma-4-sub-e2b'));
         assert.ok(catalog.isTranslateOnlyModel('translategemma-4-sub-e4b'));
-        assert.ok(catalog.isTranslateOnlyModel('hunyuan-mt-chimera-7b-abliterated'));
-        assert.ok(catalog.isTranslateOnlyModel('hunyuan-mt-7b-abliterated'));
-        assert.ok(catalog.isTranslateOnlyModel('hy-mt15-1.8b-abliterated'));
+        assert.ok(catalog.isTranslateOnlyModel('hy-mt2-7b-abliterated'));
         assert.strictEqual(catalog.isProScaleModel('translategemma-12b'), false);
         assert.ok(catalog.findCatalogEntry('ornith-15-35b-ymq-m'));
         assert.ok(catalog.findCatalogEntry('ornith-15-35b-ablit-apex-compact'));
@@ -193,44 +203,40 @@ describe('advanced-managed-llm-catalog-core', () => {
     });
 
     it('hides Pro-scale models until entitled', () => {
-        assert.ok(catalog.isProScaleModel('qwen25-14b'));
-        assert.ok(catalog.isProScaleModel('qwen3-8b'));
+        assert.ok(catalog.isProScaleModel('qwen3-14b-abliterated'));
         assert.ok(catalog.isProScaleModel('qwen3-8b-abliterated'));
         assert.ok(catalog.isProScaleModel('qwen3-8b-abliterated-q5'));
-        assert.ok(catalog.isProScaleModel('qwen3-14b-abliterated'));
         assert.ok(!catalog.isProScaleModel('qwen3-4b-abliterated'));
-        assert.ok(catalog.isProScaleModel('qwen3-4b-thinking'));
         assert.ok(catalog.isProScaleModel('deepseek-r1-7b'));
-        assert.ok(catalog.isProScaleModel('qwen25-72b'));
+        assert.ok(catalog.isProScaleModel('llama33-70b'));
         assert.ok(catalog.isProScaleModel('ornith-15-35b-ymq-m'));
         assert.ok(catalog.isProScaleModel('ornith-15-35b-ablit-apex-compact'));
-        assert.ok(!catalog.isProScaleModel('qwen25-7b'));
         assert.ok(!catalog.isProScaleModel('sakura-1.5b'));
-        assert.ok(!catalog.isProScaleModel('qwen3-4b'));
         assert.ok(!catalog.isProScaleModel('spark-x25-1.7b'));
         assert.ok(!catalog.isProScaleModel('spark-x25-4b'));
         const freeList = catalog.listCatalogVisible({ entitled: false });
         assert.ok(freeList.every((m) => !catalog.isProScaleModel(m)));
-        assert.ok(freeList.some((m) => m.id === 'qwen25-7b'));
+        assert.ok(freeList.some((m) => m.id === 'qwen3-4b-abliterated'));
         assert.ok(freeList.some((m) => m.id === 'spark-x25-4b'));
-        assert.ok(!freeList.some((m) => m.id === 'qwen25-14b'));
-        assert.ok(!freeList.some((m) => m.id === 'qwen25-72b'));
+        assert.ok(!freeList.some((m) => m.id === 'qwen3-14b-abliterated'));
+        assert.ok(!freeList.some((m) => m.id === 'llama33-70b'));
         const proList = catalog.listCatalogVisible({ entitled: true });
         assert.strictEqual(proList.length, catalog.listCatalog().length);
-        assert.ok(proList.some((m) => m.id === 'qwen25-72b'));
+        assert.ok(proList.some((m) => m.id === 'llama33-70b'));
         assert.ok(proList.some((m) => m.scaleTier === 'large' || m.scaleTier === 'mid'));
         const keep = catalog.listCatalogVisible({
             entitled: false,
-            alwaysIncludeIds: ['qwen25-14b'],
+            alwaysIncludeIds: ['qwen3-14b-abliterated'],
         });
-        assert.ok(keep.some((m) => m.id === 'qwen25-14b'));
-        assert.strictEqual(catalog.getModelScaleTier('qwen25-7b'), 'light');
-        assert.strictEqual(catalog.getModelScaleTier('qwen3-8b'), 'mid');
-        assert.strictEqual(catalog.getModelScaleTier('qwen25-72b'), 'large');
+        assert.ok(keep.some((m) => m.id === 'qwen3-14b-abliterated'));
+        assert.strictEqual(catalog.getModelScaleTier('qwen3-4b-abliterated'), 'light');
+        assert.strictEqual(catalog.getModelScaleTier('qwen3-8b-abliterated'), 'mid');
+        assert.strictEqual(catalog.getModelScaleTier('llama33-70b'), 'large');
     });
 
     it('exposes pinned llama.cpp runtime package for win32-x64', () => {
-        assert.strictEqual(catalog.LLAMA_CPP_TAG, 'b12032');
+        assert.strictEqual(catalog.LLAMA_CPP_TAG, 'b12359');
+        assert.strictEqual(catalog.LLAMA_CPP_STABLE_SEMVER, 'v1.0.0');
         const pkg = catalog.getRuntimePackage('win32', 'x64');
         assert.ok(pkg);
         assert.strictEqual(pkg.id, 'win-vulkan-x64');
@@ -278,8 +284,8 @@ describe('advanced-managed-llm-catalog-core', () => {
         const cuda13 = catalog.getRuntimePackage('win32', 'x64', 'win-cuda13-x64');
         assert.ok(cuda13);
         assert.strictEqual(cuda13.backend, 'cuda');
-        assert.ok(cuda13.url.includes('cuda-13.4'));
-        assert.ok(String(cuda13.companionUrl || '').includes('cudart-llama-bin-win-cuda-13.4'));
+        assert.ok(cuda13.url.includes('cuda-13.5'));
+        assert.ok(String(cuda13.companionUrl || '').includes('cudart-llama-bin-win-cuda-13.5'));
         const rocm = catalog.getRuntimePackage('win32', 'x64', 'win-rocm-x64');
         assert.ok(rocm);
         assert.strictEqual(rocm.backend, 'rocm');
@@ -434,19 +440,19 @@ describe('advanced-managed-llm-catalog-core', () => {
         assert.strictEqual(catalog.normalizeLlmSource('byok'), 'byok');
         assert.strictEqual(catalog.normalizeLlmSource(''), 'byok');
         const m = catalog.normalizeManagedLlm({
-            activeModelId: 'qwen25-7b',
+            activeModelId: 'qwen3-4b-abliterated',
             smartTranslateModelId: 'sakura-1.5b',
-            pulledIds: ['qwen25-7b', '', 'qwen25-7b'],
+            pulledIds: ['qwen3-4b-abliterated', '', 'qwen3-4b-abliterated'],
             serverPort: 39281,
             nGpuLayers: 99,
             runtimeId: 'win-cuda12-x64',
         });
-        assert.strictEqual(m.activeModelId, 'qwen25-7b');
+        assert.strictEqual(m.activeModelId, 'qwen3-4b-abliterated');
         // Translate-only cannot occupy the smart/dialog polish slot.
         assert.strictEqual(m.smartTranslateModelId, '');
         assert.strictEqual(
-            catalog.resolveDraftModelEntry('qwen25-7b')?.id,
-            'qwen25-1.5b',
+            catalog.resolveDraftModelEntry('qwen3-8b-abliterated')?.id,
+            'qwen35-2b-abliterated',
         );
         if (process.platform === 'win32' && process.arch === 'x64') {
             assert.strictEqual(m.runtimeId, 'win-cuda12-x64');
@@ -457,7 +463,7 @@ describe('advanced-managed-llm-catalog-core', () => {
             '',
         );
         assert.strictEqual(
-            catalog.resolveSmartTranslateModelId({ activeModelId: 'qwen25-7b', smartTranslateModelId: '' }),
+            catalog.resolveSmartTranslateModelId({ activeModelId: 'qwen3-4b-abliterated', smartTranslateModelId: '' }),
             '',
         );
         assert.strictEqual(
@@ -469,101 +475,101 @@ describe('advanced-managed-llm-catalog-core', () => {
         );
         assert.strictEqual(
             catalog.resolveSmartTranslateModelId({
-                activeModelId: 'qwen25-7b',
-                smartTranslateModelId: 'qwen25-14b',
+                activeModelId: 'qwen3-4b-abliterated',
+                smartTranslateModelId: 'qwen3-14b-abliterated',
             }),
-            'qwen25-14b',
+            'qwen3-14b-abliterated',
         );
         const choice = catalog.resolveSmartTranslateModelChoice({
-            activeModelId: 'qwen25-7b',
+            activeModelId: 'qwen3-4b-abliterated',
             smartTranslateModelId: 'sakura-7b',
         });
         assert.strictEqual(choice.modelId, '');
         assert.strictEqual(choice.requestedId, '');
         assert.ok(catalog.getSmartTranslateModelBlock('sakura-7b')?.ok === false);
-        assert.ok(catalog.getSmartTranslateModelBlock('hunyuan-mt-chimera-7b-abliterated')?.ok === false);
+        assert.ok(catalog.getSmartTranslateModelBlock('hy-mt2-7b-abliterated')?.ok === false);
         assert.ok(catalog.getSmartTranslateModelBlock('translategemma-4-sub-e4b')?.ok === false);
         assert.ok(catalog.getSmartTranslateModelBlock('sakura-galtransl-7b-q6k')?.ok === false);
         assert.ok(catalog.getSmartTranslateModelBlock('hy-mt2-7b')?.ok === false);
-        assert.strictEqual(catalog.getSmartTranslateModelBlock('qwen25-7b'), null);
+        assert.strictEqual(catalog.getSmartTranslateModelBlock('qwen3-4b-abliterated'), null);
         assert.ok(catalog.isSmartTranslateLiteModel('sakura-7b'));
         assert.ok(catalog.getReconstructModelBlock('sakura-7b'));
-        assert.strictEqual(catalog.getReconstructModelBlock('qwen25-7b'), null);
+        assert.strictEqual(catalog.getReconstructModelBlock('qwen3-4b-abliterated'), null);
         assert.strictEqual(catalog.pickHybridBriefModelId({
-            requestedId: 'qwen25-7b',
-            installedIds: ['qwen25-7b', 'qwen25-1.5b', 'sakura-7b'],
-        }), 'qwen25-1.5b');
+            requestedId: 'qwen3-8b-abliterated',
+            installedIds: ['qwen3-8b-abliterated', 'qwen35-2b-abliterated', 'sakura-7b'],
+        }), 'qwen35-2b-abliterated');
         assert.strictEqual(catalog.pickHybridBriefModelId({
-            requestedId: 'qwen25-3b',
-            installedIds: ['qwen25-3b', 'qwen25-1.5b'],
-        }), 'qwen25-3b');
+            requestedId: 'qwen3-4b-abliterated',
+            installedIds: ['qwen3-4b-abliterated', 'qwen35-2b-abliterated'],
+        }), 'qwen3-4b-abliterated');
         assert.strictEqual(catalog.pickHybridBriefModelId({
-            requestedId: 'qwen25-7b',
-            installedIds: ['qwen25-7b', 'sakura-1.5b'],
-        }), 'qwen25-7b');
+            requestedId: 'qwen3-4b-abliterated',
+            installedIds: ['qwen3-4b-abliterated', 'sakura-1.5b'],
+        }), 'qwen3-4b-abliterated');
         assert.strictEqual(catalog.pickInstalledSmartTranslateModelId({
-            requestedId: 'qwen25-7b',
-            installedIds: ['qwen25-7b', 'qwen25-1.5b'],
-        }), 'qwen25-7b');
+            requestedId: 'qwen3-4b-abliterated',
+            installedIds: ['qwen3-4b-abliterated', 'qwen35-2b-abliterated'],
+        }), 'qwen3-4b-abliterated');
         assert.strictEqual(catalog.pickInstalledSmartTranslateModelId({
-            requestedId: 'qwen25-14b',
-            installedIds: ['qwen25-1.5b', 'qwen25-7b', 'sakura-7b'],
-        }), 'qwen25-7b');
+            requestedId: 'qwen3-14b-abliterated',
+            installedIds: ['qwen35-2b-abliterated', 'qwen3-4b-abliterated', 'sakura-7b'],
+        }), 'qwen3-4b-abliterated');
         // Same Instruct line, different quant: prefer sibling over unrelated ~7B.
         assert.strictEqual(catalog.pickInstalledSmartTranslateModelId({
             requestedId: 'qwen35-9b-abliterated',
-            installedIds: ['qwen35-9b-abliterated-q5', 'qwen25-7b'],
+            installedIds: ['qwen35-9b-abliterated-q5', 'qwen3-4b-abliterated'],
             forChat: true,
         }), 'qwen35-9b-abliterated-q5');
         assert.strictEqual(catalog.pickInstalledSmartTranslateModelId({
             requestedId: 'qwen35-9b-abliterated-q5',
-            installedIds: ['qwen35-9b-abliterated', 'qwen25-7b'],
+            installedIds: ['qwen35-9b-abliterated', 'qwen3-4b-abliterated'],
             forChat: true,
         }), 'qwen35-9b-abliterated');
         assert.ok(catalog.isSmartTranslateQuantSibling(
             'qwen35-9b-abliterated',
             'qwen35-9b-abliterated-q5',
         ));
-        assert.ok(!catalog.isSmartTranslateQuantSibling('qwen35-9b-abliterated-q5', 'qwen25-7b'));
+        assert.ok(!catalog.isSmartTranslateQuantSibling('qwen35-9b-abliterated-q5', 'qwen3-4b-abliterated'));
         assert.strictEqual(
             catalog.modelQuantFamilyKey('qwen35-9b-abliterated-q5'),
             catalog.modelQuantFamilyKey('qwen35-9b-abliterated'),
         );
         assert.strictEqual(catalog.pickInstalledSmartTranslateModelId({
-            requestedId: 'qwen25-7b',
+            requestedId: 'qwen3-4b-abliterated',
             installedIds: ['sakura-7b'],
-        }), 'qwen25-7b');
+        }), 'qwen3-4b-abliterated');
         // Sentence-MT picker may keep explicit lite ids when they are installed.
         assert.strictEqual(catalog.pickInstalledSmartTranslateModelId({
             requestedId: 'sakura-7b',
-            installedIds: ['sakura-7b', 'qwen25-7b'],
+            installedIds: ['sakura-7b', 'qwen3-4b-abliterated'],
         }), 'sakura-7b');
         assert.strictEqual(catalog.pickInstalledSmartTranslateModelId({
-            requestedId: 'hunyuan-mt-chimera-7b-abliterated',
-            installedIds: ['hunyuan-mt-chimera-7b-abliterated', 'qwen25-7b'],
-        }), 'hunyuan-mt-chimera-7b-abliterated');
+            requestedId: 'hy-mt2-7b-abliterated',
+            installedIds: ['hy-mt2-7b-abliterated', 'qwen3-4b-abliterated'],
+        }), 'hy-mt2-7b-abliterated');
         // Chat path: remap all translate-only families to Instruct.
         assert.strictEqual(catalog.pickInstalledSmartTranslateModelId({
             requestedId: 'sakura-galtransl-7b-q6k',
-            installedIds: ['qwen25-7b', 'qwen25-1.5b'],
+            installedIds: ['qwen3-4b-abliterated', 'qwen35-2b-abliterated'],
             forChat: true,
-        }), 'qwen25-7b');
+        }), 'qwen3-4b-abliterated');
         assert.strictEqual(catalog.pickInstalledSmartTranslateModelId({
             requestedId: 'hy-mt2-7b',
-            installedIds: ['qwen25-7b', 'hy-mt2-7b'],
+            installedIds: ['qwen3-4b-abliterated', 'hy-mt2-7b'],
             forChat: true,
-        }), 'qwen25-7b');
+        }), 'qwen3-4b-abliterated');
         assert.strictEqual(catalog.pickInstalledSmartTranslateModelId({
             requestedId: 'translategemma-4-sub-e4b',
-            installedIds: ['qwen25-7b', 'translategemma-4-sub-e4b'],
+            installedIds: ['qwen3-4b-abliterated', 'translategemma-4-sub-e4b'],
             forChat: true,
-        }), 'qwen25-7b');
+        }), 'qwen3-4b-abliterated');
         // Chat-only installed list + lite request → remap (not echo lite).
         assert.strictEqual(catalog.pickInstalledSmartTranslateModelId({
             requestedId: 'sakura-7b',
-            installedIds: ['qwen25-7b'],
-        }), 'qwen25-7b');
-        assert.deepStrictEqual(m.pulledIds, ['qwen25-7b']);
+            installedIds: ['qwen3-4b-abliterated'],
+        }), 'qwen3-4b-abliterated');
+        assert.deepStrictEqual(m.pulledIds, ['qwen3-4b-abliterated']);
         assert.strictEqual(m.serverPort, 39281);
         assert.strictEqual(m.nGpuLayers, 99);
         assert.deepStrictEqual(m.labModels, []);
@@ -608,10 +614,8 @@ describe('advanced-managed-llm-catalog-core', () => {
 
     it('marks free pipeline translate whitelist (≤7B, plus Sakura/GalTransl any size)', () => {
         assert.strictEqual(catalog.FREE_PIPELINE_TRANSLATE_MAX_B, 7);
-        assert.ok(catalog.isFreePipelineTranslateModel('qwen25-3b'));
-        assert.ok(catalog.isFreePipelineTranslateModel('qwen25-7b'));
-        assert.ok(catalog.isFreePipelineTranslateModel('qwen25-1.5b'));
-        assert.ok(catalog.isFreePipelineTranslateModel('qwen3-4b'));
+        assert.ok(catalog.isFreePipelineTranslateModel('qwen3-4b-abliterated'));
+        assert.ok(catalog.isFreePipelineTranslateModel('qwen35-2b-abliterated'));
         assert.ok(catalog.isFreePipelineTranslateModel('sakura-1.5b'));
         assert.ok(catalog.isFreePipelineTranslateModel('sakura-galtransl-7b'));
         assert.ok(catalog.isFreePipelineTranslateModel('sakura-galtransl-7b-q6k'));
@@ -632,12 +636,10 @@ describe('advanced-managed-llm-catalog-core', () => {
         assert.strictEqual(catalog.findCatalogEntry('sakura-galtransl-14b').paramBillion, 14);
         assert.ok(catalog.isFreePipelineTranslateModel('phi35-mini'));
         assert.ok(catalog.isFreePipelineTranslateModel('phi4-mini'));
-        assert.ok(!catalog.isFreePipelineTranslateModel('qwen25-14b'));
-        assert.ok(!catalog.isFreePipelineTranslateModel('qwen3-8b'));
-        assert.ok(!catalog.isFreePipelineTranslateModel('qwen3-4b-thinking'));
-        assert.ok(!catalog.isFreePipelineTranslateModel('llama31-8b'));
+        assert.ok(!catalog.isFreePipelineTranslateModel('qwen3-14b-abliterated'));
+        assert.ok(!catalog.isFreePipelineTranslateModel('qwen3-8b-abliterated'));
         assert.ok(!catalog.isFreePipelineTranslateModel('deepseek-r1-7b'));
-        assert.ok(!catalog.isFreePipelineTranslateModel('qwen25-coder-7b'));
+        assert.ok(!catalog.isFreePipelineTranslateModel('llama31-8b'));
         assert.ok(!catalog.isFreePipelineTranslateModel('translategemma-12b'));
         const free = catalog.listFreePipelineTranslateModels();
         assert.ok(free.length >= 8);
@@ -695,14 +697,14 @@ describe('advanced-managed-llm-catalog-core', () => {
             assert.strictEqual(hyMini?.llamaServer?.nGpuLayers, 60);
             assert.strictEqual(hyMini?.weightGiB, 10.5);
         }
-        assert.ok(!catalog.isTranslateOnlyModel('qwen25-7b'));
+        assert.ok(!catalog.isTranslateOnlyModel('qwen3-4b-abliterated'));
         assert.ok(!catalog.supportsAdvancedReconstruct('sakura-1.5b'));
-        assert.ok(catalog.supportsAdvancedReconstruct('qwen25-7b'));
+        assert.ok(catalog.supportsAdvancedReconstruct('qwen3-4b-abliterated'));
         const block = catalog.getReconstructModelBlock('sakura-1.5b');
         assert.ok(block);
         assert.strictEqual(block.code, 'model_translate_only');
         assert.ok(String(block.error).includes('翻译专用'));
-        assert.strictEqual(catalog.getReconstructModelBlock('qwen25-14b'), null);
+        assert.strictEqual(catalog.getReconstructModelBlock('qwen3-14b-abliterated'), null);
         const sakura = catalog.findCatalogEntry('sakura-1.5b');
         assert.strictEqual(sakura.translateOnly, true);
     });
@@ -712,11 +714,11 @@ describe('advanced-entitlement-core llm source', () => {
     it('persists llmSource and managedLlm in doc normalize', () => {
         const doc = entitlement.normalizeAdvancedDoc({
             llmSource: 'managed',
-            managedLlm: { activeModelId: 'qwen25-14b', serverPort: 40000 },
+            managedLlm: { activeModelId: 'qwen3-14b-abliterated', serverPort: 40000 },
             byok: { provider: 'openai', baseUrl: 'http://x', model: 'm' },
         });
         assert.strictEqual(doc.llmSource, 'managed');
-        assert.strictEqual(doc.managedLlm.activeModelId, 'qwen25-14b');
+        assert.strictEqual(doc.managedLlm.activeModelId, 'qwen3-14b-abliterated');
         assert.strictEqual(doc.managedLlm.smartTranslateModelId, '');
         assert.strictEqual(doc.managedLlm.serverPort, 40000);
         assert.strictEqual(doc.byok.model, 'm');
@@ -733,13 +735,13 @@ describe('advanced-managed-llm buildManagedStatus', () => {
         const status = managedApi.buildManagedStatus({
             llmSource: 'managed',
             managedLlm: {
-                activeModelId: 'qwen25-7b',
+                activeModelId: 'qwen3-4b-abliterated',
                 smartTranslateModelId: '',
             },
         }, { entitled: true });
         assert.strictEqual(status.smartTranslateModelId, '');
         assert.strictEqual(status.smartTranslateResolvedId, '');
         assert.strictEqual(status.smartTranslateModel, null);
-        assert.strictEqual(status.activeModelId, 'qwen25-7b');
+        assert.strictEqual(status.activeModelId, 'qwen3-4b-abliterated');
     });
 });

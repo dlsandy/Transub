@@ -10,6 +10,15 @@
  */
 'use strict';
 
+/**
+ * Adult MT opaque implementation + related private surfaces.
+ * Public remotes keep only the loader (`mt-opaque-strings.js`) + stub.
+ * Installer / local full tree / TDP O01 still ship the impl.
+ */
+const ADULT_OPAQUE_SOURCES = [
+    'src/js/mt-opaque-strings.impl.js',
+];
+
 /** Algorithm / prompt sources + closed module entry (pack via build:advanced). */
 const PROPRIETARY_ALGORITHM_SOURCES = [
     'electron/advanced-context-reconstruct.js',
@@ -75,6 +84,7 @@ const NEVER_GIT_TRACK = [
     ...PROPRIETARY_ALGORITHM_SOURCES,
     ...PROPRIETARY_TESTS,
     ...PROPRIETARY_ARTIFACTS_AND_SECRETS,
+    ...ADULT_OPAQUE_SOURCES,
     ...LOCAL_DEV_NEVER_PUBLISH,
     ...SHARED_DATA_NEVER_PUBLISH,
 ];
@@ -98,6 +108,7 @@ module.exports = {
     PROPRIETARY_ALGORITHM_SOURCES,
     PROPRIETARY_TESTS,
     PROPRIETARY_ARTIFACTS_AND_SECRETS,
+    ADULT_OPAQUE_SOURCES,
     LOCAL_DEV_NEVER_PUBLISH,
     SHARED_DATA_NEVER_PUBLISH,
     NEVER_GIT_TRACK,

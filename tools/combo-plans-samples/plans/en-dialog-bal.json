@@ -1,13 +1,15 @@
 {
   "id": "en-dialog-bal",
-  "version": 1,
+  "version": 3,
   "group": "western",
   "name": "欧美剧 · 智能 · 均衡",
-  "description": "欧美剧：SenseVoice 听写+ 智能翻译（对话模型按行）硬件档：均衡 · 8–12GB 显存。需 Pro。",
+  "description": "欧美剧：SenseVoice 听写+ 智能翻译（Huihui Qwen3 8B 对话模型按行）硬件档：均衡 · 8–12GB 显存。需 Pro。",
   "language": "en",
   "subtitleTargetLang": "zh-Hans",
   "translateMode": "dialog",
   "requiresPro": true,
+  "official": false,
+  "featured": false,
   "hardware": {
     "tier": "balanced",
     "preferCuda": true,
@@ -17,7 +19,8 @@
   },
   "models": [
     "sensevoice-small",
-    "silero-vad"
+    "silero-vad",
+    "qwen3-8b-abliterated"
   ],
   "options": {
     "language": "en",
@@ -32,6 +35,7 @@
     "activePresetId": "film-turbo-stable",
     "vadEnabled": true,
     "audioLightDenoise": true,
-    "beamSize": 5
+    "beamSize": 5,
+    "smartTranslateModelId": "qwen3-8b-abliterated"
   }
 }

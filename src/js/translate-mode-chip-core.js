@@ -94,6 +94,11 @@
         if (/index[-_]?translate.*9b/i.test(id)) return 'Index·9';
         if (/index[-_]?translate.*2b/i.test(id)) return 'Index·2';
         if (/index[-_]?translate/i.test(id)) return 'Index';
+        if (/hy-?mt3.*30b.*mini|hy-?mt3-30b-a3b-abliterated-mini|hy-?mt3.*mix-?12/i.test(id)) {
+            return 'Hy-MT3·30M';
+        }
+        if (/hy-?mt3.*30b|hy-?mt3-30b/i.test(id)) return 'Hy-MT3·30A';
+        if (/^hy-?mt3/i.test(id)) return 'Hy-MT3';
         if (/hy-?mt2.*30b.*mini|hy-?mt2-30b-a3b-heretic-mini/i.test(id)) return 'Hy-MT2·30M';
         if (/hy-?mt2.*30b.*quality|hy-?mt2-30b-a3b-heretic-quality/i.test(id)) return 'Hy-MT2·30Q';
         if (/hy-?mt2.*30b|hy-?mt2-30b/i.test(id)) return 'Hy-MT2·30A';

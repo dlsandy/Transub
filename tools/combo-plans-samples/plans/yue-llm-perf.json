@@ -1,0 +1,42 @@
+{
+  "id": "yue-llm-perf",
+  "version": 1,
+  "group": "zh",
+  "name": "粤语 · 推理 · 性能",
+  "description": "粤语：Qwen3-ASR 粤语 听写+ Hy-MT2 1.8B 本地推理翻译硬件档：性能 · <8GB 显存。",
+  "language": "yue",
+  "subtitleTargetLang": "zh-Hans",
+  "translateMode": "llm",
+  "requiresPro": false,
+  "official": false,
+  "featured": false,
+  "hardware": {
+    "tier": "low",
+    "preferCuda": true,
+    "minVramGb": 4,
+    "minSystemRamGb": 12,
+    "label": "性能 · <8GB 显存"
+  },
+  "models": [
+    "qwen3-asr-1.7b",
+    "firered-vad",
+    "qwen3-forced-aligner-0.6b",
+    "hy-mt2-1.8b"
+  ],
+  "options": {
+    "language": "yue",
+    "subtitleTargetLang": "zh-Hans",
+    "device": "cuda_low_vram",
+    "engineAsrModel": "qwen3-asr-1.7b",
+    "engineVadModel": "firered-vad",
+    "contentProfile": "film",
+    "translateMode": "llm",
+    "engineLlmMtModel": "hy-mt2-1.8b",
+    "engineProfile": "speed",
+    "activePresetId": "zh-yue-qwen3",
+    "vadEnabled": true,
+    "timingAlign": true,
+    "timingAlignModel": "qwen3-forced-aligner-0.6b",
+    "vadMaxSingleSegmentMs": 7500
+  }
+}

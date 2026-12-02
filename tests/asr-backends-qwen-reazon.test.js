@@ -953,13 +953,13 @@ print(json.dumps({
 `);
         const j = JSON.parse(out);
         assert.strictEqual(j.norm_auto, 'aggressive');
-        assert.strictEqual(j.cons_17, 8);
+        assert.strictEqual(j.cons_17, 10);
         assert.strictEqual(j.auto_17_low, 6);
         assert.strictEqual(j.auto_17_8g, 12);
-        assert.strictEqual(j.auto_17_high, 16);
+        assert.strictEqual(j.auto_17_high, 12);
         assert.strictEqual(j.agg_06, 32);
         assert.strictEqual(j.agg_17_post_load, 12);
-        assert.strictEqual(j.agg_17_16g, 16);
+        assert.strictEqual(j.agg_17_16g, 12);
         assert.ok(j.cpu_06 <= 2, `cpu batch ${j.cpu_06}`);
     });
 
@@ -994,7 +994,7 @@ with patch('transub_engine.asr.qwen3_batch._probe_gpu_free_mib', return_value=(1
 print(json.dumps({'speed': speed, 'capped': capped}))
 `);
         const j = JSON.parse(out);
-        assert.strictEqual(j.speed, 8);
+        assert.strictEqual(j.speed, 10);
         assert.strictEqual(j.capped, 6);
     });
 
@@ -1056,6 +1056,162 @@ print(json.dumps({
         assert.strictEqual(j.cap, 4);
     });
 
+    it('homogeneous look-ahead caps long-island batches to limit padding', function () {
+        if (process.platform !== 'win32') this.skip();
+        const out = runPy(`
+import json
+from transub_engine.asr import qwen3_asr
+
+# Twelve ~4s dialogue islands: look-ahead must not pack all 10 requested
+# (padding cost dominated SQTE-734 RTFx dips). Pack stays near resolve size (≤10) / ~56s spoken.
+frames = [(i * 5.0, i * 5.0 + 4.0) for i in range(12)]
+pending = list(range(12))
+first = qwen3_asr.select_homogeneous_island_indices(frames, pending, 10)
+print(json.dumps({'first': first, 'n': len(first)}))
+`);
+        const j = JSON.parse(out);
+        assert.strictEqual(j.n, 10);
+        assert.deepStrictEqual(j.first, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    });
+    it('homogeneous look-ahead skips short neighbors so long islands stay batched', function () {
+        if (process.platform !== 'win32') this.skip();
+        const out = runPy(`
+import json
+from transub_engine.asr import qwen3_asr
+
+# Soft-AV alternation: long, breath, long, breath, long — contiguous limiter
+# collapses to batch=1; look-ahead should pack the three longs together.
+frames = [(0, 4.0), (4.1, 4.6), (4.8, 8.5), (8.6, 9.1), (9.2, 13.0)]
+pending = list(range(len(frames)))
+first = qwen3_asr.select_homogeneous_island_indices(frames, pending, 8)
+pending2 = [i for i in pending if i not in set(first)]
+second = qwen3_asr.select_homogeneous_island_indices(frames, pending2, 8)
+print(json.dumps({'first': first, 'second': second, 'n1': len(first), 'n2': len(second)}))
+`);
+        const j = JSON.parse(out);
+        assert.deepStrictEqual(j.first, [0, 2, 4]);
+        assert.strictEqual(j.n1, 3);
+        assert.deepStrictEqual(j.second, [1, 3]);
+        assert.strictEqual(j.n2, 2);
+    });
+
+
+    it('RTFx dips do not shrink dialogue batch packs', function () {
+        if (process.platform !== 'win32') this.skip();
+        const out = runPy(`
+import json
+from transub_engine.asr import qwen3_asr
+
+frames = [(i * 5.0, i * 5.0 + 4.0) for i in range(12)]
+pending = list(range(12))
+cold = qwen3_asr.select_homogeneous_island_indices(frames, pending, 10)
+hot = qwen3_asr.select_homogeneous_island_indices(
+    frames, pending, 10, recent_rtfx=7.5
+)
+thrash = qwen3_asr.select_homogeneous_island_indices(
+    frames, pending, 10, recent_rtfx=1.0
+)
+print(json.dumps({
+    'cold': len(cold),
+    'hot': len(hot),
+    'thrash': len(thrash),
+    'params_cold': list(qwen3_asr.adaptive_dialogue_batch_params(None, base_n=10)),
+    'params_hot': list(qwen3_asr.adaptive_dialogue_batch_params(7.5, base_n=10)),
+    'params_thrash': list(qwen3_asr.adaptive_dialogue_batch_params(1.0, base_n=10)),
+    'bucket': [qwen3_asr.duration_bucket(x) for x in (0.4, 1.2, 3.0, 5.5)],
+    'tok_short': qwen3_asr.island_max_new_tokens_for_spans([0.4], want_ts=False, default_tokens=192),
+    'tok_long': qwen3_asr.island_max_new_tokens_for_spans([3.0], want_ts=False, default_tokens=192),
+}))
+`);
+        const j = JSON.parse(out);
+        // Packing stays at the resolved batch size even when RTFx collapses.
+        assert.strictEqual(j.cold, 10);
+        assert.strictEqual(j.hot, 10);
+        assert.strictEqual(j.thrash, 10);
+        assert.deepStrictEqual(j.params_thrash, [10, 56, 2.8]);
+        assert.deepStrictEqual(j.bucket, [0, 1, 2, 3]);
+        assert.strictEqual(j.tok_short, 32);
+        assert.strictEqual(j.tok_long, 192);
+    });
+
+    it('duration buckets keep 2.5s dialogue off 5s pads', function () {
+        if (process.platform !== 'win32') this.skip();
+        const out = runPy(`
+import json
+from transub_engine.asr import qwen3_asr
+
+# 2.6s then 5.2s — different buckets; look-ahead must not pack together.
+frames = [(0, 2.6), (3.0, 8.2), (8.5, 11.0)]
+pending = list(range(3))
+first = qwen3_asr.select_homogeneous_island_indices(frames, pending, 8)
+print(json.dumps({'first': first}))
+`);
+        const j = JSON.parse(out);
+        assert.deepStrictEqual(j.first, [0, 2]);
+    });
+
+    it('weak-rebatch accepts improved text in one second generate', function () {
+        if (process.platform !== 'win32') this.skip();
+        const out = runPy(`
+import json
+from transub_engine.asr.qwen3_throughput import rebatch_weak_island_results
+from transub_engine.asr.qwen3_retry import (
+    _bare_transcript,
+    _island_transcript_looks_weak,
+    _should_solo_retry_island,
+    _transcript_looks_like_hallucination,
+)
+
+calls = {'n': 0}
+def fake_transcribe(model, audios, lang, want_ts=False, max_new_tokens=None):
+    calls['n'] += 1
+    return ['これはちゃんと聞こえる長い台詞です'] * len(audios)
+
+results, accepted = rebatch_weak_island_results(
+    active_model=object(),
+    transcribe_list=fake_transcribe,
+    items=[('pcm', 16000), ('pcm', 16000)],
+    results=['は', 'は'],
+    spans_s=[2.0, 2.0],
+    speech_span_ns=[1, 1],
+    should_retry=lambda text, span, sn: _should_solo_retry_island(text, span_s=span, speech_span_n=sn),
+    result_text=lambda x: str(x or ''),
+    looks_weak=lambda text, span: _island_transcript_looks_weak(text, span_s=span),
+    looks_hallucination=_transcript_looks_like_hallucination,
+    bare_len=lambda text: len(_bare_transcript(text)),
+    lang='ja',
+    want_ts=False,
+    max_new_tokens=192,
+    label='test',
+)
+print(json.dumps({'calls': calls['n'], 'accepted': accepted, 'text0': results[0]}))
+`);
+        const j = JSON.parse(out);
+        assert.strictEqual(j.calls, 1);
+        assert.strictEqual(j.accepted, 2);
+        assert.ok(String(j.text0).includes('台詞'));
+    });
+
+    it('leftover retry budget caps uncovered spoken seconds', function () {
+        if (process.platform !== 'win32') this.skip();
+        const out = runPy(`
+import json
+from transub_engine.asr.qwen3_throughput import LeftoverRetryBudget
+b = LeftoverRetryBudget(spoken_budget_s=10.0, max_per_batch=2)
+b.begin_batch()
+assert b.allow(4.0) is True
+b.consume(4.0)
+assert b.allow(4.0) is True
+b.consume(4.0)
+assert b.allow(4.0) is False  # per-batch cap
+b.begin_batch()
+assert b.allow(3.0) is False  # job budget nearly spent (8 used)
+assert b.allow(1.5) is True
+print(json.dumps({'ok': True, 'used': b.spoken_used_s}))
+`);
+        const j = JSON.parse(out);
+        assert.strictEqual(j.ok, true);
+    });
     it('resolve_island_batch_size prefers job VRAM hints over probe', function () {
         if (process.platform !== 'win32') this.skip();
         const out = runPy(`
@@ -1074,7 +1230,7 @@ with patch('transub_engine.asr.qwen3_batch._probe_gpu_free_mib', return_value=(3
 print(json.dumps({'n': n}))
 `);
         const j = JSON.parse(out);
-        assert.strictEqual(j.n, 16);
+        assert.strictEqual(j.n, 12);
     });
 
     it('island retry gates: short valid text skips truncated; multi-span short trips it', function () {
@@ -1281,7 +1437,7 @@ print(json.dumps({
 }))
 `);
         const j = JSON.parse(out);
-        assert.strictEqual(j.b17, 8);
+        assert.strictEqual(j.b17, 10);
         assert.strictEqual(j.b06, 16);
         assert.strictEqual(j.trim, 0);
         assert.strictEqual(j.calls.length, 1, JSON.stringify(j.calls));

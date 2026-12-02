@@ -269,6 +269,7 @@
     let autoScanFoldersDraft = [];
     let expertExtrasMenuOpen = false;
     let postBatchQcFixMenuOpen = false;
+    let filmAudioEnhanceMenuOpen = false;
     let mtUseFormState = false;
     const expandedErrorRows = new Set();
     let advancedEntitled = false;
@@ -518,6 +519,9 @@
         getPostBatchQcFixMenuOpen: () => !!postBatchQcFixMenuOpen,
         setPostBatchQcFixMenuOpenState: (v) => { postBatchQcFixMenuOpen = !!v; },
         postBatchQcFixMenuOpen,
+        getFilmAudioEnhanceMenuOpen: () => !!filmAudioEnhanceMenuOpen,
+        setFilmAudioEnhanceMenuOpenState: (v) => { filmAudioEnhanceMenuOpen = !!v; },
+        filmAudioEnhanceMenuOpen,
         getMtUseForm: () => !!mtUseFormState,
         getMtUseFormState: () => !!mtUseFormState,
         setMtUseFormState: (v) => { mtUseFormState = !!v; },

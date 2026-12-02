@@ -104,10 +104,25 @@
             if (lex?.isAsrGarbageJa?.(ja)) return 'skip';
         } catch (_) { /* optional */ }
 
-        // Inference / editor 补译: any leftover … with real JA goes to the sentence model
-        // (pipeline used to skip moan/discourse "delete" slots; editor still translated them).
-        if (options.recoverAllEllipsis === true && (!zh || /^(?:\.\.\.|……|…)+$/.test(zh))) {
-            return 'llm';
+        // Merge residue: previous ZH already absorbed this JA → skip LLM (prune drops pair).
+        if (
+            options.prevZh
+            && /^(?:\.\.\.|……|…)+$/.test(zh || '…')
+        ) {
+            try {
+                const mergeEllipsis = require('./delivery-merge-ellipsis-core');
+                if (
+                    mergeEllipsis?.shouldDropMergeResidueEllipsis?.({
+                        prevZh: options.prevZh,
+                        prevJa: options.prevJa,
+                        curZh: zh || '…',
+                        curJa: ja,
+                        ...options,
+                    })
+                ) {
+                    return 'skip';
+                }
+            } catch (_) { /* optional */ }
         }
 
         // Legitimate short call-out gloss (ねえ→喂) — never burn LLM; det fill/keep only.
@@ -115,12 +130,78 @@
             isShortVocativeCalloutJa(ja)
             && zh
             && !/^(?:\.\.\.|……|…)+$/.test(zh)
+            && options.recoverAllEllipsis !== true
         ) {
             return 'det_only';
         }
 
-        // Underfill (bare 哈 / vocative stub / …) before ellipsis-delete so lexical
-        // JA + stub ZH still LLM-retries (e.g. 「はぁ やめやめ」→「哈」).
+        // Ellipsis policy BEFORE underfill ellipsis_recover — otherwise every bare「…」
+        // was forced to LLM even when det-fill already had 诶/想要/失礼了.
+        const ellipsis = loadEllipsisPolicy();
+        let plan = null;
+        if (ellipsis?.planEllipsisSlotAction) {
+            plan = ellipsis.planEllipsisSlotAction(ja, zh, {
+                prevJa: options.prevJa,
+                nextJa: options.nextJa,
+                prevEndMs: options.prevEndMs,
+                nextStartMs: options.nextStartMs,
+                cueStartMs: options.cueStartMs,
+                cueEndMs: options.cueEndMs,
+            });
+        } else if (ellipsis?.shouldSkipRecoverForDelete?.(ja, zh, {})) {
+            return 'skip';
+        }
+
+        const reason = String(plan?.reason || '');
+        let detFill = plan?.fill != null ? String(plan.fill).trim() : '';
+        if (!detFill || /^(?:\.\.\.|……|…)+$/.test(detFill)) {
+            try {
+                const hit = ellipsis?.deterministicEllipsisFill?.(ja, options);
+                if (hit && !/^(?:\.\.\.|……|…)+$/.test(String(hit).trim())) {
+                    detFill = String(hit).trim();
+                }
+            } catch (_) { /* optional */ }
+        }
+        if (!detFill || /^(?:\.\.\.|……|…)+$/.test(detFill)) {
+            try {
+                const spoken = require('./mt-spoken-short-fill-zh-core');
+                const hit = spoken.fillSpokenShortJaZh?.(ja);
+                if (hit && !/^(?:\.\.\.|……|…)+$/.test(String(hit).trim())) {
+                    detFill = String(hit).trim();
+                }
+            } catch (_) { /* optional */ }
+        }
+        const hasStockDetFill = !!(
+            detFill
+            && (
+                reason === 'dialogue_ack_timed'
+                || reason === 'discourse_bridge'
+                || reason === 'lexical_blank'
+                || reason === 'soft_keep_blank'
+                || reason.startsWith('det_fill_')
+                || !!plan?.fill
+                || detFill.length > 0
+            )
+        );
+
+        // Delete-class (pure moan / scrap) never burns LLM — including recoverAll.
+        if (plan?.action === 'delete') return 'skip';
+
+        // Editor「批量重译」parity: any collected blank/underfill/ja_leak goes LLM
+        // unless a concrete det fill is already planned. Previously recoverAll only
+        // covered bare「…」, so JA-echo「悠さんって…」and short stubs「我 有点」stayed
+        // det_only and never hit the sentence model.
+        if (options.recoverAllEllipsis === true) {
+            if (hasStockDetFill) return 'det_only';
+            // Long lexical with no gloss — leave「…」rather than burn dialog LLM inventing.
+            if (shouldSkipGlossLessLexicalLlm(ja, options)) return 'skip';
+            return 'llm';
+        }
+
+        if (hasStockDetFill || reason === 'dialogue_ack_timed') return 'det_only';
+
+        // Underfill stubs (bare 哈 / vocative / JA leak) → LLM. Bare「…」without
+        // stock fill also LLM via ellipsis_recover / plan.recover below.
         const underfill = loadUnderfillQc();
         if (underfill?.classifyDeliveryUnderfill) {
             const hit = underfill.classifyDeliveryUnderfill(zh, ja);
@@ -131,38 +212,64 @@
                     || hit.kind === 'under_lick'
                     || hit.kind === 'ja_leak'
                     || hit.kind === 'vocative_stub'
+                    || hit.kind === 'ellipsis_recover'
                 )
             ) {
+                if (shouldSkipGlossLessLexicalLlm(ja, options) && hit.kind === 'ellipsis_recover') {
+                    return 'skip';
+                }
                 return 'llm';
             }
-            if (hit?.kind === 'ellipsis_recover') return 'llm';
         }
 
-        const ellipsis = loadEllipsisPolicy();
-        if (ellipsis?.planEllipsisSlotAction) {
-            const plan = ellipsis.planEllipsisSlotAction(ja, zh, {
-                prevJa: options.prevJa,
-                nextJa: options.nextJa,
-                prevEndMs: options.prevEndMs,
-                nextStartMs: options.nextStartMs,
-                cueStartMs: options.cueStartMs,
-                cueEndMs: options.cueEndMs,
-            });
-            if (plan?.action === 'delete') return 'skip';
-            // Timed / bridge うん→嗯 · はい→是的 is deterministic — skip LLM burn.
-            if (plan?.reason === 'dialogue_ack_timed' || (plan?.fill && plan?.reason === 'discourse_bridge')) {
-                return 'det_only';
-            }
-            if (plan?.action === 'recover') return 'llm';
-        } else if (ellipsis?.shouldSkipRecoverForDelete?.(ja, zh, {})) {
-            return 'skip';
+        if (plan?.action === 'recover') {
+            if (shouldSkipGlossLessLexicalLlm(ja, options)) return 'skip';
+            return 'llm';
         }
 
         if (!zh || /^(?:\.\.\.|……|…)+$/.test(zh)) {
+            if (shouldSkipGlossLessLexicalLlm(ja, options)) return 'skip';
             if (isSubstantialBlankSource(ja)) return 'llm';
             return 'det_only';
         }
+        // Non-ellipsis ZH already in blank-pairs (truncated / soft underfill) must
+        // still LLM — falling through to det_only left「我 有点」forever.
+        if (isSubstantialBlankSource(ja)) return 'llm';
         return 'det_only';
+    }
+
+    /**
+     * Long lexical JA with no deterministic gloss — LLM invents badly and burns wall clock.
+     * Default on final/recoverAll/speed; opt out with blankMtSkipGlossLessLexical=false.
+     */
+    function shouldSkipGlossLessLexicalLlm(jaText, options = {}) {
+        if (options.blankMtSkipGlossLessLexical === false) return false;
+        if (options.force === true) return false;
+        const finalish = options.blankMtFinalPass === true
+            || options.recoverAllEllipsis === true
+            || isSpeedPerfProfile(options);
+        if (!finalish && options.blankMtSkipGlossLessLexical !== true) return false;
+        const ja = String(jaText || '').replace(/[\s\u3000]+/g, '').trim();
+        if (!ja) return false;
+        const len = [...ja].length;
+        const minLen = Number.isFinite(Number(options.blankMtGlossLessMinLen))
+            ? Math.max(12, Number(options.blankMtGlossLessMinLen))
+            : 22;
+        if (len < minLen) return false;
+        // Short spoken leftovers still deserve LLM; only long dialogue lines skip.
+        return isSubstantialBlankSource(ja);
+    }
+
+    /**
+     * When blank-MT / ellipsis-quick-direct will own「…」recovery, QC semantic must
+     * not also LLM-fill the same blank indexes (double repair).
+     * Opt back in with qcSmartBlankEllipsis=true or deferBlankEllipsisToBlankMt=false.
+     */
+    function shouldDeferBlankEllipsisToBlankMt(options = {}) {
+        if (options.qcSmartBlankEllipsis === true) return false;
+        if (options.deferBlankEllipsisToBlankMt === false) return false;
+        if (options.postBatchBlankRetranslate === false) return false;
+        return true;
     }
 
     function resolveBlankPairNeighbors(pair, jaCues, options = {}) {
@@ -195,14 +302,26 @@
         const llm = [];
         const detOnly = [];
         const skipped = [];
+        const zhCues = options.zhCues || options.targetCues || null;
         for (const p of list) {
             const neighbors = resolveBlankPairNeighbors(p, jaCues, options);
+            let prevZh = options.prevZh != null ? options.prevZh : (p?.prevZh || '');
+            if (!prevZh && Array.isArray(zhCues) && zhCues.length) {
+                const idx = Number(p?.index);
+                let at = -1;
+                if (Number.isInteger(idx)) {
+                    at = zhCues.findIndex((c) => Number(c?.index) === idx);
+                }
+                if (at < 0 && Number.isInteger(idx) && idx >= 0 && idx < zhCues.length) at = idx;
+                if (at > 0) prevZh = String(zhCues[at - 1]?.text ?? '');
+            }
             const kind = classifyBlankSlotForLlm(
                 p?.sourceText,
                 p?.zhCue?.text ?? p?.zhText,
                 {
                     ...options,
                     ...neighbors,
+                    prevZh,
                     force: forceSet.has(Number(p?.index)),
                 },
             );
@@ -311,6 +430,7 @@
 
         const finalPass = options.blankMtFinalPass === true;
         const ellipsisRecover = options.hyMtEllipsisRecover === true;
+        const recoverAll = options.recoverAllEllipsis === true;
         const blankHint = Math.max(
             0,
             Number(input.blankHintCount) || Number(options.blankHintCount) || 0,
@@ -319,8 +439,10 @@
         // dialog storm after postprocess minting mass 「…」 (GalTransl wipe signature).
         if (finalPass && isZhTarget && !speed) {
             if (blankHint >= 40 || ellipsisRecover) {
-                maxRounds = Math.min(maxRounds, roundsCap != null ? roundsCap : 2);
-                maxCuesPerRound = Math.min(maxCuesPerRound, 24);
+                // recoverAll delivery still needs room after det-fill; 2 rounds was
+                // exiting before per-cue could clear short substantive leftovers.
+                maxRounds = Math.min(maxRounds, roundsCap != null ? roundsCap : (recoverAll ? 3 : 2));
+                maxCuesPerRound = Math.min(maxCuesPerRound, recoverAll ? 32 : 24);
             } else {
                 maxRounds = Math.max(maxRounds, 4);
                 maxCuesPerRound = Math.max(maxCuesPerRound, 64);
@@ -330,13 +452,16 @@
             maxRounds = Math.min(maxRounds, roundsCap);
         }
 
-        const defaultPerCue = speed ? 0 : (dialogMode ? 24 : 8);
+        const defaultPerCue = speed ? 0 : (dialogMode ? 24 : (finalPass ? 16 : 8));
         const allowPerCueFallback = !speed && isZhTarget && options.blankMtRetryPerCueFallback !== false;
         let maxPerCueFallback = allowPerCueFallback
             ? Math.max(0, Math.min(48, Number(options.blankMtRetryMaxPerCue) || defaultPerCue))
             : 0;
+        // Delivery / recoverAll: allow per-cue even when the packed window recovers 0 —
+        // otherwise one wiped batch permanently ships bare「…」.
         const perCueOnlyAfterPartialRecover = allowPerCueFallback
-            && options.blankMtRetryPerCueOnZeroRecover !== true;
+            && options.blankMtRetryPerCueOnZeroRecover !== true
+            && !(finalPass || recoverAll);
         let stallRoundsLimit = speed ? 1 : (dialogMode ? 3 : (finalPass ? 4 : 2));
         let weakYieldSoftLimit = speed ? 1 : (dialogMode ? 3 : (finalPass ? 5 : 2));
         let weakYieldMinBatch = finalPass ? 48 : 24;
@@ -353,19 +478,21 @@
 
         // Mass blank leftover (post ASR prune / main-path align soft-scrub): stop thrashing early.
         // Threshold 24 covers post-rematerialize leftover (~40–60) and mid-storm rounds.
+        // Final recoverAll pass: keep at least 2 stall/weak rounds so short dialogue
+        // leftovers are not abandoned after the first packed-window miss.
         if (blankHint >= 24 && isZhTarget && !speed) {
-            maxRounds = Math.min(maxRounds, roundsCap != null ? roundsCap : 2);
-            stallRoundsLimit = 1;
-            weakYieldSoftLimit = 1;
+            maxRounds = Math.min(maxRounds, roundsCap != null ? roundsCap : (finalPass && recoverAll ? 3 : 2));
+            stallRoundsLimit = (finalPass || recoverAll) ? Math.max(stallRoundsLimit, 2) : 1;
+            weakYieldSoftLimit = (finalPass || recoverAll) ? Math.max(weakYieldSoftLimit, 2) : 1;
             weakYieldMinBatch = Math.min(weakYieldMinBatch, 16);
             weakYieldMinRatio = Math.max(weakYieldMinRatio, 0.08);
-            maxPerCueFallback = Math.min(maxPerCueFallback, 8);
+            maxPerCueFallback = Math.min(maxPerCueFallback, (finalPass || recoverAll) ? 16 : 8);
         }
 
-        const ignoreExhaustedIndexes = !speed && (
-            options.blankMtFinalPass === true
-            || options.blankMtIgnoreExhausted === true
-        );
+        // Final pass used to ignore exhausted indexes (re-LLM thrash). Keep skip lists
+        // unless caller explicitly opts into blankMtIgnoreExhausted.
+        const ignoreExhaustedIndexes = options.blankMtIgnoreExhausted === true
+            && options.blankMtFinalPassKeepSkip !== true;
 
         return {
             enabled,
@@ -461,11 +588,13 @@
         normalizeBlankIndexList,
         mergeBlankIndexLists,
         classifyBlankSlotForLlm,
+        shouldSkipGlossLessLexicalLlm,
         filterBlankPairsForLlm,
         resolveBlankMtRetryBudget,
         evaluateBlankWeakYield,
         isInferenceBlankDirectFinalize,
         isSentenceMtBlankDirectFinalize,
+        shouldDeferBlankEllipsisToBlankMt,
         shouldRunEarlyBlankPass,
         shouldRunPostBatchBlankPass,
         shouldSkipPostBatchBlankPass,

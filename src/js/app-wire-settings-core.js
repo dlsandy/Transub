@@ -127,6 +127,8 @@
                     refreshAutoScanFoldersListUi: late(h, 'refreshAutoScanFoldersListUi'),
                     refreshSubtitleEditorPathHint: late(h, 'refreshSubtitleEditorPathHint'),
                     setPostBatchQcFixMode: late(h, 'setPostBatchQcFixMode'),
+                    setFilmAudioEnhanceMode: late(h, 'setFilmAudioEnhanceMode'),
+                    warnIfSelectedSeparatorMissing: late(h, 'warnIfSelectedSeparatorMissing'),
                     applyActivePresetIdToSelect: late(h, 'applyActivePresetIdToSelect'),
                     syncQuickExtrasBar: late(h, 'syncQuickExtrasBar'),
                     normalizeViewingCleanMode: late(h, 'normalizeViewingCleanMode'),
@@ -203,6 +205,11 @@
                 throw new Error('settings-form-apply-core 未加载，无法保存设置');
             }
             return api.buildSavedOptionsFromForm(...args);
+        };
+
+        h.syncAsrSecondOpinionModelUi = function syncAsrSecondOpinionModelUi(...args) {
+            const api = h.getSettingsFormApply();
+            return api?.syncAsrSecondOpinionModelUi?.(...args);
         };
 
         // --- engine env UI ---

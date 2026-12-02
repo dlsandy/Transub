@@ -1,13 +1,15 @@
 {
   "id": "ja-dialog-bal",
-  "version": 1,
+  "version": 3,
   "group": "ja",
   "name": "软对白 · 智能 · 均衡",
-  "description": "软对白：Anime Whisper 听写+ 智能翻译（对话模型按行）硬件档：均衡 · 8–12GB 显存。需 Pro。",
+  "description": "软对白：Anime Whisper 听写+ 智能翻译（Huihui Qwen3 8B 对话模型按行）硬件档：均衡 · 8–12GB 显存。需 Pro。",
   "language": "ja",
   "subtitleTargetLang": "zh-Hans",
   "translateMode": "dialog",
   "requiresPro": true,
+  "official": false,
+  "featured": false,
   "hardware": {
     "tier": "balanced",
     "preferCuda": true,
@@ -17,7 +19,8 @@
   },
   "models": [
     "anime-whisper",
-    "firered-vad"
+    "firered-vad",
+    "qwen3-8b-abliterated"
   ],
   "options": {
     "language": "ja",
@@ -32,6 +35,7 @@
     "activePresetId": "ja-av-anime-whisper-firered",
     "vadEnabled": true,
     "timingAlign": true,
-    "timingAlignModel": "firered"
+    "timingAlignModel": "firered",
+    "smartTranslateModelId": "qwen3-8b-abliterated"
   }
 }

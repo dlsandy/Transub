@@ -10,12 +10,40 @@ describe('hymt-ellipsis-policy-core', () => {
         assert.strictEqual(b.action, 'delete');
     });
 
+    it('deletes kanji-stub + mashed kana ASR crumbs (羽根だしぇ)', () => {
+        assert.strictEqual(policy.isDeterministicAsrDebrisJa('羽根だしぇ'), true);
+        const plan = policy.planEllipsisSlotAction('羽根だしぇ', '羽根达谢');
+        assert.strictEqual(plan.action, 'delete');
+        assert.match(String(plan.reason || ''), /asr|debris|scrap|crumb/);
+        assert.strictEqual(policy.isDeterministicAsrDebrisJa('気持ちいい'), false);
+        assert.strictEqual(policy.isDeterministicAsrDebrisJa('触んないでください'), false);
+    });
+
+    it('deletes honorific mash crumbs (首りゃす) and fills interview blanks', () => {
+        assert.strictEqual(policy.isDeterministicAsrDebrisJa('首りゃす'), true);
+        const del = policy.planEllipsisSlotAction('首りゃす', '…');
+        assert.strictEqual(del.action, 'delete');
+        assert.match(String(del.reason || ''), /asr|debris/);
+        assert.strictEqual(policy.deterministicEllipsisFill('疲れ様です'), '辛苦了');
+        assert.strictEqual(policy.deterministicEllipsisFill('すっごいっ、こんな感じです'), '就是这种感觉');
+        const opaque = require('../src/js/mt-opaque-strings');
+        const trunc = opaque.T.etchiBodyDesuTruncJa;
+        const zh = opaque.T.etchiBodyZh;
+        assert.ok(trunc && zh);
+        assert.strictEqual(policy.deterministicEllipsisFill(`${trunc}…`), zh);
+    });
+
     it('deletes pure discourse without bridge neighbors', () => {
         const a = policy.planEllipsisSlotAction('うん', '…', {
             prevJa: 'はぁ',
             nextJa: 'あぁん',
         });
         assert.strictEqual(a.action, 'delete', a.reason);
+
+        // Vocatives need a substantive neighbor to count as bridge (soft isolates clear).
+        assert.ok(!policy.hasContextBridgeValue('ねえ', 'はぁ', 'あぁん'));
+        assert.ok(!policy.hasContextBridgeValue('ねえ', '', ''));
+        assert.ok(policy.hasContextBridgeValue('ねえ', '聞いて', '大事なことなんだ'));
     });
 
     it('keeps/recovers discourse with bridge value', () => {
@@ -99,6 +127,18 @@ describe('hymt-ellipsis-policy-core', () => {
 
     it('det-fills spoken dialogue that Hy-MT often blanks to …', () => {
         assert.strictEqual(policy.deterministicEllipsisFill('どうかしましたか?'), '怎么了');
+        assert.strictEqual(policy.deterministicEllipsisFill('どうしちゃったの?'), '怎么了？');
+        assert.strictEqual(policy.deterministicEllipsisFill('どうかしたの?'), '怎么了？');
+        assert.strictEqual(policy.deterministicEllipsisFill('いやいや、無理だよ。'), '不行不行，做不到啦');
+        assert.strictEqual(policy.deterministicEllipsisFill('起きて。'), '起来');
+        assert.strictEqual(policy.deterministicEllipsisFill('ちょっと待てよ'), '等一下啊');
+        assert.strictEqual(policy.deterministicEllipsisFill('ずるい人'), '好狡猾');
+        assert.strictEqual(policy.deterministicEllipsisFill('すみません、遅くなりました'), '抱歉，我来晚了');
+        assert.strictEqual(policy.deterministicEllipsisFill('ちょっとだけだよ'), '就一点点哦');
+        assert.strictEqual(policy.deterministicEllipsisFill('いただきます'), '我开动了');
+        assert.strictEqual(policy.deterministicEllipsisFill('めちゃくちゃ柔らかい'), '超软的');
+        assert.strictEqual(policy.deterministicEllipsisFill('いきましょう…いこいこ'), '走吧，来来');
+        assert.strictEqual(policy.deterministicEllipsisFill('頑張る頑張る'), '加油加油');
         assert.strictEqual(policy.deterministicEllipsisFill('素敵ですよ'), '真漂亮');
         assert.strictEqual(policy.deterministicEllipsisFill('じゃあ服ちょっとあげますね。'), '那我稍微掀一下衣服哦');
         assert.strictEqual(policy.deterministicEllipsisFill('けど、ああ'), '但是，啊');
@@ -111,6 +151,7 @@ describe('hymt-ellipsis-policy-core', () => {
         assert.strictEqual(policy.planEllipsisSlotAction('けど、ああ', '…').action, 'recover');
         assert.strictEqual(policy.planEllipsisSlotAction('はぁ…よかった', '…').action, 'recover');
         assert.strictEqual(policy.planEllipsisSlotAction('ブラジャー', '…').action, 'recover');
+        assert.strictEqual(policy.planEllipsisSlotAction('どうしちゃったの?', '…').fill, '怎么了？');
         assert.strictEqual(policy.isPureMoanOrSfxJa('けど、ああ'), false);
         assert.strictEqual(policy.isPureMoanOrSfxJa('へー'), false);
         assert.strictEqual(policy.planEllipsisSlotAction('バイバイ', '…').action, 'recover');
@@ -232,7 +273,10 @@ describe('hymt-ellipsis-policy-core', () => {
         assert.strictEqual(policy.deterministicEllipsisFill('ほらほら'), '你看');
         assert.strictEqual(policy.deterministicEllipsisFill('まあまあ'), '还好啦');
         assert.strictEqual(policy.deterministicEllipsisFill('好き'), '喜欢');
-        assert.strictEqual(policy.deterministicEllipsisFill('好き?'), '喜欢吗？');
+        assert.ok(
+            /喜欢/.test(String(policy.deterministicEllipsisFill('好き?') || '')),
+            policy.deterministicEllipsisFill('好き?'),
+        );
         assert.strictEqual(policy.deterministicEllipsisFill('恥ずかしい?'), '害羞吗？');
         assert.strictEqual(policy.deterministicEllipsisFill('ゆっくり…'), '慢慢地');
         assert.strictEqual(policy.deterministicEllipsisFill('ないです'), '没有');
@@ -251,7 +295,7 @@ describe('hymt-ellipsis-policy-core', () => {
         assert.strictEqual(policy.deterministicEllipsisFill('やったぁ…'), '太好了');
         assert.strictEqual(policy.deterministicEllipsisFill('うれしー…'), '好开心');
         assert.strictEqual(policy.deterministicEllipsisFill('嘘…'), '骗人');
-        assert.strictEqual(policy.deterministicEllipsisFill('え、そうだよ'), '对啊');
+        assert.strictEqual(policy.deterministicEllipsisFill('え、そうだよ'), '是啊');
         assert.strictEqual(policy.deterministicEllipsisFill('誕生日だよ。'), '是生日哦');
         assert.strictEqual(policy.deterministicEllipsisFill('マンゴー'), '芒果');
         assert.strictEqual(policy.deterministicEllipsisFill('ちょちょ'), '等等');

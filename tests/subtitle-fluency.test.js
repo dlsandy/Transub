@@ -85,6 +85,16 @@ function testRemoveNoise() {
     assert.strictEqual(withDup.stats.kept, 1);
     assert.strictEqual(withDup.cues[0].text, '你好世界');
 
+    const greetDup = removeNoiseFromCues([
+        { startMs: 0, endMs: 800, text: '早上好' },
+        { startMs: 1000, endMs: 1700, text: '早上好' },
+        { startMs: 3000, endMs: 4000, text: '下一句对白内容。' },
+    ], { removeDuplicates: true });
+    assert.strictEqual(greetDup.stats.stackedDuplicates, 1, JSON.stringify(greetDup.stats));
+    assert.strictEqual(greetDup.cues[0].text, '- 早上好\n- 早上好');
+    assert.strictEqual(greetDup.cues[0].endMs, 1700);
+    assert.strictEqual(greetDup.cues.length, 2);
+
     const blanked = removeNoiseFromCues(cues, {
         removeDuplicates: true,
         blankInsteadOfRemove: true,
@@ -462,6 +472,40 @@ function testAsrEchoDedupe() {
         { startMs: 8000, endMs: 8200, text: 'ん' },
     ]);
     assert.strictEqual(nn.removed, 0, JSON.stringify(nn));
+
+    // Interview A/B same-phrase turns stack as newline choruses (not delete).
+    const greet = dedupeAsrEchoCues([
+        { startMs: 50934, endMs: 52201, text: 'ようございます。' },
+        { startMs: 52540, endMs: 53800, text: 'ようございます。' },
+        { startMs: 55764, endMs: 57200, text: 'よろしくお願いします' },
+        { startMs: 57600, endMs: 60140, text: 'よろしくお願いします' },
+        { startMs: 62000, endMs: 63500, text: 'めちゃくちゃ元気いいです' },
+    ]);
+    assert.strictEqual(greet.removed, 0, JSON.stringify(greet));
+    assert.ok(greet.stacked >= 2, JSON.stringify(greet));
+    assert.strictEqual(greet.cues.length, 3);
+    assert.ok(String(greet.cues[0].text).includes('\n'), greet.cues[0].text);
+    assert.ok(/ようござ/.test(greet.cues[0].text));
+    assert.ok(/よろしく/.test(greet.cues[1].text));
+    assert.ok(String(greet.cues[1].text).includes('\n'), greet.cues[1].text);
+
+    // Near-zero-gap greeting leftover also stacks (multi-speaker chorus), not drop.
+    const leftover = dedupeAsrEchoCues([
+        { startMs: 0, endMs: 1000, text: 'ようございます。' },
+        { startMs: 1050, endMs: 1900, text: 'ようございます。' },
+    ]);
+    assert.strictEqual(leftover.removed, 0, JSON.stringify(leftover));
+    assert.strictEqual(leftover.stacked, 1, JSON.stringify(leftover));
+    assert.strictEqual(leftover.cues.length, 1);
+    assert.ok(String(leftover.cues[0].text).includes('\n'), leftover.cues[0].text);
+
+    // ZH 早上好 chorus
+    const morning = dedupeAsrEchoCues([
+        { startMs: 0, endMs: 800, text: '早上好' },
+        { startMs: 1000, endMs: 1700, text: '早上好' },
+    ]);
+    assert.strictEqual(morning.stacked, 1, JSON.stringify(morning));
+    assert.strictEqual(morning.cues[0].text, '- 早上好\n- 早上好');
 }
 
 function testJaFragmentStitch() {
@@ -564,6 +608,7 @@ function testJaPhrasePrenominalStitch() {
         shouldStitchJaFragmentPair,
         stitchJaFragmentCues,
         stitchAlignedJaZhFragmentPairs,
+        joinAsrCueTexts,
     } = require('../src/js/subtitle-fluency-core');
 
     assert.ok(endsJaPrenominalIncomplete('今日はお父さんが好きな'));
@@ -593,6 +638,13 @@ function testJaPhrasePrenominalStitch() {
     // Orphan connective tail + continuation (辛みが好き split as から｜みが好き)
     assert.ok(shouldStitchJaFragmentPair('から', 'みが好きです', 40));
     assert.ok(!shouldStitchJaFragmentPair('から', 'うん…', 40), 'do not glue orphan onto turn opener');
+    // Discourse lead-in じゃ before greeting clause
+    assert.ok(shouldStitchJaFragmentPair('じゃ', 'みんなこれからよろしく頼むぞ。', 40));
+    assert.ok(!shouldStitchJaFragmentPair('じゃ', 'うん…', 40), 'do not glue じゃ onto turn opener');
+    assert.strictEqual(
+        joinAsrCueTexts('じゃ', 'みんなこれからよろしく頼むぞ。'),
+        'じゃ、みんなこれからよろしく頼むぞ。',
+    );
     // Multi-mora hiragana noun head after prenominal
     assert.ok(startsJaNounContinuation('こんにゃく'));
     assert.ok(!startsJaNounContinuation('うん'));
@@ -601,7 +653,6 @@ function testJaPhrasePrenominalStitch() {
     const {
         endsAsrEllipsisLineWrap,
         startsAsrEllipsisWrapContinuation,
-        joinAsrCueTexts,
     } = require('../src/js/subtitle-fluency-core');
     assert.ok(endsAsrEllipsisLineWrap('こちらの…'));
     assert.ok(endsAsrEllipsisLineWrap('情報を外に漏らした場合…'));
@@ -909,6 +960,35 @@ function testDropPureInterjectionPairs() {
     );
     assert.strictEqual(bridge.dropped, 0);
     assert.strictEqual(bridge.zhCues[1].text, '是的');
+
+    // Soft-AV / clear: isolated pure 是的 (no dialogue bridge) must still drop
+    const softIsolated = dropPureInterjectionPairs(
+        [{ startMs: 0, endMs: 400, text: '是的' }],
+        [{ startMs: 0, endMs: 400, text: 'はい' }],
+    );
+    assert.strictEqual(softIsolated.dropped, 1);
+    assert.strictEqual(softIsolated.zhCues.length, 0);
+
+    // Isolated vocative 喂/ねえ (no neighbor) clears; bridged vocative keeps
+    const isoNee = dropPureInterjectionPairs(
+        [{ startMs: 0, endMs: 400, text: '喂' }],
+        [{ startMs: 0, endMs: 400, text: 'ねえ' }],
+    );
+    assert.strictEqual(isoNee.dropped, 1);
+    const bridgedNee = dropPureInterjectionPairs(
+        [
+            { startMs: 0, endMs: 800, text: '听我说' },
+            { startMs: 900, endMs: 1200, text: '喂' },
+            { startMs: 1300, endMs: 2000, text: '这件事很重要' },
+        ],
+        [
+            { startMs: 0, endMs: 800, text: '聞いて' },
+            { startMs: 900, endMs: 1200, text: 'ねえ' },
+            { startMs: 1300, endMs: 2000, text: '大事なことなんだ' },
+        ],
+    );
+    assert.strictEqual(bridgedNee.dropped, 0);
+    assert.ok(bridgedNee.zhCues.some((c) => c.text === '喂'));
 
     const timed = dropPureInterjectionPairs(
         [{ startMs: 0, endMs: 2200, text: '哈啊' }],

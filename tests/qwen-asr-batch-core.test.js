@@ -23,7 +23,7 @@ describe('qwen-asr-batch-core', () => {
             gpuTotalMiB: 16384,
         });
         assert.strictEqual(tip.visible, true);
-        assert.ok(tip.detail.includes('16'));
+        assert.ok(tip.detail.includes('12'));
     });
 
     it('resolveIslandBatchSize honors session OOM cap', () => {

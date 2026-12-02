@@ -640,7 +640,7 @@ function flattenStagingRoot(staging) {
 
 /**
  * Stable cudart package id (independent of llama.cpp tag).
- * e.g. cudart-llama-bin-win-cuda-13.4-x64
+ * e.g. cudart-llama-bin-win-cuda-13.5-x64
  * @param {object|string|null|undefined} pkgOrUrl
  * @returns {string}
  */
@@ -1830,6 +1830,13 @@ async function resolveParallelPlanForModel(entry, opts, nGpuLayers) {
                 paramBillion: entry?.paramBillion,
             });
             if (isHyMt || isTg) {
+                const weightGiB = Number(entry?.weightGiB);
+                const totalGiB = Number(gpuTotalMiB) > 0 ? Number(gpuTotalMiB) / 1024 : 0;
+                const tightHyMt = isHyMt
+                    && (
+                        (Number.isFinite(weightGiB) && totalGiB > 0 && weightGiB > totalGiB * 0.95)
+                        || (Number.isFinite(nGpuLayers) && nGpuLayers > 0 && nGpuLayers <= 40)
+                    );
                 const hyPlan = llamaTuning.resolveLlamaParallelPlan({
                     llamaParallelMode: 'auto',
                     llamaSmartTranslateParallel: false,
@@ -1837,12 +1844,20 @@ async function resolveParallelPlanForModel(entry, opts, nGpuLayers) {
                     purpose: opts.parallelPurpose || 'mt',
                     afterAsr: opts.afterAsr === true && opts.vramHandoffReady !== true,
                     paramBillion: entry?.paramBillion,
+                    activeParamBillion: entry?.activeParamBillion,
+                    weightGiB: entry?.weightGiB,
+                    sizeBytes: entry?.sizeBytes,
+                    moe: entry?.moe === true,
+                    nCpuMoe: entry?.llamaServer?.nCpuMoe ?? entry?.nCpuMoe,
                     contextSize,
                     nGpuLayers,
                     gpuFreeMiB,
                     gpuTotalMiB,
+                    forceSingleSlot: tightHyMt || undefined,
                 });
-                const slots = Math.max(1, Math.min(cap, Number(hyPlan.slots) || 1));
+                const slots = tightHyMt
+                    ? 1
+                    : Math.max(1, Math.min(cap, Number(hyPlan.slots) || 1));
                 return { ...hyPlan, slots, clientConcurrency: slots };
             }
             const slots = Math.max(1, Math.min(cap, Number(plan.slots) || 1));
@@ -1930,7 +1945,10 @@ async function waitForGpuVramHeadroom(options = {}) {
 }
 
 async function releaseEngineGpuBeforeLlama(opts = {}) {
-    if (opts.afterAsr !== true) return { ok: false, skipped: true };
+    // afterAsr: explicit ASR→LLM handoff. forceReleaseGpu: defensive when VRAM is already tight.
+    if (opts.afterAsr !== true && opts.forceReleaseGpu !== true) {
+        return { ok: false, skipped: true };
+    }
     let url = String(opts.engineUrl || '').trim().replace(/\/+$/, '');
     if (!url) {
         try {
@@ -1940,7 +1958,7 @@ async function releaseEngineGpuBeforeLlama(opts = {}) {
     if (!url) return { ok: false, skipped: true, reason: 'no_engine_url' };
     try {
         const { releaseGpuMemory } = require('./engine-client');
-        const res = await releaseGpuMemory(url, { timeoutMs: 12000 });
+        const res = await releaseGpuMemory(url, { timeoutMs: 15000 });
         return { ok: !!res?.ok, data: res?.data, skipped: false };
     } catch (err) {
         return { ok: false, error: err?.message || String(err), skipped: false };
@@ -2070,63 +2088,95 @@ async function ensureLlamaServer(options = {}) {
         ?? entry?.llamaServer?.nGpuLayers
         ?? entry?.nGpuLayers,
     );
-    const preferNgl = llamaTuning.resolvePreferNgl({
-        moe: entry?.moe === true,
+    // Must pass activeParamBillion + nCpuMoe — otherwise sparse MoE (Hy-MT3 ~3B active)
+    // is treated like a dense 16GB load and preferNgl collapses to 20 on 10GB cards.
+    const preferNglInput = {
+        moe: entry?.moe === true || entry?.llamaServer?.moe === true,
         paramBillion: entry?.paramBillion,
+        activeParamBillion: entry?.activeParamBillion,
         weightGiB: entry?.weightGiB,
         sizeBytes: entry?.sizeBytes,
+        nCpuMoe: entry?.llamaServer?.nCpuMoe ?? entry?.nCpuMoe,
+        llamaServer: entry?.llamaServer,
         nGpuLayers: Number.isFinite(catalogNgl) ? catalogNgl : undefined,
         gpuFreeMiB: earlyGpuFreeMiB,
         gpuTotalMiB: earlyGpuTotalMiB,
-    });
-    const wantGpu = Math.max(0, Math.round(preferNgl));
+    };
+    const preferNgl = llamaTuning.resolvePreferNgl(preferNglInput);
+    let wantGpu = Math.max(0, Math.round(preferNgl));
     const rawContextSize = Number.isFinite(Number(opts.contextSize))
         ? Number(opts.contextSize)
         : (Number.isFinite(Number(entry?.contextSize)) ? Number(entry.contextSize) : 8192);
     const contextSize = llamaTuning.resolveLlamaContextSize({
+        ...preferNglInput,
         contextSize: rawContextSize,
-        moe: entry?.moe === true,
-        paramBillion: entry?.paramBillion,
-        weightGiB: entry?.weightGiB,
-        sizeBytes: entry?.sizeBytes,
-        gpuFreeMiB: earlyGpuFreeMiB,
-        gpuTotalMiB: earlyGpuTotalMiB,
     });
 
     let vramHandoffReady = false;
-    if (opts.afterAsr === true && wantGpu > 0) {
-        const minFreeMiB = Number.isFinite(Number(opts.minFreeVramMiB)) && Number(opts.minFreeVramMiB) > 0
-            ? Math.round(Number(opts.minFreeVramMiB))
-            : llamaTuning.estimateLlamaLoadMinFreeMiB({
-                paramBillion: entry?.paramBillion,
-                activeParamBillion: entry?.activeParamBillion,
-                weightGiB: entry?.weightGiB,
-                sizeBytes: entry?.sizeBytes,
-                moe: entry?.moe === true,
-                nCpuMoe: entry?.llamaServer?.nCpuMoe ?? entry?.nCpuMoe,
-                contextSize,
-            });
+    const handoffMinFreeMiB = Number.isFinite(Number(opts.minFreeVramMiB)) && Number(opts.minFreeVramMiB) > 0
+        ? Math.round(Number(opts.minFreeVramMiB))
+        : llamaTuning.estimateLlamaLoadMinFreeMiB({
+            paramBillion: entry?.paramBillion,
+            activeParamBillion: entry?.activeParamBillion,
+            weightGiB: entry?.weightGiB,
+            sizeBytes: entry?.sizeBytes,
+            moe: entry?.moe === true,
+            nCpuMoe: entry?.llamaServer?.nCpuMoe ?? entry?.nCpuMoe,
+            contextSize,
+        });
+    // Blank MT / posttask often forget afterAsr; still hand off when free VRAM cannot fit the GGUF.
+    const vramTooTightForLoad = wantGpu > 0
+        && Number.isFinite(earlyGpuFreeMiB)
+        && Number.isFinite(handoffMinFreeMiB)
+        && handoffMinFreeMiB > 0
+        && earlyGpuFreeMiB < handoffMinFreeMiB;
+    const needAsrVramHandoff = wantGpu > 0 && (opts.afterAsr === true || vramTooTightForLoad);
+    if (needAsrVramHandoff) {
+        const minFreeMiB = handoffMinFreeMiB;
+        const handoffWhy = opts.afterAsr === true ? 'after_asr' : 'vram_tight';
         sendProgress(opts.onProgress, {
             phase: 'starting',
             kind: 'server',
-            message: '识别刚结束，正在释放引擎 ASR 显存…',
+            message: handoffWhy === 'after_asr'
+                ? '识别刚结束，正在释放引擎 ASR 显存…'
+                : `GPU 空闲约 ${((Number(earlyGpuFreeMiB) || 0) / 1024).toFixed(1)} GB，偏紧；正在释放引擎 ASR 显存…`,
         });
-        const released = await releaseEngineGpuBeforeLlama(opts);
+        let released = await releaseEngineGpuBeforeLlama({
+            ...opts,
+            afterAsr: true,
+            forceReleaseGpu: handoffWhy === 'vram_tight',
+        });
         if (released.ok) {
             sendProgress(opts.onProgress, {
                 phase: 'starting',
                 kind: 'server',
                 message: '引擎 ASR 显存已释放，等待 GPU 就绪…',
             });
+        } else if (!released.skipped) {
+            // First release failed / timed out — one more try before thrashing into load.
+            const retry = await releaseEngineGpuBeforeLlama({
+                ...opts,
+                afterAsr: true,
+                forceReleaseGpu: true,
+            });
+            if (retry.ok) {
+                released = retry;
+                sendProgress(opts.onProgress, {
+                    phase: 'starting',
+                    kind: 'server',
+                    message: '引擎 ASR 显存已释放（重试），等待 GPU 就绪…',
+                });
+            }
         }
-        const waitTimeoutMs = released.ok ? 12000 : 20000;
+        const releaseOk = !!(released.ok);
+        const waitTimeoutMs = releaseOk ? 18000 : 28000;
         const headroom = await waitForGpuVramHeadroom({
             minFreeMiB,
             timeoutMs: opts.vramWaitTimeoutMs || waitTimeoutMs,
             signal: opts.signal,
             onProgress: opts.onProgress,
-            waitLabel: '识别刚结束，等待 GPU 显存释放',
-            progressNote: '识别刚结束，等待 GPU 显存释放…',
+            waitLabel: '等待 GPU 显存释放',
+            progressNote: '等待 GPU 显存释放（ASR→推理交接）…',
         });
         if (headroom.ok && Number.isFinite(headroom.gpuFreeMiB)) {
             vramHandoffReady = true;
@@ -2138,7 +2188,7 @@ async function ensureLlamaServer(options = {}) {
                     : `GPU 显存已就绪（空闲约 ${(headroom.gpuFreeMiB / 1024).toFixed(1)} GB）`,
             });
         } else if (headroom.code === 'timeout') {
-            // Still try parallel with measured free VRAM; may fall back to 1 slot.
+            // Still try; parallel may fall back to 1 slot / lower ngl.
             vramHandoffReady = true;
             sendProgress(opts.onProgress, {
                 phase: 'starting',
@@ -2152,12 +2202,15 @@ async function ensureLlamaServer(options = {}) {
         }
         const settleMs = llamaTuning.resolveLlamaHandoffSettleMs({
             headroomOk: !!(headroom.ok && Number.isFinite(headroom.gpuFreeMiB)),
-            releasedOk: !!released.ok,
+            releasedOk: releaseOk,
+            runtimeTag: resolveInstalledRuntimeTag(exe, llmFs.readRuntimeMeta()),
         });
         if (settleMs > 0) {
             await downloader.sleep(settleMs);
         }
     }
+    // Defensive handoff (vram_tight) should use the same stall / slot policy as afterAsr.
+    const effectiveAfterAsr = opts.afterAsr === true || needAsrVramHandoff;
 
     const minFreeForModel = Number.isFinite(Number(opts.minFreeVramMiB)) && Number(opts.minFreeVramMiB) > 0
         ? Math.round(Number(opts.minFreeVramMiB))
@@ -2174,7 +2227,6 @@ async function ensureLlamaServer(options = {}) {
     // Full GPU → partial only. CPU is added later only when autoCpuOnGpuBusy + real OOM + tight VRAM.
     const autoCpuOnGpuBusy = resolveAutoCpuOnGpuBusy(opts);
     let allowCpuFallback = wantGpu <= 0;
-    let nglAttempts = llamaTuning.buildLlamaNglAttempts(wantGpu, { allowCpuFallback });
     let oomWaitRetries = 0;
 
     let lastFail = { ok: false, error: 'llama-server 启动失败', code: 'spawn_failed' };
@@ -2186,10 +2238,32 @@ async function ensureLlamaServer(options = {}) {
             message: `推测解码已启用，但草稿模型「${specPlan.draftModelName}」尚未安装，将不使用`,
         });
     }
+    const runtimeMetaForSpawn = llmFs.readRuntimeMeta();
+    const installedRuntimeTag = resolveInstalledRuntimeTag(exe, runtimeMetaForSpawn);
+    const installedLlamaBackend = llamaTuning.normalizeLlamaBackend(
+        runtimeMetaForSpawn?.backend
+        || catalog.runtimeAccelFamily?.(
+            runtimeMetaForSpawn?.packageId || resolvePreferredRuntimeId(),
+        )
+        || '',
+    );
+    let systemRamGiB = null;
+    try {
+        systemRamGiB = Math.max(1, Math.round((Number(require('os').totalmem()) || 0) / (1024 ** 3)));
+    } catch (_) { /* ignore */ }
     const entryServerOpts = llamaTuning.resolveLlamaServerOptsFromEntry(entry, {
         gpuFreeMiB: earlyGpuFreeMiB,
         gpuTotalMiB: earlyGpuTotalMiB,
+        runtimeTag: installedRuntimeTag,
+        llamaBackend: installedLlamaBackend,
+        systemRamGiB,
     });
+    // Prefer the MoE-aware catalog resolve when it is higher than the early preferNgl.
+    const entryPreferNgl = Number(entryServerOpts.nGpuLayers);
+    if (Number.isFinite(entryPreferNgl) && entryPreferNgl > wantGpu) {
+        wantGpu = Math.max(0, Math.round(entryPreferNgl));
+    }
+    let nglAttempts = llamaTuning.buildLlamaNglAttempts(wantGpu, { allowCpuFallback });
     const specAttempts = (() => {
         if (specPlan.enabled && specPlan.specType === 'draft-mtp') {
             return [
@@ -2233,6 +2307,7 @@ async function ensureLlamaServer(options = {}) {
 
         const parallelPlan = await resolveParallelPlanForModel(entry, {
             ...opts,
+            afterAsr: effectiveAfterAsr,
             vramHandoffReady,
         }, nGpuLayers);
         // Catalog / Script-Mode MT (Murasaki): never bring up -np 2 — dual slots
@@ -2291,17 +2366,20 @@ async function ensureLlamaServer(options = {}) {
                         ? (specAttempt.specType || '')
                         : (entryServerOpts.specType || ''),
                     specDraftNMax: specAttempt.specDraftNMax || entryServerOpts.specDraftNMax,
-                    runtimeTag: resolveInstalledRuntimeTag(exe, llmFs.readRuntimeMeta()),
+                    runtimeTag: installedRuntimeTag
+                        || resolveInstalledRuntimeTag(exe, llmFs.readRuntimeMeta()),
+                    llamaBackend: installedLlamaBackend || entryServerOpts.llamaBackend,
+                    systemRamGiB,
                 });
 
                 const speculative = !!specAttempt.draftModelPath
                     || String(specAttempt.specType || '') === 'draft-mtp';
                 const gpuStallMs = llamaTuning.resolveLlamaGpuStallAfterMs({
                     nGpuLayers,
-                    afterAsr: opts.afterAsr === true,
+                    afterAsr: effectiveAfterAsr,
                     paramBillion: entry?.paramBillion,
                 });
-                const gpuTimeoutCap = opts.afterAsr === true ? 300000 : 240000;
+                const gpuTimeoutCap = effectiveAfterAsr ? 300000 : 240000;
                 const healthTimeoutMs = nGpuLayers > 0
                     ? Math.min(Number(opts.timeoutMs) || 240000, gpuTimeoutCap)
                     : (Number(opts.timeoutMs) || 180000);
@@ -2309,6 +2387,7 @@ async function ensureLlamaServer(options = {}) {
                 // Prefer engine-owned process when /v1/llm* is available (compute-ownership P1).
                 const engineLlmUrl = await resolveEngineLlmBaseUrl(opts);
                 if (engineLlmUrl) {
+                    const llmClient = require('./engine-llm-client');
                     await stopLlamaServerAsync();
                     sendProgress(opts.onProgress, {
                         phase: 'starting',
@@ -2316,8 +2395,17 @@ async function ensureLlamaServer(options = {}) {
                         message: `引擎托管启动 llama-server（${entry.name} · ${modeLabel}）…`,
                     });
                     let ens;
+                    let ensureProgressTimer = null;
                     try {
-                        ens = await require('./engine-llm-client').ensureLlm(engineLlmUrl, {
+                        // Engine ensure is a long blocking HTTP call with no SSE; keep UI alive.
+                        ensureProgressTimer = setInterval(() => {
+                            sendProgress(opts.onProgress, {
+                                phase: 'starting',
+                                kind: 'server',
+                                message: '正在加载模型到内存…',
+                            });
+                        }, 3000);
+                        ens = await llmClient.ensureLlm(engineLlmUrl, {
                             modelId: entry.id,
                             exePath: exe,
                             args,
@@ -2337,7 +2425,17 @@ async function ensureLlamaServer(options = {}) {
                             error: err?.message || String(err),
                             code: 'engine_llm_ensure_failed',
                         };
+                        lastHealthy = {
+                            ok: false,
+                            error: lastFail.error,
+                            code: lastFail.code,
+                        };
                         continue;
+                    } finally {
+                        if (ensureProgressTimer) {
+                            clearInterval(ensureProgressTimer);
+                            ensureProgressTimer = null;
+                        }
                     }
                     const payload = ens?.data && typeof ens.data === 'object' ? ens.data : ens;
                     if (ens?.ok && payload?.ok) {
@@ -2375,18 +2473,43 @@ async function ensureLlamaServer(options = {}) {
                             via: 'engine',
                         };
                     }
-                    if (payload?.logTail) lastServerLogTail = String(payload.logTail);
                     lastFail = {
-                        ok: false,
-                        error: payload?.error || ens?.error || '引擎启动 llama-server 失败',
-                        code: payload?.code || ens?.code || 'engine_llm_ensure_failed',
+                        ...llmClient.normalizeEngineEnsureFailure(ens),
+                        nGpuLayers,
+                        parallelSlots,
+                        speculative,
                     };
+                    if (lastFail.logTail) lastServerLogTail = String(lastFail.logTail);
+                    lastHealthy = {
+                        ok: false,
+                        error: lastFail.error,
+                        code: lastFail.code,
+                    };
+                    sendProgress(opts.onProgress, {
+                        phase: 'starting',
+                        kind: 'server',
+                        message: `引擎启动失败：${lastFail.error}`,
+                    });
                     if (
                         ens?.code === 'network'
-                        || payload?.code === 'exe_rejected'
-                        || payload?.code === 'exe_missing'
+                        || lastFail.code === 'exe_rejected'
+                        || lastFail.code === 'exe_missing'
                     ) {
                         engineLlmSupportedCache = false;
+                    }
+                    // Structured engine spawn/health failure: do not load the same model again locally.
+                    if (!llmClient.shouldFallbackLocalAfterEngineEnsure(ens)) {
+                        if (
+                            (specAttempt.draftModelPath || String(specAttempt.specType || '') === 'draft-mtp')
+                            && s + 1 < specAttempts.length
+                        ) {
+                            sendProgress(opts.onProgress, {
+                                phase: 'starting',
+                                kind: 'server',
+                                message: '推测解码启动失败，回退为常规模式…',
+                            });
+                        }
+                        continue;
                     }
                 }
 
@@ -2571,7 +2694,7 @@ async function ensureLlamaServer(options = {}) {
             });
             await waitForGpuVramHeadroom({
                 minFreeMiB: minFreeForModel,
-                timeoutMs: opts.afterAsr === true ? 45000 : 30000,
+                timeoutMs: effectiveAfterAsr ? 45000 : 30000,
                 pollMs: 400,
                 onProgress: opts.onProgress,
                 signal: opts.signal,
@@ -2580,7 +2703,7 @@ async function ensureLlamaServer(options = {}) {
             });
             sameNglRetries = 0;
             i -= 1;
-            await downloader.sleep(opts.afterAsr === true ? 2000 : 1000);
+            await downloader.sleep(effectiveAfterAsr ? 2000 : 1000);
             continue;
         }
 
@@ -2607,7 +2730,7 @@ async function ensureLlamaServer(options = {}) {
                     ? `${modeLabel} 未就绪（空闲约 ${(freeMiB / 1024).toFixed(1)} GB），同档重试…`
                     : `${modeLabel} 未就绪，同档重试…`,
             });
-            await downloader.sleep(opts.afterAsr === true ? 3500 : 1500);
+            await downloader.sleep(effectiveAfterAsr ? 3500 : 1500);
             continue;
         }
 
@@ -2623,7 +2746,7 @@ async function ensureLlamaServer(options = {}) {
             });
             await downloader.sleep(
                 nGpuLayers > 0
-                    ? (opts.afterAsr === true ? 3500 : 1500)
+                    ? (effectiveAfterAsr ? 3500 : 1500)
                     : 800,
             );
         } else if (decision.action === 'fail' || !allowCpuFallback) {

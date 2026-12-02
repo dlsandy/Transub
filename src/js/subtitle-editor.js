@@ -451,13 +451,18 @@
         }
         const o = t.path,
             l = t.pairPath,
-            c = a.path;
+            c = a.path,
+            // Media-named merge often overwrites the primary track; never delete that path.
+            u = typeof O.filterSourcePathsForDeleteAfterMerge == "function" ? O.filterSourcePathsForDeleteAfterMerge([o, l], c) : [o, l].filter(Boolean).filter(m => m !== c);
+        if (!u.length) {
+            d(`\u5DF2\u5BFC\u51FA\u53CC\u8BED\uFF1A${G(c)}`, "ok");
+            return
+        }
         if (await ie("\u5408\u5E76\u540E\u662F\u5426\u5220\u9664\u6E90\u5B57\u5E55\u6587\u4EF6\uFF1F", {
                 title: "\u5220\u9664\u6E90\u5B57\u5E55",
                 detail: `\u5DF2\u5BFC\u51FA\uFF1A${G(c)}
 \u5C06\u5220\u9664\uFF1A
-\xB7 ${G(o)}
-\xB7 ${G(l)}
+${u.map(m => `\xB7 ${G(m)}`).join("\n")}
 
 \u9009\u62E9\u300C\u5220\u9664\u300D\u540E\u4E0D\u53EF\u6062\u590D\uFF08\u5C06\u6253\u5F00\u5408\u5E76\u540E\u7684\u53CC\u8BED\u6587\u4EF6\uFF09\u3002`,
                 okLabel: "\u5220\u9664",
@@ -465,13 +470,13 @@
                 type: "warning"
             }) && p?.transubDeleteSubtitleFiles) {
             const m = await p.transubDeleteSubtitleFiles({
-                paths: [o, l].filter(Boolean)
+                paths: u
             });
             if (!m?.ok) {
                 d(`\u5DF2\u5BFC\u51FA\u53CC\u8BED\uFF0C\u4F46\u5220\u9664\u6E90\u6587\u4EF6\u5931\u8D25\uFF1A${m?.error||"\u672A\u77E5\u9519\u8BEF"}`, "err");
                 return
             }
-            rn(), t.dirty = !1, t.pairDirty = !1, c && c !== o ? (await mn(c, t.videoPath), d(`\u5DF2\u5BFC\u51FA\u5E76\u5220\u9664\u6E90\u6587\u4EF6\uFF1A${G(c)}`, "ok")) : d(`\u5DF2\u5BFC\u51FA\u53CC\u8BED\u5E76\u5220\u9664\u6E90\u6587\u4EF6\uFF1A${G(c)}`, "ok");
+            rn(), t.dirty = !1, t.pairDirty = !1, c && (await mn(c, t.videoPath)), d(`\u5DF2\u5BFC\u51FA\u5E76\u5220\u9664\u6E90\u6587\u4EF6\uFF1A${G(c)}`, "ok");
             return
         }
         d(`\u5DF2\u5BFC\u51FA\u53CC\u8BED\uFF1A${G(a.path)}`, "ok")
@@ -5170,7 +5175,7 @@ ${t.dualLineOrder||""}`;
             // 规则修复后：超长句按设置字数阈值做静音分割（需关联视频）
             try {
                 const silenceApi = T.TransubSubtitleQcSilence;
-                let maxChars = silenceApi?.DEFAULT_QC_SILENCE_SPLIT_CHARS ?? 15;
+                let maxChars = silenceApi?.DEFAULT_QC_SILENCE_SPLIT_CHARS ?? 22;
                 try {
                     const optsRes = await p?.transWithAiGetOptions?.();
                     if (optsRes?.ok !== false && optsRes?.options) {

@@ -37,7 +37,17 @@ assert mt100 >= 95, mt100
 assert 95 <= polish <= 97, polish
 assert 97 <= save <= 98, save
 assert 98 <= qc <= 100, qc
-print("ok", asr, repair, asr_cleanup, polish, mt0, mt50, mt100, save, qc)
+
+# Dynamic bands: heavy MT shrinks ASR band when progressBands provided.
+heavy = {"asrLo": 5, "asrHi": 20, "mtLoadLo": 20, "mtLoadHi": 25, "mtWorkLo": 25, "mtHi": 95,
+         "sourceCleanupLo": 17, "sourceCleanupHi": 20, "polishLo": 95, "polishHi": 97,
+         "saveLo": 97, "saveHi": 98, "qcLo": 98, "qcHi": 100, "prepHi": 5, "hasMt": True}
+asr_h = remap_job_progress("translate_mt", {"stage": "transcribe", "percent": 100}, heavy)["percent"]
+mt0_h = remap_job_progress("translate_mt", {"stage": "translate", "percent": 0}, heavy)["percent"]
+assert asr_h == 20, asr_h
+assert mt0_h == 20, mt0_h
+assert asr_h < asr, (asr_h, asr)
+print("ok", asr, repair, asr_cleanup, polish, mt0, mt50, mt100, save, qc, asr_h, mt0_h)
 `;
         const res = spawnSync(py, ['-c', script], {
             encoding: 'utf8',

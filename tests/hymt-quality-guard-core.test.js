@@ -76,6 +76,13 @@ describe('hymt-quality-guard-core', () => {
         assert.ok(hit.severity === 'wrong' || hit.severity === 'both');
     });
 
+    it('collectHyMtQualityRetryIndexes skips on speed profile', () => {
+        const src = [{ index: 0, text: 'まだ何も答えられない' }];
+        const zh = [{ index: 0, text: '…' }];
+        const empty = qg.collectHyMtQualityRetryIndexes(src, zh, { perfProfile: 'speed' });
+        assert.deepStrictEqual(empty.indexes, []);
+    });
+
     it('collectHyMtQualityRetryIndexes skips moan blanks and credit lines', () => {
         const src = [
             { index: 1, text: 'うちの会社さ' },
@@ -96,8 +103,42 @@ describe('hymt-quality-guard-core', () => {
         assert.ok(!indexes.includes(4), 'faithful greeting should pass');
     });
 
+    it('flags SFX JA mistranslated as nickname 酱; Hy-MT3 soft can retry it', () => {
+        const hit = qg.assessHyMtCueQuality('ぺちゃぺ酱', 'ぺちゃぺちゃ');
+        assert.strictEqual(hit.ok, false);
+        assert.ok(hit.reasons.includes('topic_miss'), hit.reasons.join(','));
+        assert.strictEqual(hit.severity, 'wrong');
+
+        const src = [{ index: 7, text: 'ぺちゃぺちゃ' }];
+        const zh = [{ index: 7, text: 'ぺちゃぺ酱' }];
+        const softSkip = qg.collectHyMtQualityRetryIndexes(src, zh, {
+            softHyMt: true,
+            contentProfile: 'av_soft',
+        });
+        assert.deepStrictEqual(softSkip.indexes, [], 'Hy-MT2 soft skips pure wrong');
+        const mt3 = qg.collectHyMtQualityRetryIndexes(src, zh, {
+            softHyMt: true,
+            contentProfile: 'av_soft',
+            hyMt3QualityRetry: true,
+        });
+        assert.deepStrictEqual(mt3.indexes, [7]);
+    });
+
     it('qualityRetryHint distinguishes miss vs wrong', () => {
         assert.match(qg.qualityRetryHint({ qualityReasons: ['blank'] }), /完整译出|重译/);
         assert.match(qg.qualityRetryHint({ qualityReasons: ['plot_invent'] }), /字面|臆造|重译/);
+        // Hy-MT3: oral complete semantics (not stiff 字面完整).
+        assert.match(
+            qg.qualityRetryHint({ qualityReasons: ['blank'], hyMt3QualityRetry: true }),
+            /口语短句|重译/,
+        );
+        assert.match(
+            qg.qualityRetryHint({ qualityReasons: ['plot_invent'], hyMt3QualityRetry: true }),
+            /口语短句|语义完整|臆造/,
+        );
+        assert.doesNotMatch(
+            qg.qualityRetryHint({ qualityReasons: ['plot_invent'], hyMt3QualityRetry: true }),
+            /字面完整/,
+        );
     });
 });

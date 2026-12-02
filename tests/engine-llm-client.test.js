@@ -4,6 +4,8 @@ const {
     engineSupportsLlmServer,
     getLlmHealth,
     ensureLlm,
+    shouldFallbackLocalAfterEngineEnsure,
+    normalizeEngineEnsureFailure,
     stopLlm,
     scheduleLlmIdleStop,
 } = require('../electron/engine-llm-client');
@@ -122,5 +124,52 @@ describe('engine-llm-client', () => {
         } finally {
             server.close();
         }
+    });
+
+    it('falls back to local only for transport / missing-route ensure failures', () => {
+        assert.strictEqual(shouldFallbackLocalAfterEngineEnsure({
+            ok: false,
+            code: 'network',
+            status: 0,
+            data: null,
+        }), true);
+        assert.strictEqual(shouldFallbackLocalAfterEngineEnsure({
+            ok: false,
+            status: 404,
+            data: { ok: false, code: 'not_found' },
+        }), true);
+        assert.strictEqual(shouldFallbackLocalAfterEngineEnsure({
+            ok: false,
+            status: 400,
+            data: { ok: false, code: 'server_exited', error: 'llama-server 已退出（code 1）' },
+        }), false);
+        assert.strictEqual(shouldFallbackLocalAfterEngineEnsure({
+            ok: false,
+            status: 400,
+            data: { ok: false, code: 'gpu_load_stalled', error: 'GPU 模型加载停滞' },
+        }), false);
+        assert.strictEqual(shouldFallbackLocalAfterEngineEnsure({
+            ok: false,
+            code: 'timeout',
+            status: 0,
+            data: null,
+        }), false);
+    });
+
+    it('normalizes engine ensure failure payload for UI / ngl fallback', () => {
+        const fail = normalizeEngineEnsureFailure({
+            ok: false,
+            status: 400,
+            data: {
+                ok: false,
+                code: 'server_timeout',
+                error: '启动超时：模型加载过久或运行时异常',
+                logTail: 'cuda init…',
+            },
+        });
+        assert.strictEqual(fail.ok, false);
+        assert.strictEqual(fail.code, 'server_timeout');
+        assert.match(fail.error, /启动超时/);
+        assert.strictEqual(fail.logTail, 'cuda init…');
     });
 });

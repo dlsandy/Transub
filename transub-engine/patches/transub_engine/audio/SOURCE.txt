@@ -1,0 +1,16 @@
+Transub engine runtime patches (vocal separator Hub resilience).
+
+Files under this tree are copied into:
+  transub-engine/runtime/Lib/site-packages/transub_engine/audio/
+
+When updating, copy hf_hub_resilience.py and vocal_separator_backends.py from here
+into site-packages (or reinstall engine wheel that bundles the same changes).
+
+Also merge preprocess.py change in site-packages: Mini-BS outer chunk cap via
+``mini_bs_outer_chunk_cap_minutes()`` (VRAM-aware; default ≤15 min on 10 GiB).
+
+Purpose: retry mirror 503/5xx with backoff; fall back to https://huggingface.co;
+Mel-Band seeds ep_3005 ckpt + application_data yaml (jsDelivr mirror); short connect
+timeouts on ghproxy;
+Mini-BS CUDA OOM ladder (fp32 default; fp16 opt-in via TRANSUB_MINI_BS_FP16=1; ≤90s tiles on 10–11 GiB, 30–90s retries,
+18M/8M Hub on GPU before tiled CPU; skip whole-file CPU on ≤11 GiB by default).

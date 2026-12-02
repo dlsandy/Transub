@@ -311,7 +311,7 @@ describe('TransubBatchJobProgress', () => {
             total: 2,
             itemStage: 'transcribe',
             itemProgress: 12,
-            itemDetail: '原文提取中…',
+            itemDetail: '原文听写中…',
         });
         assert.strictEqual(state.activePath, 'F:/b.mp4');
         assert.strictEqual(state.itemStage, 'transcribe');

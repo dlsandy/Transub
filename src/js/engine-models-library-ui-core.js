@@ -19,6 +19,11 @@
         const els = d.els || {};
         const state = d.state || {};
         const engineModelsUi = d.engineModelsUi || {};
+        const engineModelsSeries = d.engineModelsSeries
+            || (global && global.TransubEngineModelsSeries)
+            || (typeof require === 'function'
+                ? (() => { try { return require('./engine-models-series-core.js'); } catch (_) { return {}; } })()
+                : {});
         const esc = d.esc || ((s) => String(s == null ? '' : s));
         const uiTf = d.uiTf || ((s) => s);
         const navigatorRef = d.navigator || (typeof navigator !== 'undefined' ? navigator : { deviceMemory: 0 });
@@ -77,12 +82,36 @@
         let engineModelsFilter = 'all';
         let engineModelsStatusFilter = 'all';
         let engineModelsSearchQuery = '';
+        /** Default 精简：推荐 / 已装 / 本机可跑；筛选或搜索时强制展开。 */
+        let engineModelsCompactMode = true;
+        /** @type {Map<string, string>} seriesKey → selected model id */
+        const seriesSelectedModelIds = new Map();
+        let seriesListBindingsReady = false;
 
         function getEngineModelsFilter() { return engineModelsFilter; }
         function getEngineModelsStatusFilter() { return engineModelsStatusFilter; }
         function getEngineModelsSearchQuery() { return engineModelsSearchQuery; }
         function setEngineModelsSearchQuery(next) {
             engineModelsSearchQuery = String(next || '');
+        }
+        function getEngineModelsCompactMode() { return engineModelsCompactMode; }
+        function setEngineModelsCompactMode(next) {
+            engineModelsCompactMode = next !== false;
+            syncEngineModelsCompactBtn();
+            renderEngineModelsCards();
+        }
+        function syncEngineModelsCompactBtn() {
+            const btn = els.engineModelsCompactBtn;
+            if (!btn) return;
+            const forceAll = !!String(engineModelsSearchQuery || '').trim()
+                || engineModelsStatusFilter !== 'all';
+            btn.classList.toggle('is-on', engineModelsCompactMode && !forceAll);
+            btn.setAttribute('aria-pressed', (engineModelsCompactMode && !forceAll) ? 'true' : 'false');
+            btn.title = engineModelsCompactMode
+                ? '精简视图：优先显示推荐、已装与本机可跑系列（点此查看全部）'
+                : '已显示全部系列（点此回到精简）';
+            const label = btn.querySelector('.models-compact-btn-label');
+            if (label) label.textContent = (engineModelsCompactMode && !forceAll) ? '精简' : '全部';
         }
 
 function engineModelsLibraryBusyHint() {
@@ -273,16 +302,36 @@ function filteredEnginePickItems() {
 
 function syncEngineModelPickSummary() {
     const total = getCachedEnginePickCatalog().length;
-    const visible = filteredEnginePickItems().length;
+    const visibleItems = filteredEnginePickItems();
+    const visible = visibleItems.length;
+    let seriesCount = 0;
+    if (total && engineModelsSeries.groupPickItemsIntoSeries) {
+        try {
+            seriesCount = engineModelsSeries.groupPickItemsIntoSeries(visibleItems).length;
+        } catch (_) {
+            seriesCount = 0;
+        }
+    }
     if (els.engineModelsSummary) {
-        els.engineModelsSummary.textContent = engineModelsUi.formatModelsSummary
-            ? engineModelsUi.formatModelsSummary({ total, visible })
-            : (!total ? '检测引擎后显示' : (visible === total
-                ? uiTf('共 {total} 个模型', { total })
-                : uiTf('显示 {visible} / {total}', { visible, total })));
+        if (!total) {
+            els.engineModelsSummary.textContent = '检测引擎后显示';
+        } else if (seriesCount > 0 && seriesCount < visible) {
+            els.engineModelsSummary.textContent = visible === total
+                ? uiTf('{series} 系列 · {total} 个型号', { series: seriesCount, total })
+                : uiTf('显示 {series} 系列（{visible}/{total} 型号）', {
+                    series: seriesCount, visible, total,
+                });
+        } else {
+            els.engineModelsSummary.textContent = engineModelsUi.formatModelsSummary
+                ? engineModelsUi.formatModelsSummary({ total, visible })
+                : (visible === total
+                    ? uiTf('共 {total} 个模型', { total })
+                    : uiTf('显示 {visible} / {total}', { visible, total }));
+        }
     }
     syncEngineModelsFilterCounts();
     syncEngineModelsLibraryTabSummary();
+    syncEngineModelsCompactBtn();
     if (els.engineModelsSelectedHint) {
         const llmCount = getCachedEnginePickCatalog().filter((m) => m.group === 'llm').length;
         const llmHint = llmCount
@@ -291,8 +340,8 @@ function syncEngineModelPickSummary() {
                 : uiTf('LLM 推理翻译 {n} 个（轻量档；解锁 Pro 可浏览全部）', { n: llmCount }))
             : '';
         els.engineModelsSelectedHint.textContent = llmHint
-            ? uiTf('点卡片「下载」获取模型 · {llmHint} · 选用请在「设置 → 运行环境」中指定', { llmHint })
-            : '点卡片「下载」获取模型 · 选用请在「设置 → 运行环境」中指定';
+            ? uiTf('同系列已合并为一张卡 · 点变体后「下载」· {llmHint} · 选用在「设置 → 运行环境」', { llmHint })
+            : '同系列已合并为一张卡；先选变体再「下载」。选用请在「设置 → 运行环境」中指定';
         els.engineModelsSelectedHint.classList.remove('is-ok');
     }
 }
@@ -509,9 +558,203 @@ function renderEngineModelsList(models, managedStatusCatalog = null) {
     renderEngineModelsCards();
 }
 
+function resolveHardwareBudgetForCards() {
+    try {
+        const raw = getHardwareBudget() || {};
+        const sys = Number(raw.systemMemoryGb);
+        const vram = Number(raw.vramGb);
+        const fromNav = (() => {
+            try {
+                const n = Number(navigatorRef.deviceMemory);
+                return Number.isFinite(n) && n > 0 ? n : 0;
+            } catch (_) {
+                return 0;
+            }
+        })();
+        return {
+            systemMemoryGb: (Number.isFinite(sys) && sys > 0 ? sys : fromNav) || 0,
+            vramGb: Number.isFinite(vram) && vram > 0 ? vram : 0,
+        };
+    } catch (_) {
+        return { systemMemoryGb: 0, vramGb: 0 };
+    }
+}
+
+function ensureEngineModelsSeriesListBindings() {
+    const listEl = els.engineModelsList;
+    if (!listEl || seriesListBindingsReady) return;
+    seriesListBindingsReady = true;
+    listEl.addEventListener('click', (event) => {
+        const actionEl = event.target.closest?.('[data-series-action]');
+        if (!actionEl || !listEl.contains(actionEl)) return;
+        const action = actionEl.getAttribute('data-series-action');
+        if (action === 'show-all') {
+            setEngineModelsCompactMode(false);
+            return;
+        }
+        if (action === 'select-variant') {
+            const seriesKey = String(actionEl.getAttribute('data-series-key') || '').trim();
+            const modelId = String(actionEl.getAttribute('data-model-id') || '').trim();
+            if (!seriesKey || !modelId) return;
+            seriesSelectedModelIds.set(seriesKey, modelId);
+            syncFilmSeparatorBackendFromLibrarySelection(seriesKey, modelId);
+            renderEngineModelsCards();
+        }
+    });
+    listEl.addEventListener('change', (event) => {
+        const sel = event.target.closest?.('select[data-series-quant]');
+        if (!sel || !listEl.contains(sel)) return;
+        const seriesKey = String(sel.getAttribute('data-series-key') || '').trim();
+        const modelId = String(sel.value || '').trim();
+        if (!seriesKey || !modelId) return;
+        seriesSelectedModelIds.set(seriesKey, modelId);
+        renderEngineModelsCards();
+    });
+}
+
+function buildEngineModelSeriesCardHtml(series, hwBudget) {
+    const preferredId = seriesSelectedModelIds.get(series.key) || '';
+    const resolved = engineModelsSeries.resolveSelectedModelForSeries
+        ? engineModelsSeries.resolveSelectedModelForSeries(series, preferredId)
+        : { selected: series.items?.[0] || null, selectedId: series.items?.[0]?.id || '', variant: null };
+    const item = resolved.selected || series.items?.[0];
+    if (!item) return '';
+    if (resolved.selectedId) seriesSelectedModelIds.set(series.key, resolved.selectedId);
+
+    const badges = [];
+    const ramHint = String(item.ramHint || '').trim()
+        || (engineModelsUi.resolvePickItemRamHint
+            ? engineModelsUi.resolvePickItemRamHint(item)
+            : '');
+    const fit = engineModelsUi.classifyHardwareFit
+        ? engineModelsUi.classifyHardwareFit({ ...item, ramHint }, hwBudget)
+        : { level: 'unknown', label: '', badgeClass: '', cardClass: '' };
+    if (series.recommended || item.recommended) {
+        badges.push('<span class="engine-model-badge is-rec">推荐</span>');
+    }
+    if (series.items.some((x) => x.id === 'whisperseg-asmr')) {
+        badges.push('<span class="engine-model-badge is-rec">必装</span>');
+    }
+    if (series.experimental) badges.push('<span class="engine-model-badge is-lab">实验</span>');
+    if (item.translateOnly) badges.push('<span class="engine-model-badge is-warn">仅译中</span>');
+    else if (item.freePipelineTranslate) badges.push('<span class="engine-model-badge is-ok">轻量</span>');
+    if (item.proScale) badges.push('<span class="engine-model-badge is-use">Pro</span>');
+    if (item.shipped && item.installed) badges.push('<span class="engine-model-badge is-ok">内置</span>');
+    else if (series.installedCount > 0) {
+        badges.push(
+            series.totalCount > 1
+                ? `<span class="engine-model-badge is-ok">已装 ${series.installedCount}/${series.totalCount}</span>`
+                : '<span class="engine-model-badge is-ok">已下载</span>',
+        );
+    } else if (series.incompleteCount > 0 || item.incomplete) {
+        badges.push('<span class="engine-model-badge is-warn">不完整</span>');
+    }
+    badges.push(`<span class="engine-model-badge">${esc(engineModelGroupLabel(item.group || series.group))}</span>`);
+
+    const fitBadge = (fit.label && fit.badgeClass)
+        ? `<span class="engine-model-badge engine-model-fit-inline ${fit.badgeClass}" title="相对本机内存/显存：${esc(fit.label)}">${esc(fit.label)}</span>`
+        : '';
+    const subParts = [item.id, item.sizeHint];
+    if (item.paramBillion) subParts.push(`${item.paramBillion}B`);
+    const sub = subParts.filter(Boolean).join(' · ');
+    const managedManual = item.source === 'managed'
+        || item.source === 'sakura'
+        || item.source === 'lab'
+        || isManagedLlmDownloadId(item.id, item.source);
+    const hubManual = !managedManual && canManualEngineHubDownload(item);
+    const showDelete = engineModelsUi.canShowDeleteButtonForPickItem
+        ? engineModelsUi.canShowDeleteButtonForPickItem(item, { demucsModelId: ENGINE_DEMUCS_MODEL_ID })
+        : ((item.installed || item.incomplete) && !item.shipped && item.id !== ENGINE_DEMUCS_MODEL_ID);
+    const mutateBlocked = getEngineModelsBusy() || getEngineModelsBrowseOnly();
+    const mutateTitle = getEngineModelsBrowseOnly() ? explainEngineModelsMutateBlocked() : '';
+    const cardFitClass = fit.cardClass ? ` ${fit.cardClass}` : '';
+
+    const variants = Array.isArray(series.variants) ? series.variants : [];
+    const activeVariantKey = resolved.variant?.key
+        || (engineModelsSeries.quantFamilyKey ? engineModelsSeries.quantFamilyKey(item) : item.id);
+    let variantsHtml = '';
+    if (variants.length > 1 || (variants[0] && variants[0].items.length > 1)) {
+        const chips = variants.map((variant) => {
+            const chipSelectedId = engineModelsSeries.pickDefaultModelId
+                ? engineModelsSeries.pickDefaultModelId(
+                    variant.items,
+                    variant.items.some((x) => x.id === item.id) ? item.id : '',
+                )
+                : variant.items[0]?.id;
+            const isOn = variant.key === activeVariantKey
+                || variant.items.some((x) => x.id === item.id);
+            const anyInstalled = variant.items.some((x) => x.installed && !x.incomplete);
+            return `<button type="button" class="engine-model-variant-chip${isOn ? ' is-on' : ''}${anyInstalled ? ' is-installed' : ''}" data-series-action="select-variant" data-series-key="${esc(series.key)}" data-model-id="${esc(chipSelectedId || '')}" aria-pressed="${isOn ? 'true' : 'false'}">${esc(variant.label)}${anyInstalled ? '<span class="engine-model-variant-dot" aria-hidden="true"></span>' : ''}</button>`;
+        }).join('');
+        const activeVariant = variants.find((v) => v.key === activeVariantKey) || variants[0];
+        let quantHtml = '';
+        if (activeVariant && activeVariant.items.length > 1) {
+            const opts = activeVariant.items.map((q) => {
+                const qLabel = engineModelsSeries.quantLabelForItem
+                    ? engineModelsSeries.quantLabelForItem(q)
+                    : q.id;
+                const mark = q.installed && !q.incomplete ? ' ✓' : (q.incomplete ? ' !' : '');
+                return `<option value="${esc(q.id)}" ${q.id === item.id ? 'selected' : ''}>${esc(qLabel)}${mark}</option>`;
+            }).join('');
+            quantHtml = `<div class="engine-model-quant-field"><span class="engine-model-quant-label">量化</span><select class="engine-model-quant-select" data-series-quant data-series-key="${esc(series.key)}" aria-label="选择量化">${opts}</select></div>`;
+        }
+        variantsHtml = `
+            <div class="engine-model-variants">
+                <div class="engine-model-variants-row">
+                    <span class="engine-model-variants-kicker">型号</span>
+                    <div class="engine-model-variant-chips" role="group" aria-label="型号">${chips}</div>
+                </div>
+                ${quantHtml}
+            </div>`;
+    }
+
+    const title = series.totalCount > 1
+        ? series.label
+        : (item.name || series.label || item.id);
+    const note = item.note
+        ? `<p class="engine-model-card-note">${esc(item.note)}</p>`
+        : '';
+
+    return `
+        <article class="engine-model-card engine-model-series-card${cardFitClass}" data-series-key="${esc(series.key)}" data-model-id="${esc(item.id)}" data-installed="${item.installed ? '1' : '0'}" data-source="${esc(item.source || 'engine')}" data-fit="${esc(fit.level || 'unknown')}">
+            <div class="engine-model-card-top">
+                <div>
+                    <div class="engine-model-card-title-row">
+                        <div class="engine-model-card-title">${esc(title)}</div>
+                        ${fitBadge}
+                    </div>
+                    <div class="engine-model-card-sub">${esc(sub)}</div>
+                    ${ramHint ? `<div class="engine-model-card-ram">${esc(ramHint)}</div>` : ''}
+                </div>
+                <div class="engine-model-card-badges">${badges.join('')}</div>
+            </div>
+            ${variantsHtml}
+            ${note}
+            <div class="engine-model-card-actions">
+                <div class="engine-model-card-actions-main">
+                    <button type="button" class="btn btn-primary" data-model-action="download" data-model-id="${esc(item.id)}" ${mutateBlocked ? 'disabled' : ''} title="${esc(mutateTitle)}">
+                        ${item.id === ENGINE_DEMUCS_MODEL_ID && item.incomplete
+                            ? '补齐 CUDA PyTorch'
+                            : (item.installed ? '重新下载' : '下载')}
+                    </button>
+                    ${managedManual
+                        ? `<button type="button" class="btn" data-model-action="manual" data-model-id="${esc(item.id)}" ${getEngineModelsBusy() ? 'disabled' : ''} title="浏览器下载 GGUF 后放到指定目录">手动下载</button>`
+                        : (hubManual
+                            ? `<button type="button" class="btn" data-model-action="manual-hub" data-model-id="${esc(item.id)}" ${getEngineModelsBusy() ? 'disabled' : ''} title="浏览器打开仓库页，按说明放到引擎 models 目录">手动下载</button>`
+                            : '')}
+                </div>
+                ${showDelete
+                    ? `<button type="button" class="btn btn-danger" data-model-action="delete" data-model-id="${esc(item.id)}" ${mutateBlocked ? 'disabled' : ''} title="${esc(mutateTitle || '删除本机已下载文件')}">删除</button>`
+                    : ''}
+            </div>
+        </article>`;
+}
+
 function renderEngineModelsCards() {
     const listEl = els.engineModelsList;
     if (!listEl) return;
+    ensureEngineModelsSeriesListBindings();
+    syncEngineModelsCompactBtn();
     const items = filteredEnginePickItems();
     if (!getCachedEnginePickCatalog().length) {
         listEl.innerHTML = `
@@ -544,101 +787,44 @@ function renderEngineModelsCards() {
         syncEngineModelPickSummary();
         return;
     }
-    const hwBudget = (() => {
-        try {
-            const raw = getHardwareBudget() || {};
-            const sys = Number(raw.systemMemoryGb);
-            const vram = Number(raw.vramGb);
-            const fromNav = (() => {
-                try {
-                    const n = Number(navigatorRef.deviceMemory);
-                    return Number.isFinite(n) && n > 0 ? n : 0;
-                } catch (_) {
-                    return 0;
-                }
-            })();
-            return {
-                systemMemoryGb: (Number.isFinite(sys) && sys > 0 ? sys : fromNav) || 0,
-                vramGb: Number.isFinite(vram) && vram > 0 ? vram : 0,
-            };
-        } catch (_) {
-            return { systemMemoryGb: 0, vramGb: 0 };
-        }
-    })();
-    listEl.innerHTML = items.map((item) => {
-        const badges = [];
-        const ramHint = String(item.ramHint || '').trim()
-            || (engineModelsUi.resolvePickItemRamHint
-                ? engineModelsUi.resolvePickItemRamHint(item)
-                : '');
-        const fit = engineModelsUi.classifyHardwareFit
-            ? engineModelsUi.classifyHardwareFit({ ...item, ramHint }, hwBudget)
-            : { level: 'unknown', label: '', badgeClass: '', cardClass: '' };
-        if (item.recommended) badges.push('<span class="engine-model-badge is-rec">推荐</span>');
-        if (item.id === 'whisperseg-asmr') badges.push('<span class="engine-model-badge is-rec">必装</span>');
-        if (item.experimental || item.lab || item.source === 'lab') {
-            badges.push('<span class="engine-model-badge is-lab">实验</span>');
-        }
-        if (item.translateOnly) badges.push('<span class="engine-model-badge is-warn">仅译中</span>');
-        else if (item.freePipelineTranslate) badges.push('<span class="engine-model-badge is-ok">轻量</span>');
-        if (item.proScale) badges.push('<span class="engine-model-badge is-use">Pro</span>');
-        if (item.shipped && item.installed) badges.push('<span class="engine-model-badge is-ok">内置</span>');
-        else if (item.installed) badges.push('<span class="engine-model-badge is-ok">已下载</span>');
-        else if (item.incomplete) badges.push('<span class="engine-model-badge is-warn">不完整</span>');
-        badges.push(`<span class="engine-model-badge">${esc(engineModelGroupLabel(item.group))}</span>`);
-        if (item.familyLabel && item.group === 'llm') {
-            badges.push(`<span class="engine-model-badge">${esc(item.familyLabel)}</span>`);
-        }
-        const fitBadge = (fit.label && fit.badgeClass)
-            ? `<span class="engine-model-badge engine-model-fit-inline ${fit.badgeClass}" title="相对本机内存/显存：${esc(fit.label)}">${esc(fit.label)}</span>`
-            : '';
-        const subParts = [item.id, item.sizeHint];
-        if (item.paramBillion) subParts.push(`${item.paramBillion}B`);
-        const sub = subParts.filter(Boolean).join(' · ');
-        const managedManual = item.source === 'managed'
-            || item.source === 'sakura'
-            || item.source === 'lab'
-            || isManagedLlmDownloadId(item.id, item.source);
-        const hubManual = !managedManual && canManualEngineHubDownload(item);
-        const showDelete = engineModelsUi.canShowDeleteButtonForPickItem
-            ? engineModelsUi.canShowDeleteButtonForPickItem(item, { demucsModelId: ENGINE_DEMUCS_MODEL_ID })
-            : ((item.installed || item.incomplete) && !item.shipped && item.id !== ENGINE_DEMUCS_MODEL_ID);
-        const mutateBlocked = getEngineModelsBusy() || getEngineModelsBrowseOnly();
-        const mutateTitle = getEngineModelsBrowseOnly() ? explainEngineModelsMutateBlocked() : '';
-        const cardFitClass = fit.cardClass ? ` ${fit.cardClass}` : '';
-        return `
-            <article class="engine-model-card${cardFitClass}" data-model-id="${esc(item.id)}" data-installed="${item.installed ? '1' : '0'}" data-source="${esc(item.source || 'engine')}" data-fit="${esc(fit.level || 'unknown')}">
-                <div class="engine-model-card-top">
-                    <div>
-                        <div class="engine-model-card-title-row">
-                            <div class="engine-model-card-title">${esc(item.name || item.id)}</div>
-                            ${fitBadge}
-                        </div>
-                        <div class="engine-model-card-sub">${esc(sub)}</div>
-                        ${ramHint ? `<div class="engine-model-card-ram">${esc(ramHint)}</div>` : ''}
-                    </div>
-                    <div class="engine-model-card-badges">${badges.join('')}</div>
-                </div>
-                ${item.note ? `<p class="engine-model-card-note">${esc(item.note)}</p>` : ''}
-                <div class="engine-model-card-actions">
-                    <div class="engine-model-card-actions-main">
-                        <button type="button" class="btn btn-primary" data-model-action="download" data-model-id="${esc(item.id)}" ${mutateBlocked ? 'disabled' : ''} title="${esc(mutateTitle)}">
-                            ${item.id === ENGINE_DEMUCS_MODEL_ID && item.incomplete
-                                ? '补齐 CUDA PyTorch'
-                                : (item.installed ? '重新下载' : '下载')}
-                        </button>
-                        ${managedManual
-                            ? `<button type="button" class="btn" data-model-action="manual" data-model-id="${esc(item.id)}" ${getEngineModelsBusy() ? 'disabled' : ''} title="浏览器下载 GGUF 后放到指定目录">手动下载</button>`
-                            : (hubManual
-                                ? `<button type="button" class="btn" data-model-action="manual-hub" data-model-id="${esc(item.id)}" ${getEngineModelsBusy() ? 'disabled' : ''} title="浏览器打开仓库页，按说明放到引擎 models 目录">手动下载</button>`
-                                : '')}
-                    </div>
-                    ${showDelete
-                        ? `<button type="button" class="btn btn-danger" data-model-action="delete" data-model-id="${esc(item.id)}" ${mutateBlocked ? 'disabled' : ''} title="${esc(mutateTitle || '删除本机已下载文件')}">删除</button>`
-                        : ''}
-                </div>
-            </article>`;
-    }).join('');
+
+    const hwBudget = resolveHardwareBudgetForCards();
+    const groupFn = engineModelsSeries.groupPickItemsIntoSeries;
+    const allSeries = groupFn ? groupFn(items) : items.map((item) => ({
+        key: `solo:${item.id}`,
+        label: item.name || item.id,
+        group: item.group,
+        items: [item],
+        variants: [{ key: item.id, label: item.name || item.id, items: [item] }],
+        installedCount: item.installed && !item.incomplete ? 1 : 0,
+        incompleteCount: item.incomplete ? 1 : 0,
+        totalCount: 1,
+        recommended: !!item.recommended,
+        experimental: !!(item.experimental || item.lab || item.source === 'lab'),
+    }));
+
+    const forceAll = !!String(engineModelsSearchQuery || '').trim()
+        || engineModelsStatusFilter !== 'all';
+    const compact = engineModelsSeries.filterSeriesForCompactView
+        ? engineModelsSeries.filterSeriesForCompactView(allSeries, {
+            compact: engineModelsCompactMode,
+            forceAll,
+            classifyHardwareFit: engineModelsUi.classifyHardwareFit
+                ? (item, budget) => engineModelsUi.classifyHardwareFit(item, budget)
+                : null,
+            hardwareBudget: hwBudget,
+        })
+        : { visible: allSeries, hiddenCount: 0 };
+
+    const cardsHtml = compact.visible.map((s) => buildEngineModelSeriesCardHtml(s, hwBudget)).join('');
+    const moreHtml = compact.hiddenCount > 0
+        ? `<div class="engine-model-series-more">
+            <button type="button" class="engine-model-series-more-btn" data-series-action="show-all">
+                显示其余 ${compact.hiddenCount} 个系列
+            </button>
+           </div>`
+        : '';
+    listEl.innerHTML = cardsHtml + moreHtml;
     syncEngineModelPickSummary();
 }
 
@@ -660,6 +846,9 @@ function renderEngineModelsCards() {
             getEngineModelsFilter,
             getEngineModelsStatusFilter,
             getEngineModelsSearchQuery,
+            getEngineModelsCompactMode,
+            setEngineModelsCompactMode,
+            syncEngineModelsCompactBtn,
             syncEngineModelsFilterCounts,
             engineModelKindLabel,
             formatEngineModelOptionLabel,

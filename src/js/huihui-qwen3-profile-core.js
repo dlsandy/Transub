@@ -49,8 +49,8 @@
         // Qwen chat/LLM only — exclude Huihui Hunyuan / HY-MT packs (translate-only).
         if (/hunyuan|hy[-_]?mt|chimera/i.test(s) && !/qwen/i.test(s)) return false;
         if (/huihui/.test(s) && /qwen/i.test(s)) return true;
-        if (/qwen3(?:\.5)?[-_]?\d+(?:\.\d+)?b[-_]?abliterated/.test(s)) return true;
-        if (/qwen35[-_]?\d+(?:\.\d+)?b[-_]?abliterated/.test(s)) return true;
+        if (/qwen3(?:\.[58])?[-_]?\d+(?:\.\d+)?b[-_]?abliterated/.test(s)) return true;
+        if (/qwen3[58][-_]?\d+(?:\.\d+)?b[-_]?abliterated/.test(s)) return true;
         if (/abliterated/.test(s) && /qwen3/.test(s)) return true;
         return false;
     }
@@ -66,7 +66,9 @@
             if (Number.isFinite(pb) && pb > 0) return pb;
         }
         const s = probeString(modelIdOrEntry);
-        const m = s.match(/qwen3\.5[-_]?(\d+(?:\.\d+)?)b/i)
+        const m = s.match(/qwen3\.8[-_]?(\d+(?:\.\d+)?)b/i)
+            || s.match(/qwen38[-_]?(\d+(?:\.\d+)?)b/i)
+            || s.match(/qwen3\.5[-_]?(\d+(?:\.\d+)?)b/i)
             || s.match(/qwen35[-_]?(\d+(?:\.\d+)?)b/i)
             || s.match(/qwen3[-_]?(\d+(?:\.\d+)?)b/i)
             || s.match(/(\d+(?:\.\d+)?)b[-_]?a\d+b/i)

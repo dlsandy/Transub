@@ -34,11 +34,15 @@ describe('advanced-llm-client', () => {
         );
     });
 
-    it('detects local / qwen3 endpoints for thinking controls', () => {
+    it('detects local / qwen3 / hy-mt3 endpoints for thinking controls', () => {
         assert.strictEqual(supportsThinkingControls('http://127.0.0.1:8080/v1', 'qwen3-1.7b'), true);
         assert.strictEqual(supportsThinkingControls('http://localhost:11434/v1', 'llama'), true);
         assert.strictEqual(supportsThinkingControls('https://api.openai.com/v1', 'gpt-4o-mini'), false);
         assert.strictEqual(supportsThinkingControls('https://api.openai.com/v1', 'qwen3-8b'), true);
+        assert.strictEqual(
+            supportsThinkingControls('https://api.example.com/v1', 'hy-mt3-30b-a3b-abliterated'),
+            true,
+        );
     });
 
     it('ignores reasoning_content when ignoreReasoning is set', () => {

@@ -74,6 +74,26 @@ describe('asr-cue-structure-core', () => {
         ]);
         assert.strictEqual(kara.mergedPairs, 1);
         assert.strictEqual(kara.cues[0].text, 'からみが好きです');
+
+        // Discourse lead-in じゃ/じゃあ before a finished clause (じゃ｜みんなこれからよろしく頼むぞ。)
+        assert.ok(structure.looksIncompleteJaClause('じゃ'));
+        assert.ok(structure.looksIncompleteJaClause('じゃあ'));
+        assert.ok(structure.shouldMergeIncompleteJaNeighbors(
+            'じゃ',
+            'みんなこれからよろしく頼むぞ。',
+            80,
+        ));
+        assert.ok(!structure.shouldMergeIncompleteJaNeighbors(
+            'じゃ',
+            'うん…',
+            40,
+        ), 'do not glue discourse lead-in onto turn opener');
+        const jaLead = structure.mergeIncompleteJaNeighborCues([
+            { startMs: 0, endMs: 400, text: 'じゃ' },
+            { startMs: 450, endMs: 1800, text: 'みんなこれからよろしく頼むぞ。' },
+        ]);
+        assert.strictEqual(jaLead.mergedPairs, 1);
+        assert.strictEqual(jaLead.cues[0].text, 'じゃ、みんなこれからよろしく頼むぞ。');
     });
 
     it('splits overlong neighbor-greet + thanks weld', () => {
@@ -245,6 +265,21 @@ describe('asr-cue-structure-core', () => {
         assert.ok(out.splitCount >= 1, out);
         assert.ok(out.cues.length >= 2);
         assert.ok(/んですけど/.test(out.cues[0].text), out.cues[0].text);
+    });
+
+    it('dropShortBreathOrPlaceholderAsrCues keeps short dialogue', () => {
+        const out = structure.dropShortBreathOrPlaceholderAsrCues([
+            { startMs: 0, endMs: 400, text: 'はぁはぁ' },
+            { startMs: 500, endMs: 900, text: 'おい' },
+            { startMs: 1000, endMs: 1300, text: '…' },
+            { startMs: 2000, endMs: 3500, text: '明日行くよ' },
+        ]);
+        const texts = out.cues.map((c) => c.text);
+        assert.ok(texts.includes('おい'), texts);
+        assert.ok(texts.includes('明日行くよ'), texts);
+        assert.ok(!texts.includes('…'), texts);
+        assert.ok(!texts.includes('はぁはぁ'), texts);
+        assert.ok(out.dropped >= 2);
     });
 
     it('cleanupAsrCues runs bleed strip then incomplete merge', () => {

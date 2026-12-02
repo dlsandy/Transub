@@ -76,9 +76,12 @@
         const moanMax = Math.max(MIN_DUR_MS, Number(options.moanMaxMs) || DEFAULT_MOAN_MAX_MS);
         const shortMax = Math.max(MIN_DUR_MS, Number(options.shortTextMaxMs) || DEFAULT_SHORT_TEXT_MAX_MS);
 
-        const zhFiller = !!zh && (
-            isBlankOrEllipsisZh(zh)
-            || !!sanitize?.isFillerOnlyZh?.(zh)
+        // Bare「…」/ empty is unfinished MT — keep ASR endMs so blank-MT / dual
+        // still pair by start (ROYD-372: cap→2200ms broke exact-time match vs original.srt).
+        // Only treat real short ZH surfaces (嗯/啊…) as display fillers.
+        const zhBareAwaitingFill = isBlankOrEllipsisZh(zh);
+        const zhFillerSurface = !!zh && !zhBareAwaitingFill && (
+            !!sanitize?.isFillerOnlyZh?.(zh)
             || /^(?:嗯+|啊+|哦+|哈+|呵+)[…·.\s啊嗯哦哈呵]*$/u.test(zh)
         );
         const jaMoan = !!(
@@ -87,7 +90,10 @@
             || (ja && /^(?:ん[、,，.…\sんｎン]*)+$/u.test(ja.replace(/[ー〜～っッ]/g, '')))
         );
 
-        if (zhFiller || jaMoan) {
+        if (zhBareAwaitingFill && !jaMoan) {
+            return null;
+        }
+        if (zhFillerSurface || jaMoan) {
             return Math.min(fillerMax, moanMax);
         }
 

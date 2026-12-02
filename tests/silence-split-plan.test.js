@@ -10,6 +10,16 @@ describe('silence-split-plan', () => {
             || passes[passes.length - 1].noise === -22);
     });
 
+    it('QC mode detect passes stay above micro-pause floor', () => {
+        const passes = silence.buildSilenceDetectPasses(-35, 0.25, 5000, { qcMode: true });
+        assert.ok(passes.length >= 2);
+        for (const p of passes) {
+            assert.ok(p.minSilence >= 0.12, `minSilence too low: ${p.minSilence}`);
+            assert.ok(p.noise <= -28, `noise too aggressive: ${p.noise}`);
+        }
+        assert.ok(passes.every((p) => p.minSilence >= 0.12 && p.noise <= -28));
+    });
+
     it('guards empty / short / no video', async () => {
         const noVideo = await silence.planSilenceCueSplit(
             { startMs: 0, endMs: 2000, text: 'hello world' },
@@ -72,5 +82,40 @@ describe('silence-split-plan', () => {
             },
         );
         assert.strictEqual(result.cancelled, true);
+    });
+
+    it('QC over-char path prefers long pause and keeps wider pads', async () => {
+        // Long continuous CJK over default threshold; only a clear mid pause should cut.
+        const text = '今天天气很好我们一起去公园玩然后回家吃晚饭休息';
+        const result = await silence.planSilenceCueSplit(
+            { startMs: 0, endMs: 9000, text },
+            { maxChars: 22, silenceDb: -35, silenceDur: 0.25, allowAudioRatioSplit: true },
+            {
+                splitApi: split,
+                videoPath: 'a.mp4',
+                getBreakWords: () => [],
+                detectSilence: async () => ({
+                    ok: true,
+                    intervals: [
+                        { startMs: 2100, endMs: 2220 }, // micro breath — ignore
+                        { startMs: 4300, endMs: 4800 }, // clear pause
+                    ],
+                    splitPointsMs: [2160, 4550],
+                }),
+            },
+        );
+        assert.ok(!result.error, result.error);
+        assert.ok(result.cues.length >= 2, `expected split, got ${result.cues?.length}`);
+        assert.ok(result.cues.length <= 3, `must not shred on micro breath: ${result.cues.length}`);
+        // Boundary should sit near the long pause with ~150ms pads
+        const left = result.cues[0];
+        const right = result.cues[1];
+        assert.ok(left.endMs <= 4450, `left end early clip? ${left.endMs}`);
+        assert.ok(left.endMs >= 4300, `left should reach silence start+pad ${left.endMs}`);
+        assert.ok(right.startMs >= 4650, `right late start? ${right.startMs}`);
+        assert.ok(right.startMs <= 4800, `right should leave silence end-pad ${right.startMs}`);
+        for (const c of result.cues) {
+            assert.ok(c.endMs - c.startMs >= 700, `piece too short: ${c.endMs - c.startMs}`);
+        }
     });
 });

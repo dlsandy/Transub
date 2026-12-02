@@ -265,10 +265,12 @@
             }
             const task = readTaskFromForm();
             const wantsSmart = (task === 'translate' || task === 'dual') && !!els.smartTranslateCheck?.checked;
-            const wantsFilm = !!els.filmAudioEnhanceCheck?.checked || !!els.filmVadPresetCheck?.checked;
+            const filmMode = String(els.filmAudioEnhanceModeSelect?.value || 'off').trim().toLowerCase();
+            const wantsFilm = filmMode === 'on' || filmMode === 'auto'
+                || !!els.filmVadPresetCheck?.checked;
             if (wantsFilm && !getAdvancedEntitled()) {
                 // Clear stuck checks so save can proceed for free users after license expiry.
-                if (els.filmAudioEnhanceCheck) els.filmAudioEnhanceCheck.checked = false;
+                if (els.filmAudioEnhanceModeSelect) els.filmAudioEnhanceModeSelect.value = 'off';
                 if (els.enhanceForVadOnlyCheck) els.enhanceForVadOnlyCheck.checked = false;
                 if (els.filmVadPresetCheck) els.filmVadPresetCheck.checked = false;
             }

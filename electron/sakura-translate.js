@@ -17,7 +17,10 @@ const {
 const { chatCompletions, isMockMode } = require('./advanced-llm-client');
 const llamaServer = require('./advanced-llama-server');
 const { asPlainObject, asString, asNumber } = require('./ipc-validate');
-const mtSanitize = require('../src/js/mt-sanitize-core');
+// Lazy: must not capture mt-sanitize before TDP O01 overlay is applied on startup.
+function getMtSanitize() {
+    return require('../src/js/mt-sanitize-core');
+}
 const longTrackPolicy = require('../src/js/mt-long-track-policy-core');
 const softViewing = require('../src/js/av-soft-viewing-policy-core');
 const { recoverSakuraChunkAfterFailure } = require('./sakura-chunk-resilient');
@@ -25,6 +28,8 @@ const { recoverSakuraChunkAfterFailure } = require('./sakura-chunk-resilient');
 /** Default llama.cpp / OpenAI-compat anti-loop for Sakura batches. */
 const SAKURA_REPETITION_PENALTY = 1.18;
 const SAKURA_FREQUENCY_PENALTY = 0.25;
+/** Dedupe Mix-16-on-tight-VRAM notices across hybrid 40-cue batches in one process. */
+const hymtTightVramWarned = new Set();
 
 function resolveChineseSubtitleVariant(p = {}) {
     const fromPayload = String(p.chineseSubtitleVariant || '').trim();
@@ -146,6 +151,7 @@ async function translateCueBatch(cues, ctx) {
         modelId: ctx.modelId,
         promptFamily: ctx.promptFamily,
         castNames: ctx.castNames,
+        filmBrief: ctx.filmBrief,
         language: ctx.language,
         sourceLanguage: ctx.sourceLanguage || ctx.language,
         subtitleTargetLang: ctx.subtitleTargetLang,
@@ -261,6 +267,13 @@ async function translateCueBatch(cues, ctx) {
                     : (isTg
                         ? tgInf.stop
                         : (murasakiInf?.stop || undefined)))),
+        // Hy-MT3: force non-thinking (hy_v3 reasoning_effort=no_think).
+        disableThinking: isHyMt
+            ? hyInf?.disableThinking === true
+            : (isHunyuan || isIndex || isOrion ? true : undefined),
+        top_k: isHyMt && Number.isFinite(Number(hyInf?.top_k))
+            ? hyInf.top_k
+            : undefined,
         // Hy-MT / Index prefixes are stable across batches — allow llama.cpp prompt cache.
         cachePrompt: isHyMt
             ? hyInf.cachePrompt !== false
@@ -332,7 +345,7 @@ async function translateCueBatch(cues, ctx) {
         renumberIndexes: false,
     };
 
-    async function runPerCueFallback(reason) {
+    async function runPerCueFallback(reason, extra = {}) {
         const singles = [];
         for (const cue of cues) {
             if (ctx.signal?.aborted) {
@@ -343,6 +356,7 @@ async function translateCueBatch(cues, ctx) {
                 _lineAlignFallback: true,
                 _blankRetry: true,
                 hyMtMinimalPrompt: true,
+                ...extra,
                 maxTokens: core.estimateMaxTokens([cue]),
             });
             if (!one.ok) {
@@ -357,7 +371,7 @@ async function translateCueBatch(cues, ctx) {
         }
         const cleanedSingles = (ctx._skipMtSanitize || family === 'galtransl')
             ? { cues: singles }
-            : mtSanitize.sanitizeMtCues(singles, cues, sanitizeOpts);
+            : getMtSanitize().sanitizeMtCues(singles, cues, sanitizeOpts);
         let fallbackCues = cleanedSingles.cues;
         if (typeof tgCore.finalizeTranslateGemmaCue === 'function') {
             fallbackCues = cues.map((c) => {
@@ -373,12 +387,61 @@ async function translateCueBatch(cues, ctx) {
             cues: fallbackCues,
             lineAlignFallback: true,
             perCueFallbackReason: reason,
+            ...(extra._hyMtWindowDowngrade ? { hyMtWindowDowngrade: true } : {}),
+        };
+    }
+
+    /**
+     * Hy-MT multi-line window failed → retry each cue as window=1 with full Style first;
+     * only then burn minimal-prompt per-cue. Protects throughput of auto=2 while
+     * recovering misaligned 2–3 line packs.
+     */
+    async function runHyMtWindowDowngrade(reason) {
+        if (!isHyMt || cues.length <= 1 || ctx._hyMtWindowDowngrade || ctx._lineAlignFallback) {
+            return runPerCueFallback(reason);
+        }
+        const singles = [];
+        for (const cue of cues) {
+            if (ctx.signal?.aborted) {
+                return { ok: false, error: '已取消', cues: [], code: 'cancelled' };
+            }
+            const one = await translateCueBatch([cue], {
+                ...ctx,
+                _hyMtWindowDowngrade: true,
+                windowLines: 1,
+                maxTokens: core.estimateMaxTokens([cue]),
+            });
+            if (!one.ok) {
+                singles.push({ index: cue.index, text: '' });
+            } else {
+                const hit = (one.cues || []).find((u) => Number(u.index) === Number(cue.index));
+                singles.push({
+                    index: cue.index,
+                    text: hit ? String(hit.text ?? '') : '',
+                });
+            }
+        }
+        const blankN = singles.filter((u) => !String(u.text || '').trim()).length;
+        if (blankN >= Math.ceil(cues.length * 0.5)) {
+            return runPerCueFallback(reason, { _hyMtWindowDowngrade: true });
+        }
+        const cleanedSingles = ctx._skipMtSanitize
+            ? { cues: singles }
+            : getMtSanitize().sanitizeMtCues(singles, cues, sanitizeOpts);
+        return {
+            ok: true,
+            cues: cleanedSingles.cues,
+            lineAlignFallback: true,
+            hyMtWindowDowngrade: true,
+            perCueFallbackReason: reason,
         };
     }
 
     // Mid-window skip / truncate: positional pad would shift later ZH onto wrong JA.
     if (parsed.lineCountMismatch && cues.length > 1 && !ctx._lineAlignFallback) {
-        return runPerCueFallback('line_count_mismatch');
+        return isHyMt
+            ? runHyMtWindowDowngrade('line_count_mismatch')
+            : runPerCueFallback('line_count_mismatch');
     }
 
     // Exact line count but silent mis-attach (Hy-MT skips a JA line, still emits N lines).
@@ -390,7 +453,10 @@ async function translateCueBatch(cues, ctx) {
     ) {
         const alignQ = core.assessPositionalAlignQuality(cues, parsed.cues);
         if (alignQ?.suspicious) {
-            return runPerCueFallback(alignQ.reason || 'positional_misalign');
+            const reason = alignQ.reason || 'positional_misalign';
+            return isHyMt
+                ? runHyMtWindowDowngrade(reason)
+                : runPerCueFallback(reason);
         }
     }
     // GalTransl: consecutive paraphrase bleed (same ZH prefix on divergent JA) → per-cue.
@@ -412,7 +478,7 @@ async function translateCueBatch(cues, ctx) {
     const skipMidSanitize = !!(ctx._skipMtSanitize || family === 'galtransl' || isMurasaki);
     const cleaned = skipMidSanitize
         ? { cues: parsed.cues }
-        : mtSanitize.sanitizeMtCues(parsed.cues, cues, sanitizeOpts);
+        : getMtSanitize().sanitizeMtCues(parsed.cues, cues, sanitizeOpts);
     let outCues = cleaned.cues;
     // After sanitize (may strip …… / miss identity): always re-finalize when TG helpers load.
     if (typeof tgCore.finalizeTranslateGemmaCue === 'function') {
@@ -436,14 +502,28 @@ async function translateCueBatch(cues, ctx) {
     // Exact line count but many blanks/leaks wiped by sanitize — still collapse the window.
     // Prefer blank-only retry over full-window per-cue fallback (GalTransl window=8 storm).
     // GalTransl / Murasaki mid-pass: only literal empty/ellipsis counts as blank.
+    // Hy-MT3: stricter blank thresholds via hymt-mt3-profile (thin dispatch).
     if (cues.length > 1 && !ctx._lineAlignFallback && !ctx._skipBlankRetry) {
         const blankIndexes = ((family === 'galtransl' || isMurasaki)
             && typeof core.collectLiteralBlankTranslationIndexes === 'function')
             ? core.collectLiteralBlankTranslationIndexes(cues, outCues)
             : core.collectBlankTranslationIndexes(cues, outCues);
         const blankRatio = blankIndexes.length / cues.length;
-        if (blankIndexes.length >= 3 || blankRatio >= 0.4) {
-            if (blankRatio < 1 && blankIndexes.length < cues.length) {
+        const isHyMt3Batch = isHyMt && !!hymtCore.isHyMt3Model?.(ctx.modelId);
+        const mt3BlankAction = isHyMt3Batch
+            ? (hymtCore.resolveHyMt3BlankWindowAction?.({
+                blankCount: blankIndexes.length,
+                cueCount: cues.length,
+            }) || 'none')
+            : null;
+        const triggerBlankRecover = isHyMt3Batch
+            ? (mt3BlankAction === 'blank_retry' || mt3BlankAction === 'downgrade')
+            : (blankIndexes.length >= 3 || blankRatio >= 0.4);
+        if (triggerBlankRecover) {
+            const preferDowngrade = isHyMt3Batch
+                ? mt3BlankAction === 'downgrade'
+                : !(blankRatio < 1 && blankIndexes.length < cues.length);
+            if (!preferDowngrade && blankRatio < 1 && blankIndexes.length < cues.length) {
                 const blankSet = new Set(blankIndexes.map((n) => Number(n)));
                 const keep = new Map(
                     (outCues || []).map((u) => [Number(u.index), String(u.text ?? '')]),
@@ -475,9 +555,12 @@ async function translateCueBatch(cues, ctx) {
                     text: keep.has(Number(c.index)) ? keep.get(Number(c.index)) : '',
                 }));
             } else {
-                return runPerCueFallback(
-                    blankRatio >= 0.4 ? 'high_blank_ratio' : 'blank_cluster',
-                );
+                const reason = blankRatio >= 0.4 || mt3BlankAction === 'downgrade'
+                    ? 'high_blank_ratio'
+                    : 'blank_cluster';
+                return isHyMt
+                    ? runHyMtWindowDowngrade(reason)
+                    : runPerCueFallback(reason);
             }
         }
     }
@@ -796,7 +879,7 @@ function preprocessCuesForSakura(cues) {
         }
     } catch { /* optional */ }
     try {
-        const mtSanitize = require('../src/js/mt-sanitize-core');
+        const mtSanitize = getMtSanitize();
         if (typeof mtSanitize.correctJaAsrDomainMishearsInCues === 'function') {
             list = mtSanitize.correctJaAsrDomainMishearsInCues(list).cues;
         }
@@ -873,21 +956,65 @@ async function runSakuraTranslateBody(payload = {}) {
     }
 
     let modelId = asString(p.modelId || sakuraMt.DEFAULT_MODEL_ID, 128).trim();
+    /** @type {Array<{ phase: string, detail: string, percent: number, pct: number }>} */
+    const pendingMtNotices = [];
     // Soft-AV Hy-MT: prefer a larger installed sibling when VRAM allows (escape: preferLargerHyMt=false).
-    if (hymtCore.isHyMtModel?.(modelId) && typeof hymtCore.maybeUpgradeHyMtModelId === 'function') {
+    // Tight VRAM: downgrade Mix-16→Mix-12 (etc.) before load so we do not stick at ngl≈20.
+    if (hymtCore.isHyMtModel?.(modelId)) {
         try {
             const llmFs = require('./advanced-llm-fs');
             const installed = [];
             for (const entry of sakuraCatalog.listCatalog?.() || []) {
                 if (llmFs.isModelInstalled?.(entry)) installed.push(entry.id);
             }
-            const upgraded = hymtCore.maybeUpgradeHyMtModelId(modelId, installed, {
+            let vramGb = Number(p.vramGb ?? p.vramGB);
+            if (!(vramGb > 0)) {
+                try {
+                    const gpu = await require('./system-resources').sampleGpu();
+                    if (Number(gpu?.memTotalMiB) > 0) vramGb = Number(gpu.memTotalMiB) / 1024;
+                } catch { /* optional */ }
+            }
+            const ladderOpts = {
                 contentProfile: p.contentProfile || p.senseProfile,
                 senseProfile: p.senseProfile || p.contentProfile,
-                vramGb: p.vramGb ?? p.vramGB,
+                vramGb,
                 preferLargerHyMt: p.preferLargerHyMt,
-            });
-            if (upgraded && upgraded !== modelId) modelId = upgraded;
+                preferSmallerHyMt: p.preferSmallerHyMt,
+            };
+            if (typeof hymtCore.maybeDowngradeHyMtModelId === 'function') {
+                const downgraded = hymtCore.maybeDowngradeHyMtModelId(modelId, installed, ladderOpts);
+                if (downgraded && downgraded !== modelId) {
+                    pendingMtNotices.push({
+                        phase: 'translate',
+                        detail: `显存约 ${vramGb.toFixed(0)} GB，改用更轻量 Hy-MT（${downgraded}）…`,
+                        percent: 0,
+                        pct: 0,
+                    });
+                    modelId = downgraded;
+                }
+            }
+            if (typeof hymtCore.maybeUpgradeHyMtModelId === 'function') {
+                const upgraded = hymtCore.maybeUpgradeHyMtModelId(modelId, installed, ladderOpts);
+                if (upgraded && upgraded !== modelId) modelId = upgraded;
+            }
+            // Mix-16G on ≤12GB without Mix-12 installed: warn once per process.
+            if (
+                hymtCore.isHyMt330bModel?.(modelId)
+                && !/mini|mix-?12/i.test(modelId)
+                && vramGb > 0
+                && vramGb < 16
+            ) {
+                const warnKey = `${modelId}|${Math.round(vramGb)}`;
+                if (!hymtTightVramWarned.has(warnKey)) {
+                    hymtTightVramWarned.add(warnKey);
+                    pendingMtNotices.push({
+                        phase: 'translate',
+                        detail: `Hy-MT3 Mix-16G 在约 ${vramGb.toFixed(0)} GB 显存上偏重，建议改用 Mix-12G；已提高 MoE 卸载与自适应并行…`,
+                        percent: 0,
+                        pct: 0,
+                    });
+                }
+            }
         } catch { /* keep original */ }
     }
     const engineExternalMt = !!p._engineExternalMt;
@@ -896,6 +1023,7 @@ async function runSakuraTranslateBody(payload = {}) {
             try { p.onProgress(info); } catch (_) { /* ignore */ }
         }
     };
+    for (const notice of pendingMtNotices) send(notice);
 
     let endpoint = { ok: true, apiKey: 'local', baseUrl: '', model: modelId, source: 'mock' };
     let promptFamily = sakuraCatalog.resolvePromptFamily(modelId);
@@ -1098,6 +1226,7 @@ async function runSakuraTranslateBody(payload = {}) {
             nsfwLexicon: p.nsfwLexicon,
             presetId: p.presetId || p.activePresetId,
             castNames: Array.isArray(p.castNames) ? p.castNames : [],
+            filmBrief: p.filmBrief && typeof p.filmBrief === 'object' ? p.filmBrief : null,
             timeoutMs: chunkTimeoutMs,
             signal: p.signal,
             dryRun,
@@ -1127,7 +1256,7 @@ async function runSakuraTranslateBody(payload = {}) {
                     : promptFamily === 'orion'
                     ? 'Orion JSONLINE 提示词已启用'
                     : promptFamily === 'hymt'
-                    ? 'Hy-MT2 提示词已启用'
+                    ? (hymtCore.isHyMt3Model?.(modelId) ? 'Hy-MT3 提示词已启用' : 'Hy-MT2 提示词已启用')
                     : promptFamily === 'hunyuan'
                         ? 'Hunyuan MT 提示词已启用'
                         : promptFamily === 'translategemmasub'
@@ -1167,10 +1296,15 @@ async function runSakuraTranslateBody(payload = {}) {
         // 「有 N 条空白」storm (XVSR-898). Prefer serial; wall-clock still wins via window=6.
         // Translate Gemma Sub needs serial chunks so PREVIOUS_TRANSLATION is available.
         const softHyMt = isHyMtRun && !!hymtCore.shouldUseSoftHyMtPrompt?.(p);
+        // Only force serial when -ngl is still low (CPU-heavy). Healthy MoE offload can use
+        // endpoint concurrency (usually 1–2) — matches Hy-MT2 Quality throughput better.
+        const preferHyMt3Serial = isHyMtRun
+            && Number(endpoint?.nGpuLayers) > 0
+            && Number(endpoint.nGpuLayers) <= 40;
         const preferTgSubSerial = isTgSubRun
             || !!tgCore.resolveTranslateGemmaInferenceOptions?.({ modelId })?.preferSerialChunks;
         const preferMurasakiSerial = isMurasakiRun && p.preferParallelChunks !== true;
-        const clientConcurrency = (softHyMt || preferTgSubSerial || preferMurasakiSerial)
+        const clientConcurrency = (softHyMt || preferHyMt3Serial || preferTgSubSerial || preferMurasakiSerial)
             ? 1
             : resolveSakuraClientConcurrency(endpoint);
         let completedChunks = 0;
@@ -1219,21 +1353,49 @@ async function runSakuraTranslateBody(payload = {}) {
             });
         };
 
-        const resolveHyMtPrevCtx = (chunkCuesList) => {
+        const resolveHyMtPrevCtx = (chunkCuesList, extraOpts = {}) => {
             if (!isHyMtRun || typeof hymtCore.buildHyMtPreviousContext !== 'function') return {};
-            const prev = hymtCore.buildHyMtPreviousContext({
-                sourceCues: hyMtContextSourceCues,
-                translatedByIndex,
-                currentChunkCues: chunkCuesList,
-                // Multi-cue windows: keep 2 prior lines for continuity (fragile-short still strips ZH).
-                maxLines: windowLines > 1 ? 2 : 1,
-            });
+            let maxLines = windowLines > 1 ? 2 : 1;
+            // Hy-MT3: soft/fragile/invent tighten prev lines via profile (thin).
+            if (hymtCore.isHyMt3Model?.(modelId)) {
+                try {
+                    const profile = require('../src/js/hymt-mt3-profile-core');
+                    const policy = profile.resolveHyMt3ContextPolicy?.({
+                        modelId,
+                        contentProfile: p.contentProfile || p.senseProfile,
+                        softHyMt: !!softHyMt,
+                        ...extraOpts,
+                    }, chunkCuesList);
+                    if (policy?.maxPrevLines === 0) maxLines = 0;
+                    else if (Number.isFinite(Number(policy?.maxPrevLines))) {
+                        maxLines = Math.min(maxLines, Math.max(0, Number(policy.maxPrevLines)));
+                    }
+                } catch (_) { /* optional */ }
+            }
+            const prev = maxLines <= 0
+                ? {}
+                : hymtCore.buildHyMtPreviousContext({
+                    sourceCues: hyMtContextSourceCues,
+                    translatedByIndex,
+                    currentChunkCues: chunkCuesList,
+                    maxLines,
+                });
+            let outPrev = { ...prev };
+            if (hymtCore.isHyMt3Model?.(modelId) && typeof hymtCore.applyHyMt3ContextPolicyToOptions === 'function') {
+                outPrev = hymtCore.applyHyMt3ContextPolicyToOptions({
+                    ...outPrev,
+                    modelId,
+                    contentProfile: p.contentProfile || p.senseProfile,
+                    softHyMt: !!softHyMt,
+                    ...extraOpts,
+                }, chunkCuesList);
+            }
             const joined = (chunkCuesList || []).map((c) => String(c?.text || '')).join('\n');
             const stateHint = typeof hymtCore.formatHyMtStateHint === 'function'
                 ? hymtCore.formatHyMtStateHint(hyMtRollingState, joined)
                 : '';
             return {
-                ...prev,
+                ...outPrev,
                 hyMtRollingState,
                 hyMtStateHint: stateHint || undefined,
             };
@@ -1711,45 +1873,107 @@ async function runSakuraTranslateBody(payload = {}) {
                 && !p.signal?.aborted
                 && typeof hymtCore.collectHyMtQualityRetryIndexes === 'function'
             ) {
+                const isHyMt3Run = !!hymtCore.isHyMt3Model?.(modelId);
                 const qCollect = hymtCore.collectHyMtQualityRetryIndexes(chunkCues, chunkUpdates, {
-                    maxRetry: Math.max(8, chunkCues.length),
+                    maxRetry: softHyMt
+                        ? Math.min(isHyMt3Run ? 64 : 48, Math.max(8, chunkCues.length))
+                        : Math.max(8, chunkCues.length),
                     hyMtRollingState,
+                    softHyMt: !!softHyMt,
+                    // Soft-AV Hy-MT2 stays underfill-only; Hy-MT3 also retries narrow wrongs.
+                    qualityRetryUnderfillOnly: !!softHyMt && !isHyMt3Run,
+                    hyMt3QualityRetry: isHyMt3Run,
+                    contentProfile: p.contentProfile || p.senseProfile,
+                    perfProfile: p.perfProfile,
                 });
-                if (qCollect.indexes?.length) {
-                    for (const idx of qCollect.indexes) blankAttemptedIndexes.add(Number(idx));
+                let qIndexes = Array.isArray(qCollect.indexes) ? qCollect.indexes.slice() : [];
+                const zhMapPre = new Map(
+                    (chunkUpdates || []).map((u) => [Number(u.index), String(u.text ?? '')]),
+                );
+                // Once-attempted cues stay out — except Hy-MT3 still-blank/echo after blank-retry.
+                qIndexes = qIndexes.filter((idx) => {
+                    if (!blankAttemptedIndexes.has(Number(idx))) return true;
+                    if (!isHyMt3Run) return false;
+                    const cue = chunkCues.find((c) => Number(c.index) === Number(idx));
+                    const ja = String(cue?.text || '').trim();
+                    const prevZh = zhMapPre.has(Number(idx)) ? zhMapPre.get(Number(idx)) : '';
+                    const q = hymtCore.assessHyMtCueQuality?.(prevZh, ja, {
+                        hyMtRollingState,
+                        contentProfile: p.contentProfile || p.senseProfile,
+                    });
+                    if (!q || q.ok) return false;
+                    return q.severity === 'miss'
+                        || q.severity === 'both'
+                        || (q.reasons || []).some((r) => /^(?:echo|topic_miss)$/.test(r));
+                });
+                // Skip det-fillable JA — spoken-short / kinship fills beat another LLM pass.
+                // Also skip blank→blank quality spins during blank-retry windows.
+                if (qIndexes.length) {
+                    let spokenFill = null;
+                    try {
+                        spokenFill = require('../src/js/mt-spoken-short-fill-zh-core');
+                    } catch (_) { /* optional */ }
+                    qIndexes = qIndexes.filter((idx) => {
+                        const cue = chunkCues.find((c) => Number(c.index) === Number(idx));
+                        const ja = String(cue?.text || '').trim();
+                        if (!ja) return false;
+                        if (typeof spokenFill?.fillSpokenShortJaZh === 'function') {
+                            if (spokenFill.fillSpokenShortJaZh(ja)) return false;
+                        }
+                        const prevZh = zhMapPre.has(Number(idx)) ? zhMapPre.get(Number(idx)) : '';
+                        if (
+                            batchCtx._blankRetry
+                            && /^(?:\.\.\.|……|…)*$/.test(String(prevZh || '').trim())
+                        ) {
+                            return false;
+                        }
+                        return true;
+                    });
+                }
+                if (qIndexes.length) {
+                    for (const idx of qIndexes) blankAttemptedIndexes.add(Number(idx));
                     const map = new Map(
                         (chunkUpdates || []).map((u) => [Number(u.index), String(u.text ?? '')]),
                     );
                     send({
                         phase: 'chunk-retry',
-                        detail: `第 ${i + 1} 块${rangeParen}质量重译 ${qCollect.indexes.length} 条（漏翻/错翻）…`,
+                        detail: `第 ${i + 1} 块${rangeParen}质量重译 ${qIndexes.length} 条（漏翻/错翻）…`,
                         percent: pctStart,
                         pct: pctStart,
                         chunk: i + 1,
                         total: chunks.length,
                     });
-                    for (const idx of qCollect.indexes) {
+                    for (const idx of qIndexes) {
                         if (p.signal?.aborted) break;
                         const cue = chunkCues.find((c) => Number(c.index) === Number(idx));
                         if (!cue) continue;
                         const prev = map.has(Number(idx)) ? map.get(Number(idx)) : '';
                         const qOpts = { ...batchCtx, hyMtRollingState };
-                        const before = hymtCore.assessHyMtCueQuality?.(prev, cue.text, qOpts)
+                        const qGateOpts = {
+                            ...qOpts,
+                            hyMt3QualityRetry: isHyMt3Run,
+                            hyMt3FormalGate: isHyMt3Run,
+                        };
+                        const before = hymtCore.assessHyMtCueQuality?.(prev, cue.text, qGateOpts)
                             || { ok: false, reasons: [] };
+                        const retryReasons = before.reasons || [];
                         const retry = await translateCueBatch([cue], {
                             ...batchCtx,
-                            ...resolveHyMtPrevCtx([cue]),
+                            ...resolveHyMtPrevCtx([cue], {
+                                _qualityRetry: true,
+                                qualityReasons: retryReasons,
+                            }),
                             _blankRetry: true,
                             _qualityRetry: true,
                             hyMtMinimalPrompt: true,
-                            qualityReasons: before.reasons || [],
+                            qualityReasons: retryReasons,
                             maxTokens: core.estimateMaxTokens([cue]),
                         });
                         if (!retry.ok) continue;
                         const hit = (retry.cues || []).find((u) => Number(u.index) === Number(idx));
                         const next = hit ? String(hit.text ?? '').trim() : '';
                         if (!next || /^(?:\.\.\.|……|…)+$/.test(next)) continue;
-                        const after = hymtCore.assessHyMtCueQuality?.(next, cue.text, batchCtx)
+                        const after = hymtCore.assessHyMtCueQuality?.(next, cue.text, qGateOpts)
                             || { ok: true, reasons: [] };
                         const improved = after.ok
                             || (after.reasons?.length || 0) < (before.reasons?.length || 99)
@@ -2019,7 +2243,7 @@ async function runSakuraTranslateBody(payload = {}) {
         const { pickSanitizeTargetOpts } = require('./sanitize-target-opts');
         const cleaned = p._skipMtSanitize
             ? { cues: outRaw }
-            : mtSanitize.sanitizeMtCues(outRaw, allCues, {
+            : getMtSanitize().sanitizeMtCues(outRaw, allCues, {
                 glossaryTerms,
                 glossary: p.glossary,
                 nameMap: p.nameMap,
@@ -2091,10 +2315,10 @@ async function runSakuraTranslateBody(payload = {}) {
                 const prior = String(byOutPre.get(n) ?? '').trim();
                 if (!prior || core.isBlankOrPunctTranslation?.(prior, cue.text)) return false;
                 return !!(
-                    mtSanitize.looksLikeFilmingZhInvent?.(prior, cue.text)
-                    || mtSanitize.looksLikeMissingFilmingZh?.(prior, cue.text)
-                    || mtSanitize.looksLikeCrossCuePlotBleed?.(prior, cue.text)
-                    || mtSanitize.looksLikeSemanticMisattach?.(prior, cue.text)
+                    getMtSanitize().looksLikeFilmingZhInvent?.(prior, cue.text)
+                    || getMtSanitize().looksLikeMissingFilmingZh?.(prior, cue.text)
+                    || getMtSanitize().looksLikeCrossCuePlotBleed?.(prior, cue.text)
+                    || getMtSanitize().looksLikeSemanticMisattach?.(prior, cue.text)
                 );
             });
             const capped = longTrackPolicy.capAlignAuditIndexes(misFiltered, alignBudget);
@@ -2121,10 +2345,10 @@ async function runSakuraTranslateBody(payload = {}) {
                     const idx = Number(cue.index);
                     const prior = String(byOut.get(idx) ?? '').trim();
                     const confirmedBad = !!(
-                        mtSanitize.looksLikeFilmingZhInvent?.(prior, cue.text)
-                        || mtSanitize.looksLikeMissingFilmingZh?.(prior, cue.text)
-                        || mtSanitize.looksLikeCrossCuePlotBleed?.(prior, cue.text)
-                        || mtSanitize.looksLikeSemanticMisattach?.(prior, cue.text)
+                        getMtSanitize().looksLikeFilmingZhInvent?.(prior, cue.text)
+                        || getMtSanitize().looksLikeMissingFilmingZh?.(prior, cue.text)
+                        || getMtSanitize().looksLikeCrossCuePlotBleed?.(prior, cue.text)
+                        || getMtSanitize().looksLikeSemanticMisattach?.(prior, cue.text)
                     );
                     const one = await translateCueBatch([cue], {
                         ...batchCtx,
@@ -2137,8 +2361,8 @@ async function runSakuraTranslateBody(payload = {}) {
                         const text = hit ? String(hit.text ?? '').trim() : '';
                         if (
                             text
-                            && !mtSanitize.looksLikeFilmingZhInvent?.(text, cue.text)
-                            && !mtSanitize.looksLikeCrossCuePlotBleed?.(text, cue.text)
+                            && !getMtSanitize().looksLikeFilmingZhInvent?.(text, cue.text)
+                            && !getMtSanitize().looksLikeCrossCuePlotBleed?.(text, cue.text)
                             && !core.isBlankOrPunctTranslation?.(text, cue.text)
                         ) {
                             byOut.set(idx, text);
@@ -2157,7 +2381,7 @@ async function runSakuraTranslateBody(payload = {}) {
                 const { pickSanitizeTargetOpts: pickAlignSanitizeTargetOpts } = require('./sanitize-target-opts');
                 const cleanedAlign = p._skipMtSanitize
                     ? { cues: out }
-                    : mtSanitize.sanitizeMtCues(out, allCues, {
+                    : getMtSanitize().sanitizeMtCues(out, allCues, {
                         glossaryTerms,
                         glossary: p.glossary,
                         nameMap: p.nameMap,

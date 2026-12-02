@@ -423,6 +423,81 @@
             'readGlobalTranslateStylePreset', 'translateStyleOptionsForItem', 'updateTranslateStyleUi',
         ]));
 
+        // --- film audio enhance chip ---
+        h.getFilmAudioChipUi = createLazyFactory(
+            () => resolveApi(h, 'filmAudioChipUiApi', 'TransubFilmAudioChipUi').createFilmAudioChipUi,
+            () => ({
+                els: h.els,
+                settingsNormApi,
+                policyApi: (g && g.TransubFilmAudioAutoPolicy) || h.filmAudioAutoPolicyApi || {},
+                presetGateApi: (g && g.TransubPresetFilmAudioGate) || h.presetFilmAudioGateApi || {},
+                modelsUiApi: (g && g.TransubEngineModelsUi) || h.engineModelsUiApi || {},
+                audioMutexApi: (g && g.TransubAudioOptionMutex) || h.audioMutexApi || {},
+                getAdvancedEntitled: () => entitled(h),
+                getSavedOptionsSnapshot: () => (typeof h.getSavedOptionsSnapshot === 'function'
+                    ? h.getSavedOptionsSnapshot()
+                    : h.savedOptionsSnapshot),
+                promptProUnlockRequired: (...a) => h.promptProUnlockRequired?.(...a),
+                persistFormOptionsQuiet: late(h, 'persistFormOptionsQuiet'),
+                updateParamsSummary: late(h, 'updateParamsSummary'),
+                openAppSettings: late(h, 'openAppSettings'),
+                showToast: late(h, 'showToast'),
+                appConfirm: late(h, 'appConfirm'),
+                appendLog: late(h, 'appendLog'),
+                uiTf: late(h, 'uiTf'),
+                renderList: late(h, 'renderList'),
+                getFilmAudioEnhanceMenuOpen: () => (typeof h.getFilmAudioEnhanceMenuOpen === 'function'
+                    ? !!h.getFilmAudioEnhanceMenuOpen()
+                    : !!h.filmAudioEnhanceMenuOpen),
+                setFilmAudioEnhanceMenuOpenState: (v) => {
+                    if (typeof h.setFilmAudioEnhanceMenuOpenState === 'function') {
+                        h.setFilmAudioEnhanceMenuOpenState(v);
+                    } else h.filmAudioEnhanceMenuOpen = !!v;
+                },
+                setParamsMoreMenuOpen: late(h, 'setParamsMoreMenuOpen'),
+                setPostTaskMenuOpen: late(h, 'setPostTaskMenuOpen'),
+                setAddMenuOpen: late(h, 'setAddMenuOpen'),
+                setModelsMenuOpen: late(h, 'setModelsMenuOpen'),
+                setTranslateMenuOpen: late(h, 'setTranslateMenuOpen'),
+                setBilingualMenuOpen: late(h, 'setBilingualMenuOpen'),
+                setTranslateStyleMenuOpen: late(h, 'setTranslateStyleMenuOpen'),
+                isDemucsRuntimeUsable: (...a) => h.isDemucsRuntimeUsable?.(...a),
+                probeSeparatorStatus: async (backend) => {
+                    try {
+                        if (typeof h.electron?.transubEngineAudioSeparateStatus === 'function') {
+                            let family = String(backend || '').trim();
+                            // Empty → full probe (includes backends map for Mel/Demucs fallback).
+                            if (!family) {
+                                return await h.electron.transubEngineAudioSeparateStatus({});
+                            }
+                            try {
+                                const sep = (typeof globalThis !== 'undefined'
+                                    && globalThis.TransubFilmSeparatorBackend)
+                                    || h.TransubFilmSeparatorBackend
+                                    || (typeof require === 'function'
+                                        ? require('./film-separator-backend-core')
+                                        : null);
+                                if (sep && typeof sep.filmSeparatorBackendFamily === 'function') {
+                                    family = sep.filmSeparatorBackendFamily(family);
+                                } else if (/^mel-band/i.test(family)) {
+                                    family = 'mel-band-roformer';
+                                }
+                            } catch (_) { /* keep raw */ }
+                            return await h.electron.transubEngineAudioSeparateStatus({
+                                backend: family,
+                            });
+                        }
+                    } catch (_) { /* ignore */ }
+                    return h.cachedDemucsProbe || null;
+                },
+            }),
+        );
+        Object.assign(h, bindApiMethods(h.getFilmAudioChipUi, [
+            'getFilmAudioEnhanceMode', 'setFilmAudioEnhanceMode',
+            'syncFilmAudioEnhanceChipUi', 'setFilmAudioEnhanceMenuOpen',
+            'resolveSeparatorReady', 'warnIfSelectedSeparatorMissing',
+        ]));
+
         // --- translate style picker ---
         h.getTranslateStylePickerUi = createLazyFactory(
             () => resolveApi(h, 'translateStylePickerUiApi', 'TransubTranslateStylePickerUi').createTranslateStylePickerUi,

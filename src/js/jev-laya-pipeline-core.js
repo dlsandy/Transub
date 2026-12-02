@@ -114,27 +114,29 @@
         const items = [];
         const questions = {};
         const stateRows = [];
-        const lead = String(instructionsLead || 'Accept only if the after text is a faithful improvement.').trim();
+        const lead = String(instructionsLead || 'Accept only if after is a faithful improvement.').trim();
         list.forEach((row, i) => {
             const index = Number(row?.index);
             const before = String(row?.[beforeKey] ?? row?.before ?? '').trim();
             const after = String(row?.[afterKey] ?? row?.after ?? row?.text ?? '').trim();
             if (!before || !after || before === after) return;
             const id = String(row?.id || (Number.isInteger(index) ? `c${index}` : `c${i}`));
-            const b = clip(before);
-            const a = clip(after);
+            const b = clip(before, 160);
+            const a = clip(after, 160);
             items.push({ ...row, id, index, before, after });
             stateRows.push({ id, index, before: b, after: a });
+            // Slim: criteria short; cue text lives once in shared state.
             questions[id] = choiceQ(
-                `${lead}\nBefore:\n${b}\nAfter:\n${a}`,
-                {
-                    accept: 'Keep the after text',
-                    revert: 'Keep the before text',
-                },
+                `${lead} id=${id}`,
+                { accept: 'accept', revert: 'revert' },
             );
         });
         return {
-            state: { task: String(task || 'accept_revert'), cues: stateRows },
+            state: {
+                task: String(task || 'accept_revert'),
+                rule: lead,
+                cues: stateRows,
+            },
             questions,
             items,
         };
@@ -154,6 +156,7 @@
         const items = [];
         const questions = {};
         const stateRows = [];
+        const rule = 'Pick more accurate/complete ZH for the JA source (fewer blanks/echoes).';
         list.forEach((row, i) => {
             const index = Number(row?.index);
             const oldText = String(row?.oldText ?? row?.before ?? '').trim();
@@ -161,27 +164,18 @@
             const src = String(row?.sourceText ?? row?.ja ?? '').trim();
             if (!oldText || !newText || oldText === newText) return;
             const id = String(row?.id || (Number.isInteger(index) ? `k${index}` : `k${i}`));
-            const o = clip(oldText);
-            const n = clip(newText);
-            const s = clip(src, 160);
+            const o = clip(oldText, 140);
+            const n = clip(newText, 140);
+            const s = clip(src, 120);
             items.push({ ...row, id, index, oldText, newText, sourceText: src });
             stateRows.push({ id, index, old: o, neu: n, src: s });
             questions[id] = choiceQ(
-                [
-                    'Two Chinese translations of the same Japanese source.',
-                    'Pick which is more accurate and complete (fewer blanks, echoes, topic misses).',
-                    src ? `Source:\n${s}` : '',
-                    `Old:\n${o}`,
-                    `New:\n${n}`,
-                ].filter(Boolean).join('\n'),
-                {
-                    keep_old: 'Keep the old translation',
-                    keep_new: 'Use the new translation',
-                },
+                `keep_swap id=${id}`,
+                { keep_old: 'keep_old', keep_new: 'keep_new' },
             );
         });
         return {
-            state: { task: 'hymt_keep_swap', cues: stateRows },
+            state: { task: 'hymt_keep_swap', rule, cues: stateRows },
             questions,
             items,
         };
@@ -213,7 +207,7 @@
         const questions = {};
         const stateRows = [];
         const lead = String(instructionsLead
-            || 'Score how much this cue needs another LLM/ASR pass (skip→must).').trim();
+            || 'Score urgency for another LLM/ASR pass (skip→must). Use full scale.').trim();
         const levels = Array.isArray(criteria) && criteria.length >= 2
             ? criteria
             : null;
@@ -224,20 +218,18 @@
             const src = String(row?.sourceText ?? row?.ja ?? '').trim();
             if (!text && !src) return;
             const id = String(row?.id || (Number.isInteger(index) ? `s${index}` : `s${i}`));
-            const t = clip(text || src);
-            const s = src ? clip(src, 140) : '';
+            const t = clip(text || src, 140);
+            const s = src ? clip(src, 100) : '';
             items.push({ ...row, id, index });
-            stateRows.push({ id, index, text: t, src: s, heuristic: row.heuristicScore });
-            const instructions = [
-                lead,
-                'Use the full scale; avoid assigning the same level to every cue.',
-                s ? `Source:\n${s}` : '',
-                `Current:\n${t}`,
-                row.reasons ? `Signals: ${String(row.reasons).slice(0, 120)}` : '',
-                Number.isFinite(Number(row.heuristicScore))
-                    ? `Heuristic: ${Number(row.heuristicScore)}`
-                    : '',
-            ].filter(Boolean).join('\n');
+            stateRows.push({
+                id,
+                index,
+                text: t,
+                src: s,
+                heuristic: row.heuristicScore,
+                reasons: row.reasons ? String(row.reasons).slice(0, 80) : undefined,
+            });
+            const instructions = `rank id=${id}`;
             if (jev?.buildScoreQuestion) {
                 questions[id] = jev.buildScoreQuestion({
                     instructions,
@@ -250,7 +242,7 @@
             }
         });
         return {
-            state: { task: String(task || 'score_rank'), cues: stateRows },
+            state: { task: String(task || 'score_rank'), rule: lead, cues: stateRows },
             questions,
             items,
         };
@@ -289,30 +281,28 @@
         const items = [];
         const questions = {};
         const stateRows = [];
+        const rule = 'Hold only if transcript too broken for useful MT; else allow_mt.';
         list.forEach((row, i) => {
             const index = Number(row?.index);
             const text = String(row?.text ?? '').trim();
             if (!text) return;
             const id = String(row?.id || `h${index}`);
-            const t = clip(text);
+            const t = clip(text, 160);
             items.push({ ...row, id, index });
-            stateRows.push({ id, index, text: t, band: row.band, reasons: row.reasons });
+            stateRows.push({
+                id,
+                index,
+                text: t,
+                band: row.band,
+                reasons: row.reasons ? String(row.reasons).slice(0, 80) : undefined,
+            });
             questions[id] = choiceQ(
-                [
-                    'Pre-MT risk gate for one ASR cue.',
-                    'Hold only if the transcript is too broken/empty to translate usefully;',
-                    'otherwise allow machine translation this round.',
-                    `Transcript:\n${t}`,
-                    row.reasons ? `Risk: ${String(row.reasons).slice(0, 100)}` : '',
-                ].filter(Boolean).join('\n'),
-                {
-                    hold: 'Hold — skip MT this round',
-                    allow_mt: 'Allow MT this round',
-                },
+                `pre_mt id=${id}`,
+                { hold: 'hold', allow_mt: 'allow_mt' },
             );
         });
         return {
-            state: { task: 'pre_mt_soft_hold', cues: stateRows },
+            state: { task: 'pre_mt_soft_hold', rule, cues: stateRows },
             questions,
             items,
         };
@@ -328,26 +318,24 @@
     }
 
     function buildFilmBriefTrustRequest(payload = {}) {
-        const heuristic = clip(JSON.stringify(payload.heuristicBrief || {}).slice(0, 500), 500);
-        const sample = clip(String(payload.sampleText || ''), 280);
+        const heuristic = clip(JSON.stringify(payload.heuristicBrief || {}).slice(0, 400), 400);
+        const sample = clip(String(payload.sampleText || ''), 200);
         const id = 'brief0';
         const items = [{ id }];
         const questions = {
             [id]: choiceQ(
-                [
-                    'Decide whether a cheap heuristic film brief is good enough,',
-                    'or whether to spend an LLM film-brief call.',
-                    sample ? `Cue sample:\n${sample}` : '',
-                    `Heuristic brief JSON:\n${heuristic}`,
-                ].filter(Boolean).join('\n'),
-                {
-                    trust_heuristic: 'Trust the heuristic brief; skip LLM brief',
-                    run_llm_brief: 'Run LLM film brief',
-                },
+                'film_brief_trust',
+                { trust_heuristic: 'trust_heuristic', run_llm_brief: 'run_llm_brief' },
             ),
         };
         return {
-            state: { task: 'film_brief_trust', heuristic: payload.heuristicBrief || null },
+            state: {
+                task: 'film_brief_trust',
+                rule: 'Trust heuristic brief if good enough; else run_llm_brief.',
+                sample,
+                heuristic,
+                heuristicBrief: payload.heuristicBrief || null,
+            },
             questions,
             items,
         };
@@ -682,6 +670,242 @@
         return { cues: list, changed };
     }
 
+    /**
+     * QC mid-band action: fix with MT/LLM, mark only, or ignore.
+     * accept=fix_mt, reject=ignore; mark_only via ternary partition helper.
+     */
+    function buildQcActionRequest(candidates) {
+        const list = Array.isArray(candidates) ? candidates : [];
+        const items = [];
+        const questions = {};
+        const stateRows = [];
+        const rule = 'QC action: fix_mt if real issue worth rewrite; mark_only if note-only; ignore if false positive.';
+        list.forEach((row, i) => {
+            const index = Number(row?.index);
+            const text = String(row?.text ?? row?.zh ?? '').trim();
+            if (!text && !row?.reasons) return;
+            const id = String(row?.id || (Number.isInteger(index) ? `q${index}` : `q${i}`));
+            const t = clip(text, 140);
+            const reasons = row.reasons ? String(row.reasons).slice(0, 80) : '';
+            items.push({ ...row, id, index, text });
+            stateRows.push({ id, index, text: t, reasons, types: row.types });
+            questions[id] = choiceQ(
+                `qc_action id=${id}`,
+                { fix_mt: 'fix_mt', mark_only: 'mark_only', ignore: 'ignore' },
+            );
+        });
+        return {
+            state: { task: 'qc_action', rule, cues: stateRows },
+            questions,
+            items,
+        };
+    }
+
+    function partitionQcAction(answers, items, minConfidence) {
+        const jev = getJev();
+        const fix = [];
+        const mark = [];
+        const ignore = [];
+        const undecided = [];
+        let decided = 0;
+        const list = Array.isArray(items) ? items : [];
+        for (let i = 0; i < list.length; i += 1) {
+            const item = list[i];
+            const id = String(item?.id || `q${item?.index ?? i}`);
+            const a = answers && answers[id];
+            if (!a || (jev?.isConfidentChoice && !jev.isConfidentChoice(a, minConfidence))) {
+                undecided.push(item);
+                continue;
+            }
+            const choice = String(a.choice || '').trim().toLowerCase();
+            if (choice === 'fix_mt' || choice === 'fix' || choice === 'accept') {
+                fix.push(item);
+                decided += 1;
+            } else if (choice === 'mark_only' || choice === 'mark') {
+                mark.push(item);
+                decided += 1;
+            } else if (choice === 'ignore' || choice === 'revert' || choice === 'reject') {
+                ignore.push(item);
+                decided += 1;
+            } else {
+                undecided.push(item);
+            }
+        }
+        return {
+            accept: fix,
+            reject: ignore,
+            mark,
+            fix,
+            ignore,
+            undecided,
+            decided,
+        };
+    }
+
+    /**
+     * Editor soft conflict: keep current vs neighbor/suggested alternate.
+     */
+    function buildEditorConflictRequest(candidates) {
+        const list = Array.isArray(candidates) ? candidates : [];
+        const items = [];
+        const questions = {};
+        const stateRows = [];
+        const rule = 'Editor conflict: keep_current unless alternate clearly better/consistent with neighbors.';
+        list.forEach((row, i) => {
+            const index = Number(row?.index);
+            const current = String(row?.current ?? row?.before ?? row?.text ?? '').trim();
+            const alternate = String(row?.alternate ?? row?.after ?? row?.suggested ?? '').trim();
+            if (!current || !alternate || current === alternate) return;
+            const id = String(row?.id || (Number.isInteger(index) ? `e${index}` : `e${i}`));
+            items.push({ ...row, id, index, current, alternate });
+            stateRows.push({
+                id,
+                index,
+                current: clip(current, 140),
+                alternate: clip(alternate, 140),
+                neighbor: row.neighbor ? clip(String(row.neighbor), 100) : undefined,
+            });
+            questions[id] = choiceQ(
+                `editor_conflict id=${id}`,
+                { keep_current: 'keep_current', take_alternate: 'take_alternate' },
+            );
+        });
+        return {
+            state: { task: 'editor_conflict', rule, cues: stateRows },
+            questions,
+            items,
+        };
+    }
+
+    function partitionEditorConflict(answers, items, minConfidence) {
+        return partitionBinary(answers, items, {
+            minConfidence,
+            acceptChoices: ['take_alternate', 'accept'],
+            rejectChoices: ['keep_current', 'revert', 'reject'],
+            idOf: (item, i) => String(item?.id || `e${item?.index ?? i}`),
+        });
+    }
+
+    /**
+     * ASR path triage: accept primary vs spend another decode.
+     */
+    function buildAsrPathTriageRequest(candidates) {
+        const list = Array.isArray(candidates) ? candidates : [];
+        const items = [];
+        const questions = {};
+        const stateRows = [];
+        const rule = 'ASR triage: accept_primary if good enough; redecode if garbled/ambiguous.';
+        list.forEach((row, i) => {
+            const index = Number(row?.index);
+            const primary = String(row?.primary ?? row?.text ?? row?.before ?? '').trim();
+            const opinion = String(row?.opinion ?? row?.after ?? '').trim();
+            if (!primary) return;
+            const id = String(row?.id || (Number.isInteger(index) ? `a${index}` : `a${i}`));
+            items.push({ ...row, id, index, primary, opinion });
+            stateRows.push({
+                id,
+                index,
+                primary: clip(primary, 140),
+                opinion: opinion ? clip(opinion, 140) : undefined,
+                signals: row.signals ? String(row.signals).slice(0, 80) : undefined,
+            });
+            questions[id] = choiceQ(
+                `asr_triage id=${id}`,
+                { accept_primary: 'accept_primary', redecode: 'redecode' },
+            );
+        });
+        return {
+            state: { task: 'asr_path_triage', rule, cues: stateRows },
+            questions,
+            items,
+        };
+    }
+
+    function partitionAsrPathTriage(answers, items, minConfidence) {
+        return partitionBinary(answers, items, {
+            minConfidence,
+            acceptChoices: ['accept_primary', 'accept', 'primary'],
+            rejectChoices: ['redecode', 'opinion', 'revert'],
+            idOf: (item, i) => String(item?.id || `a${item?.index ?? i}`),
+        });
+    }
+
+    /**
+     * Timing mid-band: split vs merge vs keep (ternary).
+     */
+    function buildTimingSplitMergeRequest(candidates) {
+        const list = Array.isArray(candidates) ? candidates : [];
+        const items = [];
+        const questions = {};
+        const stateRows = [];
+        const rule = 'Timing: split if two speech units; merge if fragment; keep otherwise. Do not invent timing.';
+        list.forEach((row, i) => {
+            const index = Number(row?.index);
+            const text = String(row?.text ?? '').trim();
+            if (!text) return;
+            const id = String(row?.id || (Number.isInteger(index) ? `t${index}` : `t${i}`));
+            items.push({ ...row, id, index, text });
+            stateRows.push({
+                id,
+                index,
+                text: clip(text, 140),
+                durMs: row.durMs,
+                gapMs: row.gapMs,
+                signals: row.signals ? String(row.signals).slice(0, 80) : undefined,
+            });
+            questions[id] = choiceQ(
+                `timing id=${id}`,
+                { split: 'split', merge: 'merge', keep: 'keep' },
+            );
+        });
+        return {
+            state: { task: 'timing_split_merge', rule, cues: stateRows },
+            questions,
+            items,
+        };
+    }
+
+    function partitionTimingSplitMerge(answers, items, minConfidence) {
+        const jev = getJev();
+        const split = [];
+        const merge = [];
+        const keep = [];
+        const undecided = [];
+        let decided = 0;
+        const list = Array.isArray(items) ? items : [];
+        for (let i = 0; i < list.length; i += 1) {
+            const item = list[i];
+            const id = String(item?.id || `t${item?.index ?? i}`);
+            const a = answers && answers[id];
+            if (!a || (jev?.isConfidentChoice && !jev.isConfidentChoice(a, minConfidence))) {
+                undecided.push(item);
+                continue;
+            }
+            const choice = String(a.choice || '').trim().toLowerCase();
+            if (choice === 'split') {
+                split.push(item);
+                decided += 1;
+            } else if (choice === 'merge') {
+                merge.push(item);
+                decided += 1;
+            } else if (choice === 'keep' || choice === 'accept') {
+                keep.push(item);
+                decided += 1;
+            } else {
+                undecided.push(item);
+            }
+        }
+        return {
+            accept: split,
+            reject: merge,
+            split,
+            merge,
+            keep,
+            undecided,
+            decided,
+        };
+    }
+
     return {
         clip,
         classifyPolishUpdateKind,
@@ -698,6 +922,14 @@
         buildFilmBriefTrustRequest,
         partitionFilmBriefTrust,
         buildRecycleSoftRequest,
+        buildQcActionRequest,
+        partitionQcAction,
+        buildEditorConflictRequest,
+        partitionEditorConflict,
+        buildAsrPathTriageRequest,
+        partitionAsrPathTriage,
+        buildTimingSplitMergeRequest,
+        partitionTimingSplitMerge,
         isMidBandPolishScore,
         isKimochiFeelGoodStubZh,
         jaHasKimochiFeel,
@@ -711,3 +943,4 @@
         overlapRatio,
     };
 }));
+

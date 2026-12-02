@@ -162,7 +162,7 @@ describe('content-profile-core', () => {
         const installed = [
             { id: 'sakura-1.5b', installed: true },
             { id: 'sakura-7b', installed: true },
-            { id: 'qwen25-7b', installed: true },
+            { id: 'qwen3-4b-abliterated', installed: true },
         ];
         const ja = recommendFormMtModel({
             translateMode: 'llm',
@@ -192,12 +192,12 @@ describe('content-profile-core', () => {
             advancedEntitled: false,
             installedModels: [
                 { id: 'sakura-1.5b', installed: true },
-                { id: 'qwen25-7b', installed: true },
-                { id: 'qwen25-3b', installed: true },
+                { id: 'qwen3-4b-abliterated', installed: true },
+                { id: 'qwen3-4b-abliterated', installed: true },
             ],
         });
         assert.ok(!/^sakura-/i.test(en.id));
-        assert.ok(en.id === 'qwen25-7b' || en.id === 'qwen25-3b');
+        assert.ok(en.id === 'qwen3-4b-abliterated' || en.id === 'qwen3-4b-abliterated');
 
         const hi = recommendFormMtModel({
             translateMode: 'llm',
@@ -951,7 +951,7 @@ describe('content-profile-core', () => {
                 language: 'ja',
                 task: 'translate',
                 installedModels: [
-                    { id: 'qwen25-7b', installed: true },
+                    { id: 'qwen3-4b-abliterated', installed: true },
                     { id: 'opus-mt-ja-zh', installed: true },
                 ],
             },
@@ -996,12 +996,12 @@ describe('content-profile-core', () => {
                 language: 'en',
                 task: 'translate',
                 installedModels: [
-                    { id: 'qwen25-7b', installed: true },
+                    { id: 'qwen3-4b-abliterated', installed: true },
                     { id: 'opus-mt-en-zh', installed: true },
                 ],
             },
         );
-        assert.strictEqual(overrides.engineMtModel, 'qwen25-7b');
+        assert.strictEqual(overrides.engineMtModel, 'qwen3-4b-abliterated');
     });
 
     it('refineSenseModels rejects Sakura for av_soft when language is English', () => {
@@ -1017,12 +1017,12 @@ describe('content-profile-core', () => {
                 task: 'translate',
                 installedModels: [
                     { id: 'sakura-1.5b', installed: true },
-                    { id: 'qwen25-3b', installed: true },
+                    { id: 'qwen3-4b-abliterated', installed: true },
                     { id: 'opus-mt-en-zh', installed: true },
                 ],
             },
         );
-        assert.strictEqual(overrides.engineMtModel, 'qwen25-3b');
+        assert.strictEqual(overrides.engineMtModel, 'qwen3-4b-abliterated');
         assert.strictEqual(overrides.sakuraNsfwPrompt, false);
     });
 
@@ -1042,10 +1042,10 @@ describe('content-profile-core', () => {
         const { options, changed } = sanitizeSakuraMtForLanguage(
             { language: 'en', engineMtModel: 'sakura-1.5b' },
             'en',
-            { installedModels: [{ id: 'qwen25-7b', installed: true }] },
+            { installedModels: [{ id: 'qwen3-4b-abliterated', installed: true }] },
         );
         assert.strictEqual(changed, true);
-        assert.strictEqual(options.engineMtModel, 'qwen25-7b');
+        assert.strictEqual(options.engineMtModel, 'qwen3-4b-abliterated');
     });
 
     it('sanitizeSakuraMtForLanguage keeps Sakura for Japanese', () => {
@@ -1103,7 +1103,7 @@ describe('content-profile-core', () => {
                 installedModels: [
                     { id: 'sakura-1.5b', installed: true },
                     { id: 'sakura-ln-korean-7b', installed: true },
-                    { id: 'qwen25-7b', installed: true },
+                    { id: 'qwen3-4b-abliterated', installed: true },
                 ],
             },
         );
@@ -1140,7 +1140,7 @@ describe('content-profile-core', () => {
             },
             'ja',
             { installedModels: [
-                { id: 'qwen25-7b', installed: true },
+                { id: 'qwen3-4b-abliterated', installed: true },
                 { id: 'translategemma-4b', installed: true },
             ] },
         );
@@ -1155,7 +1155,7 @@ describe('content-profile-core', () => {
             {
                 language: 'en',
                 engineAsrModel: 'whisper-large-v3-turbo',
-                engineMtModel: 'qwen25-7b',
+                engineMtModel: 'qwen3-4b-abliterated',
             },
             {
                 profile: 'film',

@@ -31,14 +31,15 @@ describe('TransubAdvancedEntitlementUi', () => {
         let entitled = false;
         let known = false;
         let freeInfo = { ok: false };
-        const filmAudioEnhanceCheck = { checked: true };
+        const filmAudioEnhanceModeSelect = { value: 'on' };
         const enhanceForVadOnlyCheck = { checked: true };
         const filmVadPresetCheck = { checked: true };
         let translateMode = 'smart';
         let qcMode = 'smart';
+        let filmModeSet = null;
         const ui = createAdvancedEntitlementUi({
             els: {
-                filmAudioEnhanceCheck,
+                filmAudioEnhanceModeSelect,
                 enhanceForVadOnlyCheck,
                 filmVadPresetCheck,
                 smartTranslateCheck: { checked: true },
@@ -55,13 +56,15 @@ describe('TransubAdvancedEntitlementUi', () => {
             applyTranslateModeToForm: (m) => { translateMode = m; },
             getPostBatchQcFixMode: () => qcMode,
             setPostBatchQcFixMode: async (m) => { qcMode = m; },
+            setFilmAudioEnhanceMode: async (m) => { filmModeSet = m; },
             getCachedEnginePickCatalog: () => [],
         });
         ui.setAdvancedEntitled(false, { ok: true, modelId: 'x' });
         assert.strictEqual(entitled, false);
         assert.strictEqual(known, true);
         assert.strictEqual(freeInfo.ok, true);
-        assert.strictEqual(filmAudioEnhanceCheck.checked, false);
+        assert.strictEqual(filmAudioEnhanceModeSelect.value, 'off');
+        assert.strictEqual(filmModeSet, 'off');
         assert.strictEqual(enhanceForVadOnlyCheck.checked, false);
         assert.strictEqual(filmVadPresetCheck.checked, false);
         assert.strictEqual(translateMode, 'engine');

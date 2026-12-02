@@ -1,0 +1,42 @@
+{
+  "id": "zh-dialog-qual",
+  "version": 3,
+  "group": "zh",
+  "name": "华语片 · 智能 · 质量",
+  "description": "华语片：Whisper turbo 听写+ 智能翻译（Huihui Qwen3 14B 对话模型按行）硬件档：质量 · >12GB 显存。需 Pro。",
+  "language": "zh",
+  "subtitleTargetLang": "zh-Hans",
+  "translateMode": "dialog",
+  "requiresPro": true,
+  "official": false,
+  "featured": false,
+  "hardware": {
+    "tier": "quality",
+    "preferCuda": true,
+    "minVramGb": 12,
+    "minSystemRamGb": 32,
+    "label": "质量 · >12GB 显存"
+  },
+  "models": [
+    "whisper-large-v3-turbo",
+    "silero-vad",
+    "qwen3-14b-abliterated"
+  ],
+  "options": {
+    "language": "zh",
+    "subtitleTargetLang": "zh-Hans",
+    "device": "cuda",
+    "engineAsrModel": "whisper-large-v3-turbo",
+    "engineVadModel": "silero-vad",
+    "contentProfile": "film",
+    "translateMode": "dialog",
+    "engineLlmMtModel": "",
+    "engineProfile": "quality",
+    "activePresetId": "zh-vad-only",
+    "vadEnabled": true,
+    "filmVadPreset": true,
+    "audioLightDenoise": false,
+    "beamSize": 5,
+    "smartTranslateModelId": "qwen3-14b-abliterated"
+  }
+}

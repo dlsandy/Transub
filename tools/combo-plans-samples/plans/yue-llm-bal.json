@@ -1,0 +1,42 @@
+{
+  "id": "yue-llm-bal",
+  "version": 1,
+  "group": "zh",
+  "name": "粤语 · 推理 · 均衡",
+  "description": "粤语：Qwen3-ASR 粤语 听写+ Hy-MT2 7B 本地推理翻译硬件档：均衡 · 8–12GB 显存。",
+  "language": "yue",
+  "subtitleTargetLang": "zh-Hans",
+  "translateMode": "llm",
+  "requiresPro": false,
+  "official": true,
+  "featured": false,
+  "hardware": {
+    "tier": "balanced",
+    "preferCuda": true,
+    "minVramGb": 8,
+    "minSystemRamGb": 16,
+    "label": "均衡 · 8–12GB 显存"
+  },
+  "models": [
+    "qwen3-asr-1.7b",
+    "firered-vad",
+    "qwen3-forced-aligner-0.6b",
+    "hy-mt2-7b"
+  ],
+  "options": {
+    "language": "yue",
+    "subtitleTargetLang": "zh-Hans",
+    "device": "cuda",
+    "engineAsrModel": "qwen3-asr-1.7b",
+    "engineVadModel": "firered-vad",
+    "contentProfile": "film",
+    "translateMode": "llm",
+    "engineLlmMtModel": "hy-mt2-7b",
+    "engineProfile": "balanced",
+    "activePresetId": "zh-yue-qwen3",
+    "vadEnabled": true,
+    "timingAlign": true,
+    "timingAlignModel": "qwen3-forced-aligner-0.6b",
+    "vadMaxSingleSegmentMs": 7500
+  }
+}

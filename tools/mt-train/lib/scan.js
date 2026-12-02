@@ -1,11 +1,15 @@
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 const { parseSrt, alignCues, textLen } = require('./srt');
 const { classifyIssues, clusterHits } = require('./clusters');
 
 const SANITIZE_PATH = path.resolve(__dirname, '../../../src/js/mt-sanitize-core.js');
-const OPAQUE_PATH = path.resolve(__dirname, '../../../src/js/mt-opaque-strings.js');
+const OPAQUE_IMPL = path.resolve(__dirname, '../../../src/js/mt-opaque-strings.impl.js');
+const OPAQUE_PATH = fs.existsSync(OPAQUE_IMPL)
+    ? OPAQUE_IMPL
+    : path.resolve(__dirname, '../../../src/js/mt-opaque-strings.js');
 
 /** Drop cached sanitize modules so training edits apply without restarting the server. */
 function reloadSanitize() {

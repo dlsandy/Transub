@@ -100,6 +100,9 @@
         'まだ', 'もう', 'いや', 'ダメ', 'だめ', 'やめ', '見て', 'みて', '誰', 'どこ',
         'そう', 'ねぇ', 'ねえ', '今', '綺麗', 'きれい', 'キレイ', '好き', '嫌い',
         'ほんと', '本当',
+        // Soft-AV body / address crumbs — must not die as fragment/hallucination
+        '指', '手', '足', '腰', '胸', '舌', 'あなた', 'あんた', 'お前', '君',
+        'すき', 'きて', 'また', '奥さん', 'そも',
     ]);
 
     function isKeepableShortJaDialogue(text) {
@@ -111,6 +114,10 @@
         const n = textCharCount(bare);
         // 2-char with kanji → real word (綺麗/今日); crumbs like すご stay deletable
         if (n === 2 && /[\u4e00-\u9fff]/.test(bare)) return true;
+        // Lone body-part kanji (指/手) — oral AV deixis, not hallucination crumb
+        if (n === 1 && /^(?:指|手|足|腰|胸|口|目|耳|鼻|肩|脚|膝|腕|腿|背|舌)$/u.test(bare)) {
+            return true;
+        }
         return false;
     }
 
@@ -670,8 +677,11 @@
     function isFragmentCue(text) {
         const raw = String(text || '').trim();
         if (!raw) return false;
+        // Keepable short oral JA (そこ / 指 / stutter そ、こ) — never fragment-drop.
+        if (isKeepableShortJaDialogue(raw)) return false;
         const normalized = raw.replace(/["""''「」『』【】[\]()（）。！？!?…,.，、；;:：·.•-]+/g, '').trim();
         if (!normalized) return false;
+        if (isKeepableShortJaDialogue(normalized)) return false;
         const lower = normalized.toLowerCase();
         if (FRAGMENT_ONLY.has(lower)) return true;
         if (EN_DANGLING.has(lower) && !/\s/.test(normalized)) return true;
@@ -775,11 +785,18 @@
     }
 
     /** Join cue texts; drop decorative joining ellipsis at the seam. */
+    /** Bare discourse lead-ins cut alone before the real clause (じゃ｜みんな…). */
+    const JA_DISCOURSE_LEAD_IN_RE = /^(?:それじゃあ|それじゃ|んじゃ|じゃあ|じゃ)$/u;
+
     function joinAsrCueTexts(aText, bText) {
         const left = String(aText || '').trim()
             .replace(/(?:\.\.\.|……|…|･･･|⋯)+\s*$/u, '');
         const right = String(bText || '').trim()
             .replace(/^(?:\.\.\.|……|…|･･･|⋯)+\s*/u, '');
+        const leftBare = String(left || '').replace(/[\s\u3000、。！？!?…・·.,，．｡『』「」"'“”‘’（）()【】[\]~～ー−\-♪♫♡♥❤]+/g, '');
+        if (JA_DISCOURSE_LEAD_IN_RE.test(leftBare) && right && !/^[、,，]/.test(right)) {
+            return `${left}、${right}`;
+        }
         return `${left}${right}`;
     }
 
@@ -891,6 +908,34 @@
     const ASR_ECHO_FILLER_PREFIX_RE = /^(?:えー+|えっと|あの+|まあ|うーん*|ん+|あ+|あぁ+|あっ|ええ+|はぁ*|ふ+|うっ?)/u;
 
     /**
+     * Soft-AV reactive shorts that often double-emit across several seconds.
+     * Wide-gap exact dedupe is limited to this set — not interview greetings.
+     */
+    const SOFT_AV_REACTIVE_ECHO_BARE_RE = /^(?:気持ちいい|きもちいい|気持ち良い|キモチイイ|すごい|すご[いっ]|だめ|ダメ|いや[あぁー]*|やめて|もっと|痛い|いたい|好き|すき|いやだ|やだ|はぁ+|あっ+|んあっ?|イッ+|イく|いく)$/u;
+
+    /**
+     * Interview / talk A↔B same-phrase turns (ようございます｜ようございます).
+     * Exact equals with a conversational gap must be kept.
+     */
+    const INTERVIEW_DIALOGUE_EXACT_TURN_BARE_RE = /(?:ござい|よろしく|お願い|おはよう|こんにちは|こんばんは|はじめまして|お疲れ様|おつかれ|すみません|ごめん|ありがとう|どうぞよろしく|失礼|わかりました|そうですね|よろしくお願いします|お願いしま)/u;
+
+    function isSoftAvReactiveEchoBare(bare) {
+        const t = String(bare || '');
+        if (!t || t.length > 14) return false;
+        if (/^[んン]+$/u.test(t)) return false;
+        return SOFT_AV_REACTIVE_ECHO_BARE_RE.test(t);
+    }
+
+    function isInterviewDialogueExactTurnBare(bare) {
+        const t = String(bare || '');
+        if (!t || t.length < 2 || t.length > 24) return false;
+        if (INTERVIEW_DIALOGUE_EXACT_TURN_BARE_RE.test(t)) return true;
+        // Short polite completes: 大丈夫です / 八年ぶりです
+        if (/(?:です|ます|でした|ました|ですね|ますね)$/u.test(t) && t.length <= 16) return true;
+        return false;
+    }
+
+    /**
      * True when adjacent cues are leftover ASR echoes (tail replay / filler+same line),
      * not a new turn that merely shares a short word (気持ちいい → 旦那とどっちが気持ちいい).
      */
@@ -924,12 +969,27 @@
         return false;
     }
 
+    function getShortStackApi() {
+        if (typeof require === 'function') {
+            try {
+                return require('./subtitle-short-stack-core');
+            } catch {
+                /* fall through */
+            }
+        }
+        return (typeof globalThis !== 'undefined' && globalThis.TransubSubtitleShortStack)
+            || (typeof window !== 'undefined' && window.TransubSubtitleShortStack)
+            || null;
+    }
+
     /**
      * Drop adjacent leftover ASR echoes (same phrase / tail replay in two cues).
      * Keeps the longer wording; maxGapMs defaults to 4000.
+     * Interview / greeting exact turns stack as newline choruses (おはようございます×2)
+     * instead of deleting the second speaker.
      * @param {Array<{startMs?:number,endMs?:number,text?:string}>} cues
      * @param {object} [options]
-     * @returns {{ cues: object[], removed: number, stats: object }}
+     * @returns {{ cues: object[], removed: number, stacked: number, stats: object }}
      */
     function dedupeAsrEchoCues(cues, options = {}) {
         const list = Array.isArray(cues) ? cues : [];
@@ -939,6 +999,13 @@
             maxGapMs,
             Math.min(20000, Number(options.shortReactiveMaxGapMs) || 16000),
         );
+        // Below this gap, exact equals may still be true leftover double-emits —
+        // but stackable greetings still chorus-stack rather than drop.
+        const dialogueTurnKeepGapMs = Math.max(
+            120,
+            Math.min(1200, Number(options.dialogueTurnKeepGapMs) || 280),
+        );
+        const shortStack = getShortStackApi();
         const ordered = list
             .map((c) => ({ ...c }))
             .filter((c) => String(c?.text || '').trim())
@@ -950,17 +1017,50 @@
             });
         const cleaned = [];
         let removed = 0;
+        let stacked = 0;
         for (const cue of ordered) {
             if (cleaned.length) {
                 const prev = cleaned[cleaned.length - 1];
                 const gap = (Number(cue.startMs) || 0) - (Number(prev.endMs) || 0);
                 const prevBare = bareAsrEchoText(prev.text);
+                const prevLastBare = bareAsrEchoText(
+                    shortStack?.lastStackLine?.(prev.text) || prev.text,
+                );
                 const curBare = bareAsrEchoText(cue.text);
-                const exactShortReactive = !!prevBare
-                    && prevBare === curBare
-                    && prevBare.length >= 2
-                    && prevBare.length <= 14
-                    && !/^[んン]+$/u.test(prevBare);
+                // Compare last chorus line so "- 早上好\\n- 早上好" still matches next 早上好.
+                const exactEqual = !!prevLastBare && prevLastBare === curBare;
+                const exactShortReactive = exactEqual
+                    && prevLastBare.length >= 2
+                    && prevLastBare.length <= 14
+                    && isSoftAvReactiveEchoBare(prevLastBare);
+                const stackableGreeting = exactEqual
+                    && !exactShortReactive
+                    && (
+                        isInterviewDialogueExactTurnBare(prevLastBare)
+                        || shortStack?.shouldKeepExactDuplicateLines?.(prev.text, cue.text)
+                    );
+                // Multi-speaker greetings / short identical turns → newline stack.
+                if (
+                    stackableGreeting
+                    && Number.isFinite(gap)
+                    && gap >= -80
+                    && gap <= Math.max(dialogueTurnKeepGapMs, 3500)
+                ) {
+                    const folded = shortStack?.tryFoldDuplicateIntoPrev?.(prev, cue, {
+                        identicalGapMs: 3500,
+                        maxCueDurMs: 4000,
+                    });
+                    if (folded?.folded && folded.cue) {
+                        cleaned[cleaned.length - 1] = folded.cue;
+                        stacked += 1;
+                        continue;
+                    }
+                    // Fallback when short-stack module missing: keep both cues.
+                    if (gap >= dialogueTurnKeepGapMs) {
+                        cleaned.push(cue);
+                        continue;
+                    }
+                }
                 const gapLimit = exactShortReactive ? shortReactiveMaxGapMs : maxGapMs;
                 if (
                     Number.isFinite(gap)
@@ -979,17 +1079,22 @@
         return {
             cues: cleaned,
             removed,
+            stacked,
             stats: {
                 before: list.length,
                 after: cleaned.length,
                 removed,
+                stacked,
             },
         };
     }
 
     function summarizeAsrEchoDedupe(stats) {
-        if (!stats?.removed) return '无需去除回声条';
-        return `去除回声重复 ${stats.removed} 处（${stats.before}→${stats.after} 条）`;
+        const parts = [];
+        if (stats?.removed) parts.push(`去除回声重复 ${stats.removed}`);
+        if (stats?.stacked) parts.push(`问候换行叠行 ${stats.stacked}`);
+        if (!parts.length) return '无需去除回声条';
+        return `${parts.join(' · ')}（${stats.before}→${stats.after} 条）`;
     }
 
     /**
@@ -1053,11 +1158,12 @@
             return true;
         }
 
-        // Orphan word-tail cue alone (から｜みが好き / しい｜…) — glue forward before noise drop.
+        // Orphan word-tail / discourse-lead cue alone
+        // (から｜みが好き / じゃ｜みんなこれから…) — glue forward before noise drop.
         const orphanLeadGapMs = Math.min(maxGapMs, 700);
         if (
             gap <= orphanLeadGapMs
-            && /^(?:しい|こで|なさい|から|って|ので|けど)$/u.test(aPlain)
+            && /^(?:しい|こで|なさい|から|って|ので|けど|それじゃあ|それじゃ|んじゃ|じゃあ|じゃ)$/u.test(aPlain)
             && isJaScriptHeavy(bt)
             && bPlain.length >= 2
             && !JA_TURN_START_RE.test(bPlainTurn)
@@ -1475,7 +1581,8 @@
         '}', '{', '＋', '+',
     ]);
     // Soft-AV / smart-translate deterministic fills — never treat as short-duration hallucination.
-    const SOFT_INTERJECTION_KEEP_RE = /^(?:哈啊?|哈…|嗯嗯?|啊啊?|呜+|呼+|诶诶?|呵呵+|唔+|哦+|噢+|嘿+|嗨+|好的?|是啊|这个|那个|不|呐|喂|咦|可以|遵命|好厉害|谢谢|再见|再见啦|原来如此|等一下|糟了|真棒|好大|啧|因为|那就)[…·.•。．.!！?？\s]*$/u;
+    // Include 是的 (dialogue ack gloss of はい) so hallucination cleanup does not wipe real replies.
+    const SOFT_INTERJECTION_KEEP_RE = /^(?:哈啊?|哈…|嗯嗯?|啊啊?|呜+|呼+|诶诶?|呵呵+|唔+|哦+|噢+|嘿+|嗨+|好的?|是的?|是啊|这个|那个|不|呐|喂|咦|可以|遵命|好厉害|谢谢|再见|再见啦|原来如此|等一下|糟了|真棒|好大|啧|因为|那就)[…·.•。．.!！?？\s]*$/u;
     // JA YouTube / soft-scene filler often emitted as whole cues by Whisper
     // Single "." / "…" music-bed hallucinations are common on film English ASR.
     const HALLUCINATION_RE = /^(?:[Oo○〇◯●]{2,}|[・･.。…]{1,}|[♪♫♩♬◆◇■□★☆●○◎※]+|字幕\s*[:：by].*|thanks?\s+for\s+watching.*|ご視聴.*ありがとう.*|チャンネル登録.*|高評価.*|グッドボタン.*|李宗盛.*)$/i;
@@ -1765,6 +1872,8 @@
         };
         let prevKeptText = '';
         const placeholder = opts.blankPlaceholder || '…';
+        const shortStack = getShortStackApi();
+        stats.stackedDuplicates = 0;
 
         for (let i = 0; i < list.length; i += 1) {
             const cue = list[i];
@@ -1776,10 +1885,22 @@
             })) {
                 reason = 'hallucination';
             }
-            if (!reason && opts.removeDuplicates && prevKeptText && text === prevKeptText && text.length >= 1) {
-                reason = 'duplicate';
+            if (!reason && opts.removeDuplicates && prevKeptText && text.length >= 1) {
+                const prevLine = shortStack?.lastStackLine?.(prevKeptText) || prevKeptText;
+                if (text === prevKeptText || text === prevLine) {
+                    reason = 'duplicate';
+                }
             }
             if (reason) {
+                if (reason === 'duplicate' && kept.length && shortStack?.tryFoldDuplicateIntoPrev) {
+                    const fold = shortStack.tryFoldDuplicateIntoPrev(kept[kept.length - 1], cue);
+                    if (fold.folded && fold.cue) {
+                        kept[kept.length - 1] = fold.cue;
+                        prevKeptText = String(fold.cue.text || '').trim();
+                        stats.stackedDuplicates += 1;
+                        continue;
+                    }
+                }
                 if (reason !== 'duplicate' && shouldPreserveSubstantiveDialogueCue(cue, text)) {
                     kept.push(cue);
                     prevKeptText = text;
@@ -1854,8 +1975,12 @@
         })) {
             reason = 'hallucination';
         }
-        if (!reason && opts.removeDuplicates && prevKeptText && text === prevKeptText && text.length >= 1) {
-            reason = 'duplicate';
+        if (!reason && opts.removeDuplicates && prevKeptText && text.length >= 1) {
+            const shortStack = getShortStackApi();
+            const prevLine = shortStack?.lastStackLine?.(prevKeptText) || prevKeptText;
+            if (text === prevKeptText || text === prevLine) {
+                reason = 'duplicate';
+            }
         }
         return reason || '';
     }
@@ -1932,8 +2057,11 @@
 
         const drop = new Set();
         const reasonAt = [];
+        const foldInto = new Map(); // index → folded { zh, ja }
         let prevJaKept = '';
         let prevZhKept = '';
+        let prevKeptIndex = -1;
+        const shortStack = getShortStackApi();
         for (let i = 0; i < zhWork.length; i += 1) {
             const zhReason = classifyNoiseCue(zhWork[i], zhOpts, prevZhKept);
             const jaReason = classifyNoiseCue(jaWork[i], jaOpts, prevJaKept);
@@ -1948,12 +2076,43 @@
                 jaWork[i],
             );
             if (shouldDrop) {
+                const dupReason = jaReason === 'duplicate' || zhReason === 'duplicate';
+                if (dupReason && prevKeptIndex >= 0 && shortStack?.tryFoldDuplicateIntoPrev) {
+                    const baseZh = foldInto.get(prevKeptIndex)?.zh || zhWork[prevKeptIndex];
+                    const baseJa = foldInto.get(prevKeptIndex)?.ja || jaWork[prevKeptIndex];
+                    const foldJa = shortStack.tryFoldDuplicateIntoPrev(baseJa, jaWork[i]);
+                    const foldZh = shortStack.tryFoldDuplicateIntoPrev(baseZh, zhWork[i]);
+                    if (foldJa.folded || foldZh.folded) {
+                        foldInto.set(prevKeptIndex, {
+                            zh: foldZh.folded && foldZh.cue ? foldZh.cue : {
+                                ...baseZh,
+                                text: shortStack.joinStackLines(baseZh?.text, zhWork[i]?.text),
+                                endMs: Number.isFinite(Number(zhWork[i]?.endMs))
+                                    ? Number(zhWork[i].endMs)
+                                    : baseZh.endMs,
+                            },
+                            ja: foldJa.folded && foldJa.cue ? foldJa.cue : {
+                                ...baseJa,
+                                text: shortStack.joinStackLines(baseJa?.text, jaWork[i]?.text),
+                                endMs: Number.isFinite(Number(jaWork[i]?.endMs))
+                                    ? Number(jaWork[i].endMs)
+                                    : baseJa.endMs,
+                            },
+                        });
+                        drop.add(i);
+                        reasonAt[i] = 'stackedDuplicate';
+                        prevZhKept = String(foldInto.get(prevKeptIndex).zh?.text || '').trim();
+                        prevJaKept = String(foldInto.get(prevKeptIndex).ja?.text || '').trim();
+                        continue;
+                    }
+                }
                 drop.add(i);
                 reasonAt[i] = jaReason || zhReason;
                 continue;
             }
             prevZhKept = zhText;
             prevJaKept = jaText;
+            prevKeptIndex = i;
         }
 
         const zhOut = [];
@@ -1962,18 +2121,24 @@
         const stats = {
             removed: 0,
             kept: 0,
+            stackedDuplicates: 0,
             ...statsBase,
         };
         for (let i = 0; i < zhWork.length; i += 1) {
             if (drop.has(i)) {
                 removedIndexes.push(i);
+                if (reasonAt[i] === 'stackedDuplicate') {
+                    stats.stackedDuplicates += 1;
+                    continue;
+                }
                 stats.removed += 1;
                 const reason = reasonAt[i];
                 if (reason && stats[reason] != null) stats[reason] += 1;
                 continue;
             }
-            zhOut.push(zhWork[i]);
-            jaOut.push(jaWork[i]);
+            const folded = foldInto.get(i);
+            zhOut.push(folded?.zh || zhWork[i]);
+            jaOut.push(folded?.ja || jaWork[i]);
             stats.kept += 1;
         }
         return {
@@ -2125,8 +2290,12 @@
         if (stats.symbolOnly) parts.push(`纯符号 ${stats.symbolOnly}`);
         if (stats.hallucination) parts.push(`幻觉短句 ${stats.hallucination}`);
         if (stats.duplicate) parts.push(`连续重复 ${stats.duplicate}`);
-        if (stats.blanked && !stats.removed) {
+        if (stats.stackedDuplicates) parts.push(`问候换行叠行 ${stats.stackedDuplicates}`);
+        if (stats.blanked && !stats.removed && !stats.stackedDuplicates) {
             return `已清理（${parts.join(' · ') || '杂音'}），保留 ${stats.kept} 条时间轴`;
+        }
+        if (!stats?.removed && stats?.stackedDuplicates) {
+            return `已清理（${parts.join(' · ')}），保留 ${stats.kept} 条`;
         }
         return `将删除 ${stats.removed} 条（${parts.join(' · ') || '杂音'}），保留 ${stats.kept} 条`;
     }
@@ -2621,13 +2790,33 @@
     }
 
     /**
-     * Peel a leading/trailing filler token glued without separators (e.g. 「嗯我知道了」).
-     * Ambiguous short acks (好/是/对/ok…) are only removed when split by punctuation, not glued.
+     * Dialogue acknowledgments + vocatives (是的/好的/喂/ねえ…).
+     * Keep inside mixed dialogue lines. Breath particles like 嗯/啊/うん stay peelable.
+     * Isolated pure acks are left for pair-drop / soft-AV clear (not emptied here).
      */
-    function isAmbiguousGluedFillerToken(token) {
+    function isDialogueAckFillerToken(token) {
         const t = String(token || '').replace(/[。．.!！?？…~～]+$/g, '').trim();
         if (!t) return true;
-        return /^(?:好的?|是的?|是啊|对的?|对啊|对|行|行吧|好吧|好[哦喔]|没错|ok|okay|yes|yeah|yep|yup|no|nope|right|sure|fine|well|hey|네|예|그래|맞아|좋아|そう|はい|ええ)$/i.test(t);
+        return /^(?:好的?|是的?|是啊|对的?|对啊|对|行|行吧|好吧|好[哦喔]|没错|喂|哎呀|嘿|嗨|ok|okay|yes|yeah|yep|yup|no|nope|right|sure|fine|well|hey|네|예|그래|맞아|좋아|そう|はい|ええ|ねえ+|ねぇ+|ほら|あら|おや|なあ+)$/i.test(t);
+    }
+
+    function isAmbiguousGluedFillerToken(token) {
+        return isDialogueAckFillerToken(token);
+    }
+
+    /** Whole cue is only dialogue-ack / vocative tokens (对的，没错 / 是的). */
+    function isDialogueAckOnlyText(text, lang = 'zh') {
+        const t = stripInterjectionDecor(text);
+        if (!t || isBlankOrPunctOnly(t)) return false;
+        const parts = t
+            .replace(/[。．.!！?？]+$/g, '')
+            .split(/[、，,・·.•…\s—―–﹣－]+/)
+            .map((p) => p.trim())
+            .filter(Boolean);
+        if (!parts.length) return false;
+        if (!parts.every((p) => isDialogueAckFillerToken(p))) return false;
+        // Must also classify as pure discourse/interjection for this lang.
+        return isPureDiscourseForLang(t, lang) || isPureInterjectionForLang(t, lang);
     }
 
     /**
@@ -2638,6 +2827,16 @@
         const t = String(token || '').replace(/[。．.!！?？…~～]+$/g, '').trim();
         if (!/^(?:啊|呀|嘛|呢|吧)$/u.test(t)) return false;
         return /[\u4e00-\u9fff]/u.test(String(precedingChar || ''));
+    }
+
+    /**
+     * Trailing short JA mora (ん/あ) glued to a stem — word endings, not free fillers.
+     * Prevents すみません→すみませ and じゃあ→じゃ.
+     */
+    function isGluedJaTrailingMoraCrumb(token, precedingChar) {
+        const t = String(token || '').replace(/[。．.!！?？…~～ー]+$/g, '').trim();
+        if (!/^(?:ん+|あ+|ぁ+|う+|ぅ+|え+|ぇ+|お+|ぉ+|っ+)$/u.test(t)) return false;
+        return /[ぁ-んァ-ン一-龥]/u.test(String(precedingChar || ''));
     }
 
     function peelEdgeFillerToken(text, tokenPred, edge) {
@@ -2652,6 +2851,10 @@
             if (isAmbiguousGluedFillerToken(head)) continue;
             // Keep「好棒啊」「哪部分啊？」— strip only free / leading 啊唉 breath.
             if (edge === 'trailing' && isZhSentenceFinalSoftModalToken(head, restRaw.slice(-1))) {
+                continue;
+            }
+            // Keep JA stem endings (すみません / じゃあ).
+            if (edge === 'trailing' && isGluedJaTrailingMoraCrumb(head, restRaw.slice(-1))) {
                 continue;
             }
             const rest = tidyAfterFillerStrip(restRaw);
@@ -2730,6 +2933,19 @@
             return false;
         })();
         if (isPureWhole) {
+            // Dialogue-ack stacks (对的，没错 / 是的 / 喂) — keep text for delivery;
+            // soft/clear pair-drop still removes isolated acks without a dialogue bridge.
+            // Breath/SFX-only pure cues (嗯 / はぁ) still empty here.
+            if (isDialogueAckOnlyText(trimmed, langHint)) {
+                return {
+                    text: original,
+                    changed: false,
+                    pure: false,
+                    removedTokens: [],
+                    kind: null,
+                    lang: langHint,
+                };
+            }
             return {
                 text: '',
                 changed: true,
@@ -2758,6 +2974,11 @@
             }
             const hit = tokenPred(part.replace(/[。．.!！?？]+$/g, '').trim() || part);
             if (hit) {
+                // Keep「是的/好的/喂/ねえ/はい」inside dialogue; peel breath/SFX (嗯/啊/うん).
+                if (isDialogueAckFillerToken(part)) {
+                    kept.push(part);
+                    continue;
+                }
                 removedTokens.push(part.trim());
                 kindHits[hit.kind] = (kindHits[hit.kind] || 0) + 1;
                 lang = hit.lang || lang;
@@ -3659,9 +3880,31 @@
         startsZhNounContinuation,
         shouldAttachZhTrailingParticle,
         bareAsrEchoText,
+        isSoftAvReactiveEchoBare,
+        isInterviewDialogueExactTurnBare,
         isAsrEchoPair,
         dedupeAsrEchoCues,
         summarizeAsrEchoDedupe,
+        stackShortAdjacentCues: (...args) => {
+            const api = getShortStackApi();
+            return api?.stackShortAdjacentCues?.(...args)
+                || { cues: args[0] || [], stackedPairs: 0, stats: { stackedPairs: 0 } };
+        },
+        stackAlignedShortAdjacentPairs: (...args) => {
+            const api = getShortStackApi();
+            return api?.stackAlignedShortAdjacentPairs?.(...args)
+                || {
+                    zhCues: args[0] || [],
+                    jaCues: args[1] || [],
+                    stackedPairs: 0,
+                    skipped: true,
+                    stats: { stackedPairs: 0 },
+                };
+        },
+        summarizeShortStack: (...args) => {
+            const api = getShortStackApi();
+            return api?.summarizeShortStack?.(...args) || '';
+        },
         shouldStitchJaFragmentPair,
         shouldStitchZhPrenominalPair,
         stitchJaFragmentCues,

@@ -163,10 +163,17 @@ function setWindowIconFromPath(win, iconPath) {
 
 function applyWindowIcon(win) {
     setWindowIconFromPath(win, getAppIconPath());
+    // Jump List relaunch must name Transub and pass the app path (not bare electron.exe).
+    try {
+        require('./windows-taskbar').applyWindowsAppDetails(win);
+    } catch (_) { /* ignore */ }
 }
 
 function applyEditorWindowIcon(win) {
     setWindowIconFromPath(win, getEditorIconPath());
+    try {
+        require('./windows-taskbar').applyWindowsAppDetails(win, { editor: true });
+    } catch (_) { /* ignore */ }
 }
 
 module.exports = {

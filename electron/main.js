@@ -94,9 +94,13 @@ if (!gotTheLock) {
 }
 
 app.setName('Transub 字幕工厂');
+const {
+    APP_USER_MODEL_ID,
+    installApplicationMenu,
+} = require('./windows-taskbar');
 if (process.platform === 'win32') {
     // Must match package.json build.appId so Windows taskbar/shortcuts use Transub icon
-    app.setAppUserModelId('com.transub.app');
+    app.setAppUserModelId(APP_USER_MODEL_ID);
 }
 
 try {
@@ -596,6 +600,7 @@ deferredBridges.installLazyRoutes({
     'transub-engine-recommend': 'engine',
     'transub-engine-detect-language': 'engine',
     'transub-engine-download-models': 'engine',
+    'transub-engine-download-qwen-asr-gguf': 'engine',
     'transub-engine-gpu-status': 'engine',
     'transub-engine-scan-cuda': 'engine',
     'transub-engine-adopt-cuda': 'engine',
@@ -761,7 +766,9 @@ deferredBridges.installLazyRoutes({
     'transub-advanced-get-status': 'advanced',
     'transub-advanced-activate': 'advanced',
     'transub-advanced-transfer': 'advanced',
+    'transub-advanced-recover': 'advanced',
     'transub-advanced-redeem-afdian': 'advanced',
+    'transub-advanced-support-diagnostics': 'advanced',
     'transub-advanced-revalidate': 'advanced',
     'transub-advanced-deactivate': 'advanced',
     'transub-advanced-save-byok': 'advanced',
@@ -962,6 +969,10 @@ app.on('open-url', (event, url) => {
 
 app.whenReady().then(() => {
     registerMediaProtocolHandler();
+    // Drop Electron default app menu (About Electron / DevTools) before any window.
+    try { installApplicationMenu(); } catch (err) {
+        console.warn('[main] installApplicationMenu failed:', err?.message || err);
+    }
     // Apply nativeTheme before any BrowserWindow so title bars match on first paint.
     try { appTheme.initAppTheme(); } catch (err) {
         console.warn('[main] initAppTheme failed:', err?.message || err);
@@ -1096,6 +1107,20 @@ app.whenReady().then(() => {
             } catch (err) {
                 console.warn('[main] auto update schedule failed:', err.message || err);
             }
+            try {
+                const tdpRuntime = require('./tdp-runtime');
+                tdpRuntime.syncAppliedState();
+            } catch (err) {
+                console.warn('[main] tdp sync failed:', err.message || err);
+            }
+            try {
+                if (!factoryDaemonMode) {
+                    const { scheduleTdpAutoChecks } = require('./tdp-auto-check');
+                    scheduleTdpAutoChecks(app);
+                }
+            } catch (err) {
+                console.warn('[main] tdp auto-check schedule failed:', err.message || err);
+            }
         } catch (err) {
             console.warn('[main] user data migration failed:', err.message || err);
         }
@@ -1146,6 +1171,10 @@ app.on('before-quit', () => {
     try {
         const { stopAutoUpdateChecks } = require('./auto-update-check');
         stopAutoUpdateChecks();
+    } catch { /* ignore */ }
+    try {
+        const { stopTdpAutoChecks } = require('./tdp-auto-check');
+        stopTdpAutoChecks();
     } catch { /* ignore */ }
     try {
         const { closeAllSubtitleEditorWindows } = require('./subtitle-editor-window');

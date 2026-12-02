@@ -40,9 +40,9 @@
         'translategemma-4-sub-e2b',
         'translategemma-12b',
         'translategemma-4b',
-        'hunyuan-mt-chimera-7b-abliterated',
-        'hunyuan-mt-7b-abliterated',
-        'hy-mt15-7b-abliterated',
+        'hy-mt2-7b-abliterated',
+        'hy-mt2-7b',
+        'hy-mt2-1.8b',
     ]);
 
     /** Korean source → JA 成片. */
@@ -52,9 +52,9 @@
         'translategemma-4-sub-e2b',
         'translategemma-12b',
         'translategemma-4b',
-        'hunyuan-mt-chimera-7b-abliterated',
-        'hunyuan-mt-7b-abliterated',
-        'hy-mt15-7b-abliterated',
+        'hy-mt2-7b-abliterated',
+        'hy-mt2-7b',
+        'hy-mt2-1.8b',
     ]);
 
     /** Non-ZH 成片：多语字幕 MT（永不自动选 Sakura/Gal/Hy-MT2）. Soft-AV prefers Sub E4B. */
@@ -66,9 +66,9 @@
         'index-translate-9b',
         'index-translate-2b',
         'translategemma-27b',
-        'hunyuan-mt-chimera-7b-abliterated',
-        'hunyuan-mt-7b-abliterated',
-        'hy-mt15-7b-abliterated',
+        'hy-mt2-7b-abliterated',
+        'hy-mt2-7b',
+        'hy-mt2-1.8b',
     ]);
 
     /** Soft-AV + intl: Sub E4B/E2B first (colloquial / less refusal), then larger TG. */
@@ -79,9 +79,9 @@
         'translategemma-12b',
         'index-translate-9b',
         'index-translate-2b',
-        'hunyuan-mt-chimera-7b-abliterated',
-        'hunyuan-mt-7b-abliterated',
-        'hy-mt15-7b-abliterated',
+        'hy-mt2-7b-abliterated',
+        'hy-mt2-7b',
+        'hy-mt2-1.8b',
         'translategemma-27b',
     ]);
 
@@ -96,14 +96,11 @@
 
     /** Yue / Cantonese source → ZH 成片 (Hy-MT2 7B/1.8B；30B / Index 35B 旗舰仅手动选用). */
     const PREFERRED_HYBRID_MT_IDS_YUE_ZH = Object.freeze([
+        'hy-mt2-7b-abliterated',
         'hy-mt2-7b',
         'hy-mt2-1.8b',
         'index-translate-9b',
         'index-translate-2b',
-        'hy-mt15-7b-abliterated',
-        'hy-mt15-1.8b-abliterated',
-        'hunyuan-mt-chimera-7b-abliterated',
-        'hunyuan-mt-7b-abliterated',
         'translategemma-4-sub-e4b',
         'translategemma-4-sub-e2b',
         'translategemma-12b',
@@ -553,10 +550,19 @@
 
     /**
      * Sentence-window for hybrid → runSakuraTranslate.
-     * Must honor model profiles (Murasaki=3). Defaulting to 1 made engine hybrid
-     * ~3× slower than dedicated scripts that pass windowLines:3, and thrashed
-     * llama-server into connection-refused + chat fallback (XVSR-898).
+     * Must honor model profiles (Murasaki=3, Hy-MT auto≈3). Defaulting Hy-MT to 1
+     * made hybrid ~3× slower than dedicated sakura path that uses resolveHyMtWindowLines.
+     * TranslateGemma / Index stay serial 1 (no numbered multi-cue pack).
      */
+    function looksLikeHyMtFamily(family, idLower) {
+        const fam = String(family || '').trim().toLowerCase();
+        const id = String(idLower || '').trim().toLowerCase();
+        return fam === 'hymt'
+            || fam === 'hunyuan'
+            || /hy-?mt/.test(id)
+            || /hunyuan/.test(id);
+    }
+
     function resolveHybridWindowLines(input = {}) {
         if (input._blankRetry || input._skipAlignAudit) return 1;
         const explicit = Number(input.windowLines);
@@ -589,7 +595,19 @@
         ) {
             return 8;
         }
-        // Hy-MT / TranslateGemma / Hunyuan / unknown: serial 1
+        if (looksLikeHyMtFamily(family, idLower)) {
+            try {
+                const hymt = (typeof module !== 'undefined' && module.exports)
+                    ? require('./hymt-translate-core')
+                    : (global && global.TransubHyMtTranslate);
+                const n = Number(hymt?.resolveHyMtWindowLines?.(input));
+                if (Number.isFinite(n) && n > 0) {
+                    return Math.max(1, Math.min(20, Math.round(n)));
+                }
+            } catch { /* optional */ }
+            return 3;
+        }
+        // TranslateGemma / Index / unknown: serial 1
         return 1;
     }
 

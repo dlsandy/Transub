@@ -156,6 +156,13 @@ async function resolveRepairLlm(doc, input = {}) {
         onProgress: (info) => emitRepairLoadProgress(input.onProgress, info),
     });
     if (!llm.ok) return llm;
+    if (llm.remappedFrom) {
+        const fromLabel = String(llm.remappedFrom);
+        const toLabel = String(llm.modelName || llm.modelId || llm.model || '');
+        input.onLog?.(
+            `转录语义校正：语境位误选翻译专用模型「${fromLabel}」，已改用对话模型「${toLabel}」`,
+        );
+    }
     logAdvancedLlmToEngine(llm, { feature: '转录语义校正' });
     return llm;
 }
@@ -251,6 +258,10 @@ async function runAsrSemanticRepairOnCues(engineOrMsCues, input = {}) {
             const allUpdates = [];
             let parseFailures = 0;
             const parseFailureSnippets = [];
+            let emptyApplyChunks = 0;
+            const autoEarlyStopEmpty = mode === core.MODE_AUTO
+                ? Math.max(1, Math.min(4, Number(input.autoEarlyStopEmptyChunks) || 2))
+                : 0;
             for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx += 1) {
                 const chunk = chunks[chunkIdx];
                 emitRepairLoadProgress(input.onProgress, {
@@ -295,20 +306,31 @@ async function runAsrSemanticRepairOnCues(engineOrMsCues, input = {}) {
                     chunk.cues.map((c) => c.index),
                 );
                 if (!parsed.ok) {
-                    const retryMessages = [
-                        ...messages,
-                        { role: 'assistant', content: String(content).slice(0, 1200) },
-                        {
-                            role: 'user',
-                            content: '上次输出无法解析。请只输出一个 JSON 对象：'
-                                + '{"cues":[{"index":0,"text":"..."}]}，'
-                                + '覆盖本批每个 index 各一条，不要解释、不要 Markdown。',
-                        },
-                    ];
+                    // Do not echo raw <think> CoT as assistant — that reinforces thinking.
+                    // Prefer stripped JSON residue; if none, only re-ask with /no_think.
+                    const cleanedAssistant = typeof reconstructCore.stripThinkBlocks === 'function'
+                        ? reconstructCore.stripThinkBlocks(content)
+                        : String(content || '');
+                    const retryUser = '上次输出无法解析。请只输出一个 JSON 对象：'
+                        + '{"cues":[{"index":0,"text":"..."}]}，'
+                        + '覆盖本批每个 index 各一条，不要解释、不要 Markdown、不要输出思考过程。\n'
+                        + '/no_think';
+                    const retryMessages = cleanedAssistant
+                        ? [
+                            ...messages,
+                            { role: 'assistant', content: cleanedAssistant.slice(0, 1200) },
+                            { role: 'user', content: retryUser },
+                        ]
+                        : [
+                            ...messages,
+                            { role: 'user', content: retryUser },
+                        ];
                     res = await chatCompletions({
                         ...llmOpts,
                         messages: retryMessages,
                         temperature: 0.05,
+                        enableThinking: false,
+                        ignoreReasoning: true,
                     });
                     if (res?.ok) {
                         content = res.content || res.text || res.message || '';
@@ -325,6 +347,15 @@ async function runAsrSemanticRepairOnCues(engineOrMsCues, input = {}) {
                     input.onLog?.(
                         `转录语义校正解析失败（${chunkIdx + 1}/${chunks.length}）: ${snippet}`,
                     );
+                    if (autoEarlyStopEmpty) {
+                        emptyApplyChunks += 1;
+                        if (emptyApplyChunks >= autoEarlyStopEmpty) {
+                            input.onLog?.(
+                                `转录语义校正（自动）：连续 ${emptyApplyChunks} 批无有效改动，提前结束`,
+                            );
+                            break;
+                        }
+                    }
                     continue;
                 }
                 if (parsed.incomplete?.length) {
@@ -333,10 +364,27 @@ async function runAsrSemanticRepairOnCues(engineOrMsCues, input = {}) {
                         parsed.cues.push({ index: idx, text: orig.get(idx) || '' });
                     }
                 }
+                const origMap = new Map(chunk.cues.map((c) => [Number(c.index), String(c.text || '').trim()]));
+                let chunkMeaningful = 0;
                 for (const row of parsed.cues) {
                     const text = String(row?.text ?? '').trim();
                     if (!text) continue;
-                    allUpdates.push({ index: Number(row.index), text });
+                    const idx = Number(row.index);
+                    allUpdates.push({ index: idx, text });
+                    if (text !== (origMap.get(idx) || '')) chunkMeaningful += 1;
+                }
+                if (autoEarlyStopEmpty) {
+                    if (chunkMeaningful === 0) {
+                        emptyApplyChunks += 1;
+                        if (emptyApplyChunks >= autoEarlyStopEmpty) {
+                            input.onLog?.(
+                                `转录语义校正（自动）：连续 ${emptyApplyChunks} 批无有效改动，提前结束`,
+                            );
+                            break;
+                        }
+                    } else {
+                        emptyApplyChunks = 0;
+                    }
                 }
             }
             if (!allUpdates.length && parseFailures > 0) {

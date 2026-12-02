@@ -2,25 +2,36 @@
  * Batch ETA helpers — shared by main (tray) and renderer.
  */
 (function (global, factory) {
-    const api = factory();
+    const api = factory(global);
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = api;
     }
     if (global) {
         global.TransubEta = api;
     }
-}(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this, function etaCoreFactory() {
+}(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this, function etaCoreFactory(global) {
+    function stageWeightsApi() {
+        try {
+            if (typeof require === 'function') {
+                return require('./stage-time-weights-core');
+            }
+        } catch { /* browser */ }
+        return (global && global.TransubStageTimeWeights) || null;
+    }
+
     const DEFAULT_WALL_FACTOR = 0.35;
     const PRE_TRANSCRIBE_FLOOR_SEC = 25;
     const MIN_PROGRESS_ETA_ELAPSED_SEC = 12;
     const PROGRESS_STALL_SEC = 45;
     const HIGH_PROGRESS_TAIL_FLOOR = 0.35;
-    /** Matches engine-job-progress translate load/work band (overall job %). */
+    /** Classic fallback when weights unavailable. */
     const TRANSLATE_PROGRESS_LO = 65;
     const TRANSLATE_PROGRESS_HI = 95;
     const TRANSLATE_ETA_MAX_SEC = 12 * 3600;
 
     function median(nums) {
+        const sw = stageWeightsApi();
+        if (sw?.median) return sw.median(nums);
         const list = (Array.isArray(nums) ? nums : [])
             .map((n) => Number(n))
             .filter((n) => Number.isFinite(n) && n > 0)
@@ -30,36 +41,109 @@
         return list.length % 2 ? list[mid] : (list[mid - 1] + list[mid]) / 2;
     }
 
+    function resolveMtEtaScale(opts = {}) {
+        const sw = stageWeightsApi();
+        if (sw?.resolveMtEtaScale) return sw.resolveMtEtaScale(opts);
+        return 1;
+    }
+
+    function normalizeModelKey(id) {
+        return String(id || '').trim().toLowerCase();
+    }
+
+    function entryAsrModel(entry) {
+        return normalizeModelKey(entry?.asrModel || entry?.options?.engineAsrModel || entry?.options?.asrModel);
+    }
+
+    function entryMtModel(entry) {
+        return normalizeModelKey(
+            entry?.mtModel
+            || entry?.options?.engineMtModel
+            || entry?.options?.sakuraMtModel
+            || entry?.options?.llmMtModel,
+        );
+    }
+
+    function entryWallSec(entry) {
+        let wallSec = Number(entry?.wallSec);
+        if (!Number.isFinite(wallSec) || wallSec <= 0) {
+            const start = Date.parse(entry?.startedAt || '');
+            const end = Date.parse(entry?.finishedAt || '');
+            if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+                wallSec = (end - start) / 1000;
+            }
+        }
+        return wallSec;
+    }
+
     /**
      * Derive wallSec / totalDurationSec rates from task history entries.
+     * Prefers device+task+asr+mt fingerprint; relaxes to task+mt, then device+task.
      * @returns {number|null} seconds of wall time per second of media
      */
-    function rateFromHistory(entries, { device, task, maxSamples = 20 } = {}) {
+    function rateFromHistory(entries, {
+        device,
+        task,
+        asrModel,
+        mtModel,
+        maxSamples = 20,
+    } = {}) {
         const wantDevice = String(device || '').trim();
         const wantTask = String(task || '').trim();
-        const rates = [];
+        const wantAsr = normalizeModelKey(asrModel);
+        const wantMt = normalizeModelKey(mtModel);
         const list = Array.isArray(entries) ? entries : [];
-        for (const entry of list) {
-            if (!entry || entry.cancelled) continue;
+
+        function collect(matchFn) {
+            const rates = [];
+            for (const entry of list) {
+                if (!entry || entry.cancelled) continue;
+                if (!matchFn(entry)) continue;
+                const wallSec = entryWallSec(entry);
+                const totalDur = Number(entry.totalDurationSec) || 0;
+                if (wallSec > 0 && totalDur > 0) {
+                    rates.push(wallSec / totalDur);
+                }
+                if (rates.length >= maxSamples) break;
+            }
+            return rates;
+        }
+
+        const full = collect((entry) => {
             const d = String(entry.device || entry.options?.device || '').trim();
             const t = String(entry.task || entry.options?.task || '').trim();
-            if (wantDevice && d && d !== wantDevice) continue;
-            if (wantTask && t && t !== wantTask) continue;
-            let wallSec = Number(entry.wallSec);
-            if (!Number.isFinite(wallSec) || wallSec <= 0) {
-                const start = Date.parse(entry.startedAt || '');
-                const end = Date.parse(entry.finishedAt || '');
-                if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
-                    wallSec = (end - start) / 1000;
-                }
+            if (wantDevice && d && d !== wantDevice) return false;
+            if (wantTask && t && t !== wantTask) return false;
+            if (wantAsr) {
+                const a = entryAsrModel(entry);
+                if (a && a !== wantAsr) return false;
             }
-            const totalDur = Number(entry.totalDurationSec) || 0;
-            if (wallSec > 0 && totalDur > 0) {
-                rates.push(wallSec / totalDur);
+            if (wantMt) {
+                const m = entryMtModel(entry);
+                if (m && m !== wantMt) return false;
             }
-            if (rates.length >= maxSamples) break;
+            return true;
+        });
+        if (full.length >= 2) return median(full);
+
+        if (wantMt) {
+            const byMt = collect((entry) => {
+                const t = String(entry.task || entry.options?.task || '').trim();
+                if (wantTask && t && t !== wantTask) return false;
+                const m = entryMtModel(entry);
+                return !m || m === wantMt;
+            });
+            if (byMt.length >= 2) return median(byMt);
         }
-        return median(rates);
+
+        const loose = collect((entry) => {
+            const d = String(entry.device || entry.options?.device || '').trim();
+            const t = String(entry.task || entry.options?.task || '').trim();
+            if (wantDevice && d && d !== wantDevice) return false;
+            if (wantTask && t && t !== wantTask) return false;
+            return true;
+        });
+        return median(loose);
     }
 
     function batchProgressPct({ index, total, itemProgress }) {
@@ -104,40 +188,30 @@
         return { done: Math.max(0, done), total };
     }
 
-    /** Map overall job % (65–95 translate band) → local MT progress 0–100. */
-    function translateBandLocalPct(itemProgress) {
-        const p = Math.max(0, Math.min(100, Number(itemProgress) || 0));
-        if (p <= TRANSLATE_PROGRESS_LO) return 0;
-        if (p >= TRANSLATE_PROGRESS_HI) return 99;
-        return ((p - TRANSLATE_PROGRESS_LO) / (TRANSLATE_PROGRESS_HI - TRANSLATE_PROGRESS_LO)) * 100;
+    function resolveTranslateBand(opts = {}) {
+        const bands = opts.progressBands || opts.stageWeights?.bands || opts.bands;
+        if (bands && Number.isFinite(Number(bands.mtLoadLo)) && Number.isFinite(Number(bands.mtHi))) {
+            return {
+                lo: Number(bands.mtLoadLo),
+                workLo: Number(bands.mtWorkLo != null ? bands.mtWorkLo : bands.mtLoadHi) || Number(bands.mtLoadLo),
+                hi: Number(bands.mtHi),
+            };
+        }
+        const tr = opts.stageWeights?.translate;
+        if (tr && Number.isFinite(Number(tr.loadLo))) {
+            return { lo: Number(tr.loadLo), workLo: Number(tr.workLo), hi: Number(tr.bandHi) };
+        }
+        return { lo: TRANSLATE_PROGRESS_LO, workLo: 70, hi: TRANSLATE_PROGRESS_HI };
     }
 
-    /**
-     * Slow local LLM MT (esp. Hy-MT2 30B MoE) needs a much larger media/wall scale
-     * than Opus / Sakura-1.5B history rates.
-     * @returns {number} >= 1
-     */
-    function resolveMtEtaScale(opts = {}) {
-        const id = String(opts.mtModelId || opts.engineMtModel || '').trim().toLowerCase();
-        const weight = Number(opts.mtWeightGiB);
-        const billion = Number(opts.mtParamBillion);
-        const activeBillion = Number(opts.mtActiveParamBillion);
-        let scale = 1;
-        if (/hy-?mt2-30b|30b-a3b-heretic|heretic-apex/i.test(id)) {
-            scale = Math.max(scale, 10);
-        } else if (/hy-?mt2-7b|translategemma-27|qwen.*72b|llama.*70b/i.test(id)) {
-            scale = Math.max(scale, 3.5);
-        } else if (/translategemma-12|sakura-14|galtransl-14/i.test(id)) {
-            scale = Math.max(scale, 2.2);
-        }
-        if (Number.isFinite(weight) && weight >= 9) {
-            scale = Math.max(scale, Math.min(14, weight / 1.2));
-        } else if (Number.isFinite(billion) && billion >= 20) {
-            scale = Math.max(scale, Math.min(12, billion / 3));
-        } else if (opts.moe === true && Number.isFinite(activeBillion) && activeBillion > 0 && billion >= 20) {
-            scale = Math.max(scale, 8);
-        }
-        return scale;
+    /** Map overall job % (translate band) → local MT progress 0–100. */
+    function translateBandLocalPct(itemProgress, opts = {}) {
+        const band = resolveTranslateBand(opts);
+        const p = Math.max(0, Math.min(100, Number(itemProgress) || 0));
+        if (p <= band.lo) return 0;
+        if (p >= band.hi) return 99;
+        const span = Math.max(1, band.hi - band.lo);
+        return ((p - band.lo) / span) * 100;
     }
 
     function estimateTranslateElapsedSec(opts = {}, elapsedSec = 0, wallFactor = DEFAULT_WALL_FACTOR) {
@@ -147,12 +221,12 @@
         if (startedAt > 0) {
             return Math.max(0, (Date.now() - startedAt) / 1000);
         }
-        // Attribute ASR wall out of item elapsed so cue/progress rates aren't polluted.
+        const band = resolveTranslateBand(opts);
         const itemProgress = Math.max(1, Math.min(99, Number(opts.itemProgress) || 0));
         const mediaSec = Math.max(0, Number(opts.videoTotalSec) || 0);
         const asrWallCap = mediaSec > 0 ? mediaSec * wallFactor * 1.25 : elapsedSec * 0.85;
         const asrWallEst = Math.min(
-            elapsedSec * Math.min(1, TRANSLATE_PROGRESS_LO / itemProgress),
+            elapsedSec * Math.min(1, band.lo / itemProgress),
             asrWallCap,
         );
         return Math.max(8, elapsedSec - asrWallEst);
@@ -164,25 +238,35 @@
         const cur = Math.max(0, Number(opts.videoCurrentSec) || 0);
         const itemProgress = Math.max(0, Math.min(99, Number(opts.itemProgress) || 0));
         const mtScale = stage === 'translate' ? resolveMtEtaScale(opts) : 1;
+        const shares = opts.stageWeights?.expectedShares;
 
         if (stage === 'transcribe' || stage === 'source_cleanup' || stage === 'semantic_repair') {
             const total = dur || cur;
             return Math.max(0, total - cur);
         }
 
-        // Post-ASR bands (translate / polish / QC): timeline no longer tracks media seconds.
         const totalDur = dur || cur;
         if (itemProgress >= 8) {
             const localRemain = stage === 'translate'
-                ? Math.max(0, (100 - translateBandLocalPct(itemProgress)) / 100)
+                ? Math.max(0, (100 - translateBandLocalPct(itemProgress, opts)) / 100)
                 : Math.max(0, (100 - itemProgress) / 100);
-            const postShare = stage === 'translate'
-                ? 0.55 * mtScale
-                : (stage === 'qc_fix' ? 0.08 : (stage === 'cleanup' ? 0.12 : 0.18));
+            let postShare;
+            if (stage === 'translate') {
+                postShare = shares?.mt != null ? Number(shares.mt) : 0.55 * mtScale;
+            } else if (stage === 'qc_fix') {
+                postShare = shares?.finish != null ? Number(shares.finish) * 0.5 : 0.08;
+            } else if (stage === 'cleanup') {
+                postShare = shares?.finish != null ? Number(shares.finish) * 0.7 : 0.12;
+            } else {
+                postShare = shares?.finish != null ? Number(shares.finish) : 0.18;
+            }
             return totalDur * postShare * localRemain;
         }
 
-        if (stage === 'translate') return totalDur * 0.55 * mtScale;
+        if (stage === 'translate') {
+            const mtShare = shares?.mt != null ? Number(shares.mt) : 0.55 * mtScale;
+            return totalDur * mtShare;
+        }
         if (stage === 'qc_fix') return totalDur * 0.08;
         if (stage === 'cleanup' || stage === 'save') return totalDur * 0.12;
         if (stage === 'starting' || stage === 'vad' || stage === 'model' || !stage) {
@@ -210,7 +294,7 @@
             return (mtElapsed / cues.done) * (cues.total - cues.done);
         }
 
-        const local = translateBandLocalPct(itemProgress);
+        const local = translateBandLocalPct(itemProgress, opts);
         if (local >= 5 && mtElapsed >= MIN_PROGRESS_ETA_ELAPSED_SEC) {
             return (mtElapsed / local) * (100 - local);
         }
@@ -223,22 +307,25 @@
         return tailMedia * wallFactor;
     }
 
+    function estimateAsrRemainWallSec(opts = {}, ctx = {}) {
+        const dur = Math.max(0, Number(opts.videoTotalSec) || 0);
+        const cur = Math.max(0, Number(opts.videoCurrentSec) || 0);
+        const remainMedia = Math.max(0, (dur || cur) - cur);
+        const rtfx = Number(opts.rtfx);
+        if (Number.isFinite(rtfx) && rtfx > 0.05 && remainMedia > 0) {
+            return remainMedia / rtfx;
+        }
+        const elapsedSec = Math.max(0, Number(ctx.elapsedSec) || 0);
+        const itemProgress = Math.max(0, Math.min(99, Number(opts.itemProgress) || 0));
+        if (itemProgress >= 8 && elapsedSec >= MIN_PROGRESS_ETA_ELAPSED_SEC) {
+            return (elapsedSec / itemProgress) * (100 - itemProgress);
+        }
+        const wallFactor = Number(ctx.wallFactor) > 0 ? Number(ctx.wallFactor) : DEFAULT_WALL_FACTOR;
+        return remainMedia * wallFactor;
+    }
+
     /**
      * Estimate remaining wall seconds for the rest of the batch.
-     * @param {object} opts
-     * @param {Array<{duration?:number,status?:string,path?:string,startedAt?:number}>} opts.items
-     * @param {string} [opts.activePath]
-     * @param {number} [opts.videoCurrentSec]
-     * @param {number} [opts.videoTotalSec]
-     * @param {string} [opts.itemStage]
-     * @param {number} [opts.itemProgress] job-wide 0–100 for active item
-     * @param {number} [opts.activeStartedAt] ms timestamp
-     * @param {number} [opts.lastProgressBumpAt] ms timestamp of last itemProgress increase
-     * @param {number} [opts.rate] wallSec per mediaSec
-     * @param {string} [opts.itemDetail] progress detail (may include 翻译 N/M)
-     * @param {string} [opts.mtModelId] / opts.engineMtModel — slow-MT scale
-     * @param {number} [opts.translateStageStartedAt] ms when translate stage began
-     * @param {number} [opts.translateStageElapsedSec] override elapsed in translate
      */
     function estimateEtaSec(opts = {}) {
         const rate = Number(opts.rate);
@@ -279,9 +366,16 @@
                     : 0;
                 const postAsrStage = itemStage === 'translate' || itemStage === 'qc_fix'
                     || itemStage === 'cleanup' || itemStage === 'save';
+                const asrStage = itemStage === 'transcribe' || itemStage === 'source_cleanup'
+                    || itemStage === 'semantic_repair' || itemStage === 'pre_mt_qc';
 
                 if (itemStage === 'translate') {
                     activeRemainWall = estimateTranslateRemainWallSec(mediaOpts, {
+                        elapsedSec,
+                        wallFactor,
+                    });
+                } else if (asrStage) {
+                    activeRemainWall = estimateAsrRemainWallSec(mediaOpts, {
                         elapsedSec,
                         wallFactor,
                     });
@@ -294,9 +388,6 @@
                     }
                 }
 
-                // Former Math.min(tailWall) crush made slow LLM MT look almost done at 70%+.
-                // Keep a soft ceiling for QC/cleanup only; translate uses cue/band ETA uncapped
-                // except a hard sanity max.
                 if (postAsrStage && itemProgress >= 70 && itemStage !== 'translate') {
                     activeRemainWall = Math.min(
                         activeRemainWall,
@@ -354,6 +445,7 @@
         parseTranslateCueProgress,
         translateBandLocalPct,
         resolveMtEtaScale,
+        resolveTranslateBand,
         estimateEtaSec,
         formatEtaCompact,
         buildTrayTooltip,

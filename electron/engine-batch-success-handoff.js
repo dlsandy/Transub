@@ -211,6 +211,14 @@ async function runAsrPostTranscribeHandoff(jobResult, outPaths = {}, options = {
             logs.push(`声学分带补听跳过: ${err.message || err}`);
             acousticBands = { ok: false, error: err.message || String(err) };
         }
+        // Phase-1 may have held primary ASR for bands; early-skip paths do not release.
+        if (options.holdPrimaryAsrForPostPass === true
+            && (acousticBands?.skipped === true || acousticBands?.ok === false)) {
+            try {
+                const { releaseGpuAfterQcRetranscribeBurst } = require('./engine-qc-retranscribe-options');
+                await releaseGpuAfterQcRetranscribeBurst(options);
+            } catch (_) { /* llama afterAsr will also try */ }
+        }
     }
 
     // Sentence ladder after re-listen so a replaced window is not glued again,
@@ -278,20 +286,20 @@ async function runAsrPostTranscribeHandoff(jobResult, outPaths = {}, options = {
                 });
                 if (secondOpinion?.replacedWindows > 0) {
                     logs.push(
-                        `ASR 低置信二意见已采纳 ${secondOpinion.replacedWindows} 窗`
+                        `ASR 低置信二次听写已采纳 ${secondOpinion.replacedWindows} 窗`
                         + (secondOpinion.sibling ? `（${secondOpinion.sibling}）` : ''),
                     );
                     if (secondOpinion.targetBlanked > 0) {
                         logs.push(
-                            `ASR 二意见译文档已对齐清空 ${secondOpinion.targetBlanked} 条（可补译）`,
+                            `ASR 二次听写译文档已对齐清空 ${secondOpinion.targetBlanked} 条（可补译）`,
                         );
                     }
                 } else if (secondOpinion && !secondOpinion.skipped && secondOpinion.attempted) {
-                    logs.push('ASR 低置信二意见已跑，未采纳更优结果');
+                    logs.push('ASR 低置信二次听写已跑，未采纳更优结果');
                 }
             }
         } catch (err) {
-            logs.push(`ASR 二意见跳过: ${err.message || err}`);
+            logs.push(`ASR 二次听写跳过: ${err.message || err}`);
             secondOpinion = { ok: false, error: err.message || String(err) };
         }
     }

@@ -51,6 +51,43 @@ async function ensureLlm(baseUrl, body, options = {}) {
 }
 
 /**
+ * Whether desktop should spawn llama-server locally after an engine /v1/llm/ensure failure.
+ * Structured engine spawn/health failures must not double-load the same GGUF.
+ * Only transport / missing-route failures fall back to local.
+ * @param {{ ok?: boolean, code?: string, status?: number, data?: object|null }} ens
+ * @returns {boolean}
+ */
+function shouldFallbackLocalAfterEngineEnsure(ens) {
+    const topCode = String(ens?.code || '').toLowerCase();
+    if (topCode === 'network') return true;
+    if (Number(ens?.status) === 404) return true;
+    const payload = ens?.data && typeof ens.data === 'object' ? ens.data : null;
+    if (payload && payload.ok === false) return false;
+    if (topCode === 'timeout' || topCode === 'cancelled') return false;
+    return true;
+}
+
+/**
+ * Normalize ensure failure for ngl fallback / UI.
+ * @param {{ ok?: boolean, code?: string, error?: string, data?: object|null }} ens
+ * @returns {{ ok: false, error: string, code: string, logTail?: string }}
+ */
+function normalizeEngineEnsureFailure(ens) {
+    const payload = ens?.data && typeof ens.data === 'object' ? ens.data : null;
+    const code = String(
+        (payload && payload.code) || ens?.code || 'engine_llm_ensure_failed',
+    ).trim() || 'engine_llm_ensure_failed';
+    const error = String(
+        (payload && (payload.error || payload.message))
+        || ens?.error
+        || '引擎启动 llama-server 失败',
+    ).trim() || '引擎启动 llama-server 失败';
+    const out = { ok: false, error, code };
+    if (payload?.logTail) out.logTail = String(payload.logTail);
+    return out;
+}
+
+/**
  * @param {string} baseUrl
  * @param {object} [options]
  */
@@ -131,6 +168,8 @@ module.exports = {
     engineSupportsLlmServer,
     getLlmHealth,
     ensureLlm,
+    shouldFallbackLocalAfterEngineEnsure,
+    normalizeEngineEnsureFailure,
     stopLlm,
     scheduleLlmIdleStop,
     stopLlmSync,

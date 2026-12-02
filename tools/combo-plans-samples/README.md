@@ -16,13 +16,29 @@ combo-plans/
 | `balanced` | 均衡 | 8–12GB |
 | `quality` | 质量 | &gt;12GB |
 
-推理 / 智能 / 混合：各覆盖 **日 / 英 / 韩** × 三档 = **27** 条（ASR + MT 随档位升级）。
+主窗口「帮我选模型」会按本机显存自动判定档位；用户只选片源 / 成片取向 / 翻译深度。
+
+润色 / 智能对话模型固定为目录现网 Huihui Abliterated：`qwen3-4b-abliterated` / `qwen3-8b-abliterated` / `qwen3-14b-abliterated`（勿再写已下架的 plain `qwen3-4b` / `8b` / `14b`）。
+
+## 配方矩阵
+
+推理 / 智能 / 混合：覆盖 **日 / 英 / 韩 / 华语 / 粤** × 三档 = **45** 条（ASR + MT 随档位升级）。
 
 外部翻译：不强制三档矩阵，另附 **5** 条（CPU / 繁中 / 华语 / 访谈等）。
 
-另有精选混合 **1** 条：`ja-smart-10-12`（日译中，10–12GB：Qwen3 Galgame + GalTransl 7B + Huihui Qwen3 8B Abliterated）。筛选「均衡」时与通用均衡档一起出现。
+精选 / 官方：
 
-合计 **33** 条。重新生成：
+| id | 说明 |
+|----|------|
+| `ja-llm-bal` | 免费日译中默认（官方） |
+| `ja-smart-10-12` | 10–12GB GalTransl 混合（官方，非质量取向首选） |
+| `ja-smart-hymt-mini` | Hy-MT2 30B Mini MoE 混合（官方，约 8–10GB） |
+| `ja-smart-hymt-compact` | Hy-MT2 30B Compact MoE 混合（官方，≥10GB；Pro「质量」取向首选） |
+| `ja-smart-hymt-quality` | Hy-MT2 30B Quality MoE 混合（官方，≥约 16GB；Pro「质量」取向） |
+| `zh-llm-bal` | 华语官方默认 |
+| `yue-llm-bal` / `yue-smart-bal` | 粤语官方默认 |
+
+合计约 **52** 条。重新生成：
 
 ```bash
 node tools/combo-plans-samples/generate-pack.js

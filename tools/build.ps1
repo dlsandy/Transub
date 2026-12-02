@@ -3,7 +3,11 @@ param(
     [ValidateSet('all', 'dir', 'zip')]
     [string]$Target = 'all',
     [switch]$SkipTests,
-    [switch]$SkipIcons
+    [switch]$SkipIcons,
+    # Default dist ships only Transub-*-win.zip + update-manifest (fast).
+    # Opt-in: also build block/delta zips + website-update upload bundle.
+    [switch]$BlockZips,
+    [switch]$WebsiteUpdate
 )
 
 # Keep npm/node stderr warnings from becoming terminating errors (PS 7+).
@@ -212,7 +216,7 @@ Write-Step 'Ensure bundled small ASR/Hub wheels'
 $rc = Invoke-Npm @('run', 'ensure:bundled-wheels')
 if ($rc -ne 0) { exit $rc }
 
-Write-Step 'Ensure bundled language data pack (TDP)'
+Write-Step 'Encode language pack (TDP bump + seed into installer / dist/tdp)'
 $rc = Invoke-Npm @('run', 'ensure:bundled-tdp')
 if ($rc -ne 0) { exit $rc }
 
@@ -238,12 +242,9 @@ Write-Step "Electron build ($Target)"
 $configArg = "--config.directories.output=$packDir"
 # Avoid electron-builder publishing noise; we only need local artifacts
 $env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
-$builderArgs = switch ($Target) {
-    'dir' { @('--yes', 'electron-builder', '--win', 'dir', $configArg, '--publish', 'never') }
-    'zip' { @('--yes', 'electron-builder', '--win', 'zip', $configArg, '--publish', 'never') }
-    # default / all: zip + dir only (NSIS Setup discontinued)
-    default { @('--yes', 'electron-builder', '--win', 'zip', '--win', 'dir', $configArg, '--publish', 'never') }
-}
+# Always pack dir only — full win.zip is created once by generate-update-manifest
+# (avoids electron-builder zip + a second full recompress).
+$builderArgs = @('--yes', 'electron-builder', '--win', 'dir', $configArg, '--publish', 'never')
 # Transient EPERM on win-unpacked.tmp → win-unpacked is common on Windows; retry after unlock.
 $rc = 1
 $maxBuilderAttempts = 3
@@ -275,8 +276,43 @@ if (Test-Path -LiteralPath $asarPath) {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
-Write-Step 'Copy artifacts to dist'
-$copied = 0
+$unpackedTdp = Join-Path $packDir 'win-unpacked\shared\tdp\tdp-bundled.tpack'
+if (-not (Test-Path -LiteralPath $unpackedTdp)) {
+    Write-Host "Missing language pack in unpacked app: $unpackedTdp" -ForegroundColor Red
+    Write-Host 'extraFiles must ship shared/tdp/tdp-bundled.tpack (run ensure:bundled-tdp before electron-builder).' -ForegroundColor Yellow
+    exit 1
+} else {
+    $tdpLen = (Get-Item -LiteralPath $unpackedTdp).Length
+    Write-Host ("  win-unpacked language pack OK ({0:N0} bytes)" -f $tdpLen) -ForegroundColor Green
+}
+
+Write-Step 'Prepare dist artifacts'
+# Keep dist/tdp lexicon staging in sync with shared/tdp (no second version bump).
+$sharedTdp = Join-Path $root 'shared\tdp'
+$distTdp = Join-Path $distDir 'tdp'
+if (Test-Path -LiteralPath (Join-Path $sharedTdp 'tdp-bundled.tpack')) {
+    New-Item -ItemType Directory -Path $distTdp -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $distTdp 'packs') -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $sharedTdp 'tdp-bundled.tpack') -Destination (Join-Path $distTdp 'tdp-bundled.tpack') -Force
+    if (Test-Path -LiteralPath (Join-Path $sharedTdp 'bundled-version.json')) {
+        Copy-Item -LiteralPath (Join-Path $sharedTdp 'bundled-version.json') -Destination (Join-Path $distTdp 'bundled-version.json') -Force
+    }
+    if (Test-Path -LiteralPath (Join-Path $sharedTdp 'manifest.json')) {
+        Copy-Item -LiteralPath (Join-Path $sharedTdp 'manifest.json') -Destination (Join-Path $distTdp 'manifest.json') -Force
+    }
+    Get-ChildItem -LiteralPath $sharedTdp -Filter 'tdp-*.tpack' -File -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending |
+        Select-Object -First 1 |
+        ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $distTdp $_.Name) -Force
+            # PS 5.1 Join-Path only accepts 2 args (PS 7+ allows multiple child segments).
+            Copy-Item -LiteralPath $_.FullName -Destination (Join-Path (Join-Path $distTdp 'packs') $_.Name) -Force
+        }
+    Write-Host '  staged dist\tdp\ (bundled language pack)' -ForegroundColor Green
+} else {
+    Write-Host '  missing shared\tdp\tdp-bundled.tpack — language pack will be absent from dist' -ForegroundColor Yellow
+}
+
 # package.json is UTF-8; default Get-Content uses the system code page and breaks ConvertFrom-Json on Chinese Windows
 $pkgVersion = [string]((Get-Content (Join-Path $root 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version)
 $pkgVersion = $pkgVersion.Trim()
@@ -286,6 +322,7 @@ if ($pkgVersion -notmatch '^\d+\.\d+\.\d+') {
 }
 # ASCII-only first-install / auto-update full zip (keep build.ps1 free of non-ASCII literals).
 $wantedZip = "Transub-$pkgVersion-win.zip"
+$wantedManifest = "Transub-$pkgVersion-update-manifest.json"
 
 function Unblock-Tree([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return }
@@ -295,42 +332,42 @@ function Unblock-Tree([string]$Path) {
         }
 }
 
-Get-ChildItem -LiteralPath $packDir -File -ErrorAction SilentlyContinue |
-    Where-Object { $_.Extension -in '.zip', '.yml' } |
-    ForEach-Object {
-        $srcPath = [string]$_.FullName
-        $destName = [string]$_.Name
-        # Normalize any Transub-*.zip from electron-builder to the canonical English name.
-        if ($_.Extension -eq '.zip' -and $destName -like 'Transub-*.zip' -and $destName -ne $wantedZip) {
-            $destName = $wantedZip
+function Remove-StaleDistZips {
+    # Keep only the canonical full zip (+ optional block zips when -BlockZips).
+    Get-ChildItem -LiteralPath $distDir -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Extension -eq '.zip' } |
+        ForEach-Object {
+            $n = $_.Name
+            $keep = $false
+            if ($n -eq $wantedZip) { $keep = $true }
+            elseif ($BlockZips -and $n -match "^Transub-$([regex]::Escape($pkgVersion))-win-(shell|app|engine|other|delta)\.zip$") {
+                $keep = $true
+            }
+            elseif ($WebsiteUpdate -and $n -match "^Transub-$([regex]::Escape($pkgVersion))-update\.zip$") {
+                $keep = $true
+            }
+            if (-not $keep) {
+                Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+                Write-Host "  removed stale $($_.Name)" -ForegroundColor DarkGray
+            }
         }
-        # Skip leftover NSIS / blockmap artifacts if present in staging
-        if ($destName -match 'Setup|\.blockmap$') { return }
-        if ($destName -match '[<>:"|?*]') {
-            Write-Host "  skip illegal artifact name: $destName" -ForegroundColor Yellow
-            return
-        }
-        $dest = [System.IO.Path]::Combine($distDir, $destName)
-        Copy-Item -LiteralPath $srcPath -Destination $dest -Force
-        try {
-            Unblock-File -LiteralPath $dest -ErrorAction Stop
-        } catch {
-            # Unblock-File can throw terminating "Illegal characters in path" on some ADS/zone edge cases;
-            # never fail the build for Mark-of-the-Web cleanup.
-        }
-        Write-Host "  copied $destName" -ForegroundColor Green
-        $copied++
-    }
+}
 
 $packUnpacked = Join-Path $packDir 'win-unpacked'
 $distUnpacked = Join-Path $distDir 'win-unpacked'
-if (Test-Path -LiteralPath $packUnpacked) {
+if (-not (Test-Path (Join-Path $packUnpacked 'transub.exe'))) {
+    Write-Host "Missing staging win-unpacked: $packUnpacked" -ForegroundColor Red
+    exit 1
+}
+
+# Zip builds zip from staging directly (skip slow robocopy of the whole tree into dist).
+# Dir / all targets still mirror win-unpacked into dist for local smoke.
+$copyUnpackedToDist = ($Target -eq 'dir' -or $Target -eq 'all')
+if ($copyUnpackedToDist) {
     if (Remove-DirWithRetry $distUnpacked) {
-        # robocopy is more reliable than Copy-Item for large trees on Windows
         $rc = Start-Process -FilePath 'robocopy.exe' -ArgumentList @(
             "`"$packUnpacked`"", "`"$distUnpacked`"", '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/nc', '/ns', '/np'
         ) -Wait -PassThru -NoNewWindow
-        # robocopy exit codes 0-7 are success
         if ($rc.ExitCode -le 7 -and (Test-Path (Join-Path $distUnpacked 'transub.exe'))) {
             Unblock-Tree $distUnpacked
             Write-Host '  copied win-unpacked\ (unsigned, unblocked)' -ForegroundColor Green
@@ -338,56 +375,69 @@ if (Test-Path -LiteralPath $packUnpacked) {
             Write-Host "  robocopy to dist\win-unpacked exit=$($rc.ExitCode); using staging copy" -ForegroundColor Yellow
         }
     } else {
-        Write-Host '  skip dist\win-unpacked overwrite (locked); installers are in dist\' -ForegroundColor Yellow
+        Write-Host '  skip dist\win-unpacked overwrite (locked)' -ForegroundColor Yellow
         Write-Host "  unpacked app: $packUnpacked" -ForegroundColor Yellow
     }
+} else {
+    Write-Host '  skip dist\win-unpacked copy (zip from staging)' -ForegroundColor DarkGray
 }
 
-if ($copied -eq 0 -and $Target -ne 'dir') {
-    Write-Host 'No installer artifacts found in staging.' -ForegroundColor Red
-    exit 1
+$manifestUnpacked = $packUnpacked
+if ($copyUnpackedToDist -and (Test-Path (Join-Path $distUnpacked 'transub.exe'))) {
+    $manifestUnpacked = $distUnpacked
 }
 
-$manifestUnpacked = Join-Path $distDir 'win-unpacked'
-if (-not (Test-Path (Join-Path $manifestUnpacked 'transub.exe'))) {
-    $manifestUnpacked = Join-Path $packDir 'win-unpacked'
-}
 if ($Target -ne 'dir' -and (Test-Path (Join-Path $manifestUnpacked 'transub.exe'))) {
-    Write-Step 'Generate block update manifest + block zips'
+    Remove-StaleDistZips
+    $manifestMode = if ($BlockZips) { 'blocks' } else { 'full' }
+    Write-Step "Generate update manifest + win.zip (mode=$manifestMode)"
     $prevArg = ''
-    if ($env:PREV_UNPACKED -and (Test-Path (Join-Path $env:PREV_UNPACKED 'transub.exe'))) {
+    if ($BlockZips -and $env:PREV_UNPACKED -and (Test-Path (Join-Path $env:PREV_UNPACKED 'transub.exe'))) {
         $prevArg = " --prev-unpacked=`"$($env:PREV_UNPACKED)`""
         Write-Host "  Using PREV_UNPACKED=$($env:PREV_UNPACKED)" -ForegroundColor DarkGray
-    } elseif ($env:PREV_MANIFEST -and (Test-Path $env:PREV_MANIFEST)) {
-        # Label only; block delta needs PREV_UNPACKED for file-level packing without publishing file lists.
+    } elseif ($BlockZips -and $env:PREV_MANIFEST -and (Test-Path $env:PREV_MANIFEST)) {
         $prevArg = " --prev-manifest=`"$($env:PREV_MANIFEST)`""
         Write-Host "  PREV_MANIFEST set but delta requires PREV_UNPACKED — delta zip will be skipped" -ForegroundColor DarkYellow
-    } else {
-        Write-Host '  No PREV_UNPACKED — delta zip skipped (block zips + full zip only)' -ForegroundColor DarkYellow
     }
-    cmd.exe /c "node tools/generate-update-manifest.js --unpacked=`"$manifestUnpacked`" --out=`"$distDir`"$prevArg"
+    cmd.exe /c "node tools/generate-update-manifest.js --mode=$manifestMode --unpacked=`"$manifestUnpacked`" --out=`"$distDir`"$prevArg"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-    Write-Step 'Pack website update upload bundle'
-    cmd.exe /c "node tools/pack-website-update.js --dist=`"$distDir`" --out=`"$distDir\website-update`""
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $fullZipPath = Join-Path $distDir $wantedZip
+    if (-not (Test-Path -LiteralPath $fullZipPath)) {
+        Write-Host "Missing $wantedZip after manifest step" -ForegroundColor Red
+        exit 1
+    }
+    try { Unblock-File -LiteralPath $fullZipPath -ErrorAction Stop } catch { }
+
+    if ($WebsiteUpdate) {
+        Write-Step 'Pack website update upload bundle'
+        cmd.exe /c "node tools/pack-website-update.js --dist=`"$distDir`" --out=`"$distDir\website-update`""
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
 }
 
 Write-Step 'Done'
 Get-ChildItem $distDir -File -ErrorAction SilentlyContinue |
-    Where-Object { $_.Extension -in '.yml', '.zip', '.json' -and $_.Name -match 'Transub|update-manifest|latest' } |
+    Where-Object {
+        $_.Name -eq $wantedZip -or
+        $_.Name -eq $wantedManifest -or
+        $_.Name -eq 'update-manifest.json' -or
+        ($BlockZips -and $_.Extension -eq '.zip' -and $_.Name -like "Transub-$pkgVersion-win-*.zip")
+    } |
     ForEach-Object { Write-Host "  $($_.Name)" -ForegroundColor Green }
 
-$websiteBundle = Get-ChildItem (Join-Path $distDir 'website-update') -File -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -match '-update\.zip$|官网更新包\.zip$|website-update\.zip$' } |
-    Sort-Object LastWriteTime -Descending |
-    Select-Object -First 1
-if ($websiteBundle) {
-    Write-Host "  website-update\$($websiteBundle.Name)  ← upload to official site" -ForegroundColor Cyan
+$websiteBundle = $null
+if ($WebsiteUpdate) {
+    $websiteBundle = Get-ChildItem (Join-Path $distDir 'website-update') -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '-update\.zip$|官网更新包\.zip$|website-update\.zip$' } |
+        Sort-Object LastWriteTime -Descending |
+        Select-Object -First 1
+    if ($websiteBundle) {
+        Write-Host "  website-update\$($websiteBundle.Name)  ← upload to official site" -ForegroundColor Cyan
+    }
 }
 
-$unpackedExe = Join-Path $distUnpacked 'transub.exe'
-if (Test-Path $unpackedExe) {
+if ($copyUnpackedToDist -and (Test-Path (Join-Path $distUnpacked 'transub.exe'))) {
     Write-Host '  win-unpacked\transub.exe' -ForegroundColor Green
 } elseif (Test-Path (Join-Path $packUnpacked 'transub.exe')) {
     Write-Host "  staging win-unpacked\transub.exe" -ForegroundColor Green
@@ -396,10 +446,13 @@ if (Test-Path $unpackedExe) {
 Write-Host ''
 Write-Host "Output: $distDir"
 Write-Host "Staging: $packDir"
+Write-Host "Ship: $wantedZip + $wantedManifest"
 if ($websiteBundle) {
     Write-Host "Website update bundle: $($websiteBundle.FullName)" -ForegroundColor Cyan
 }
-Write-BuildLog "Done Output=$distDir Staging=$packDir"
+Write-BuildLog "Done Output=$distDir Staging=$packDir Ship=$wantedZip"
+# Explicit 0: PS may otherwise inherit LASTEXITCODE from robocopy/cmd (e.g. robocopy 1–7).
+exit 0
 
 } catch {
     Write-Host ''

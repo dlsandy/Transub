@@ -38,6 +38,23 @@ describe('cue-duration-cap-core', () => {
         assert.ok(!out.changed);
         assert.strictEqual(out.cues[0].endMs, 4000);
     });
+
+    it('does not cap bare … over lexical JA (keeps timing for blank-MT)', () => {
+        const zh = [{ index: 1, startMs: 432234, endMs: 435100, text: '…' }];
+        const ja = [{ index: 1, startMs: 432234, endMs: 435100, text: '行ってらっしゃい。' }];
+        const out = cap.capFillerMoanCueDurations(zh, ja);
+        assert.ok(!out.changed, 'bare ellipsis must not shrink to filler max');
+        assert.strictEqual(out.cues[0].endMs, 435100);
+    });
+
+    it('still caps bare … over pure-moan JA islands', () => {
+        const zh = [{ index: 1, startMs: 0, endMs: 6000, text: '…' }];
+        const ja = [{ index: 1, startMs: 0, endMs: 6000, text: 'ん、ん' }];
+        const out = cap.capFillerMoanCueDurations(zh, ja);
+        assert.ok(out.changed);
+        const d0 = Number(out.cues[0].endMs) - Number(out.cues[0].startMs);
+        assert.ok(d0 <= cap.DEFAULT_FILLER_MAX_MS + 1, `dur=${d0}`);
+    });
 });
 
 describe('finalizeDeliveryCues duration cap', () => {

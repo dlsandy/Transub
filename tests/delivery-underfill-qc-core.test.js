@@ -74,6 +74,87 @@ describe('delivery-underfill-qc-core', () => {
         assert.strictEqual(repaired.cues[2].text, '好的');
     });
 
+    it('repairs JA leak leftovers and keeps intentional Nameさん cards', () => {
+        assert.ok(qc.isIntentionalNameCardZh('みか', 'みかさん'));
+        assert.ok(qc.isIntentionalNameCardZh('我是美咲', 'みさきです'));
+        assert.ok(!qc.isIntentionalNameCardZh('しり', 'おしりです。'));
+        assert.strictEqual(qc.tryRecoverJaLeakText('みさきです'), '我是美咲');
+        assert.strictEqual(qc.tryRecoverJaLeakText('だーめ'), '不行');
+        assert.strictEqual(qc.tryRecoverJaLeakText('出ちゃうの…'), '要出来了');
+        assert.strictEqual(qc.tryRecoverJaLeakText('出ちゃ出ちゃ'), '要出来了');
+        assert.strictEqual(qc.tryRepairCueText('出ちゃ出酱', '出ちゃ出ちゃ').text, '要出来了');
+        assert.strictEqual(qc.tryRecoverJaLeakText('そういうことです。'), '就是这么回事');
+        assert.strictEqual(
+            qc.classifyDeliveryUnderfill('みか', 'みかさん'),
+            null,
+        );
+        assert.strictEqual(
+            qc.classifyDeliveryUnderfill('しり', 'おしりです。')?.kind,
+            'ja_leak',
+        );
+        assert.strictEqual(
+            qc.tryRepairCueText('疲れ様', 'お疲れ様です').text,
+            '辛苦了',
+        );
+        assert.strictEqual(
+            qc.tryRepairCueText('呐 んか', 'なんかさ').text,
+            '怎么说呢',
+        );
+        assert.strictEqual(
+            qc.tryRepairCueText('しり', 'おしりです。').text,
+            '是屁股',
+        );
+        assert.ok(!/酱|入れ/.test(qc.tryRepairCueText('入れ酱', '入れちゃ').text));
+        assert.ok(/来了|进去/.test(qc.tryRepairCueText('入れ酱', '入れちゃ').text));
+        assert.strictEqual(
+            qc.tryRepairCueText('みか', 'みかさん').text,
+            'みか',
+        );
+        assert.strictEqual(
+            qc.tryRepairCueText('おか', 'おかさん?').text,
+            '妈妈',
+        );
+        assert.strictEqual(
+            qc.tryRepairCueText('ダメだよ栗沢酱', 'ダメだよ栗沢ちゃん').text,
+            '不行哦，栗沢酱',
+        );
+        assert.strictEqual(
+            qc.tryRepairCueText('お兄酱', 'お兄ちゃん').text,
+            '哥哥',
+        );
+        assert.strictEqual(
+            qc.tryRepairCueText('酱', 'グマちゃん').text,
+            'グマ酱',
+        );
+        assert.strictEqual(
+            qc.tryRepairCueText('酱', 'めちゃめちゃ').text,
+            '超级',
+        );
+        assert.strictEqual(
+            qc.tryRepairCueText('メイツミ', 'メイツミさん').text,
+            '梅伊兹美桑',
+        );
+        assert.strictEqual(
+            qc.tryRepairCueText('カキ桑', 'カキさん').text,
+            '卡基桑',
+        );
+        assert.strictEqual(
+            qc.tryRepairCueText('ルカ桑', 'ルカさん').text,
+            '露卡桑',
+        );
+        assert.ok(qc.isJaLeakZh('酱'));
+        assert.ok(!qc.isJaLeakZh('グマ酱'));
+        assert.ok(!qc.isJaLeakZh('梅伊兹美桑'));
+        assert.ok(!qc.isJaLeakZh('卡基桑'));
+        assert.ok(!qc.isJaLeakZh('汤米桑'));
+        assert.ok(qc.isJaLeakZh('セブサツキ桑'));
+        assert.ok(!qc.isJaLeakZh('塞布皐月桑'));
+        assert.strictEqual(
+            qc.tryRepairCueText('セブサツキ桑', 'セブサツキさん').text,
+            '塞布皐月桑',
+        );
+    });
+
     it('countDeliveryUnderfill reports remaining defects', () => {
         const stats = qc.countDeliveryUnderfill(
             [

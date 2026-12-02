@@ -269,6 +269,10 @@
                 if (getParamsMoreMenuOpen()) setParamsMoreMenuOpen(false);
                 if (getExpertExtrasMenuOpen()) setExpertExtrasMenuOpen(false);
                 if (getPostBatchQcFixMenuOpen()) setPostBatchQcFixMenuOpen(false);
+                if (typeof d.getFilmAudioEnhanceMenuOpen === 'function'
+                    && d.getFilmAudioEnhanceMenuOpen()) {
+                    (d.setFilmAudioEnhanceMenuOpen || (() => {}))(false);
+                }
                 if (getParamsModeMenuOpen()) setParamsModeMenuOpen(false);
                 if (getBilingualMenuOpen()) setBilingualMenuOpen(false);
                 if (getTranslateStyleMenuOpen()) setTranslateStyleMenuOpen(false);

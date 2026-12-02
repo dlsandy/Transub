@@ -56,8 +56,117 @@
         const t = String(text || '').trim();
         if (!t) return false;
         if (/\[object Object\]/i.test(t)) return true;
+        // Orphan「酱」after nick-stem wipe (グマちゃん → 酱) — always a defect.
+        if (/^酱+$/u.test(t)) return true;
+        // Intentional cast nickname cards (スミ酱 / グマ酱 / カキ桑) — not gate defects.
+        // Keep bare hiragana (しり / みか) as leaks so underfill can recover/blank
+        // unless paired JA proves a Nameさん/ちゃん card (see isIntentionalNameCardZh).
+        // Bare kata without 桑 still counts as leak when JA was Nameさん (repaired via sanitize).
+        // ちゃん nick cards may keep kana (グマ酱). Pure kata+桑 is a leak
+        // (セブサツキ桑) — sanitize / formatVocativeSanZh phonetizes to 塞布萨兹基桑.
+        if (/^[ぁ-んァ-ヴーA-Za-zー]{1,10}酱$/u.test(t)) return false;
+        if (/^[A-Za-z][A-Za-z0-9'’\-]{1,11}桑$/u.test(t)) return false;
+        if (/^[ァ-ヴー]{2,12}桑$/u.test(t)) return true;
+        // Pure kata cast tags without honorific (シラタツ) — OK; Nameさん peels use 桑 above.
+        if (/^[ァ-ヴーA-Za-z]{2,12}$/u.test(t)) return false;
         // Hiragana/katakana in ZH delivery (ASR/MT echo) — not CJK punctuation alone.
         return /[\u3040-\u309f\u30a0-\u30ff]/.test(t);
+    }
+
+    /**
+     * ZH is the cast-name card peeled from JA Nameさん / Nameちゃん / Nameくん.
+     * Not a defect when the stem matches (みか ← みかさん); body truncs (しり ← おしりです) stay leaks.
+     */
+    function isIntentionalNameCardZh(zhText, jaText) {
+        const zh = String(zhText || '').trim();
+        const ja = String(jaText || '').trim()
+            .replace(/[。．.!！?？…\s]+$/g, '')
+            .replace(/^[…・.\s]+/, '');
+        if (!zh || !ja) return false;
+        // Predicate / kinship mash must never count as a cast card.
+        if (/(?:ダメ|だめ|だよ|です|いや)/u.test(zh) || /の赤|赤酱|赤酱/.test(zh)) return false;
+        const bareJa = ja.replace(/^([ぁ-んァ-ン])[、,，]\s*/u, '');
+        // Nameです intro →「我是Name」(hira/kata/kanji / lexicon ZH); keep as intentional card.
+        {
+            const desu = bareJa.match(/^([一-龥ぁ-んァ-ンーA-Za-z]{2,8})です$/u);
+            if (desu) {
+                const stem = desu[1];
+                if (
+                    !/(?:だよ|です|だね|だめ|ダメ|いや|の|普通|秘密|生活)/u.test(stem)
+                    && !/^(?:お兄|おにい|お姉|おねえ|兄|姉|おか|お母|お父|おじ|おば|赤|赤ちゃん|せんぱい|先輩)$/u.test(stem)
+                ) {
+                    if (zh === `我是${stem}` || zh === stem || zh === `${stem}桑`) return true;
+                    try {
+                        const jaNames = require('./ja-person-names-core');
+                        const canon = jaNames.resolveCanonicalZhPersonName?.(stem, { allowPhonetic: false });
+                        if (canon && !/[ぁ-んァ-ン]/.test(canon) && (zh === `我是${canon}` || zh === canon)) {
+                            return true;
+                        }
+                    } catch { /* optional */ }
+                }
+            }
+        }
+        const m = bareJa.match(/^([一-龥ぁ-んァ-ンーA-Za-z]{2,8})(?:さん|ちゃん|くん|君)$/u);
+        if (!m) return false;
+        const stem = m[1];
+        if (/(?:だよ|です|だね|だめ|ダメ|いや|の)/u.test(stem)) return false;
+        if (/^(?:お兄|おにい|お姉|おねえ|兄|姉|おか|お母|お父|おじ|おば|赤|赤ちゃん|せんぱい|先輩)$/u.test(stem)) {
+            return false;
+        }
+        // Bare kata Nameさん must become localized card — bare stem alone is still a leak.
+        if (zh === stem) {
+            if (/さん$/u.test(bareJa) && /^[ァ-ヴーA-Za-z]/u.test(stem)) return false;
+            return true;
+        }
+        if (zh === `${stem}酱` && /ちゃん$/u.test(bareJa)) return true;
+        // Lexicon / phonetic Nameさん card (トミーさん → 汤米桑 / ルカさん → 露卡桑).
+        if (/さん$/u.test(bareJa) && /^[ァ-ヴーA-Za-z]/.test(stem)) {
+            try {
+                const jaNames = require('./ja-person-names-core');
+                const card = jaNames.formatVocativeSanZh?.(stem, { honorific: 'さん' });
+                if (card && zh === card) return true;
+                // Leftover kana+桑 is NOT intentional when a localized card exists
+                if (card && !/[ぁ-んァ-ン]/.test(card) && zh === `${stem}桑`) return false;
+            } catch { /* optional */ }
+            if (zh === `${stem}桑`) return true;
+        }
+        return false;
+    }
+
+    function tryRecoverJaLeakText(jaText, options = {}, sanitize = null) {
+        const san = sanitize || loadSanitize();
+        const ja = String(jaText || '').trim();
+        if (!ja) return '';
+        if (typeof san?.sanitizeMtCueText === 'function') {
+            const hit = san.sanitizeMtCueText('…', ja, {
+                avSoft: true,
+                smartTranslateFaithfulTone: true,
+                ...options,
+            });
+            const next = String(hit?.text || '').trim();
+            if (next && !isVisibleEllipsisZh(next) && !isJaLeakZh(next)) return next;
+            // Spoken / Nameさん may intentionally keep a short kana card.
+            if (next && isIntentionalNameCardZh(next, ja)) return next;
+        }
+        try {
+            const spoken = require('./mt-spoken-short-fill-zh-core');
+            const hit = spoken.fillSpokenShortJaZh?.(ja);
+            const next = String(hit || '').trim();
+            if (next && !isVisibleEllipsisZh(next) && (!isJaLeakZh(next) || isIntentionalNameCardZh(next, ja))) {
+                return next;
+            }
+        } catch { /* optional */ }
+        try {
+            const policy = loadEllipsisPolicy();
+            const det = policy?.deterministicEllipsisFill?.(ja, options);
+            const next = String(det || '').trim();
+            if (next && !isVisibleEllipsisZh(next) && !isJaLeakZh(next)) return next;
+        } catch { /* optional */ }
+        if (san?.remapJaPreferLexical) {
+            const remapped = String(san.remapJaPreferLexical(ja) || '').trim();
+            if (remapped && !isVisibleEllipsisZh(remapped) && !isJaLeakZh(remapped)) return remapped;
+        }
+        return '';
     }
 
     function resolveJaTextForZhCue(zhCue, jaCues, dual, overlapIndex) {
@@ -97,7 +206,17 @@
         const policy = ellipsisPolicy || loadEllipsisPolicy();
         const opts = options && typeof options === 'object' ? options : {};
 
-        if (isJaLeakZh(zh)) {
+        // Bare kata Nameさん peel (メイツミ ← メイツミさん) — repair to Name桑.
+        if (
+            /^[ァ-ヴーA-Za-z]{2,12}$/u.test(zh)
+            && ja
+            && new RegExp(`^${zh.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}さん`, 'u').test(
+                ja.replace(/[。．.!！?？…\s]+$/g, ''),
+            )
+        ) {
+            return { kind: 'ja_leak', severity: 'repair' };
+        }
+        if (isJaLeakZh(zh) && !isIntentionalNameCardZh(zh, ja)) {
             return { kind: 'ja_leak', severity: 'repair' };
         }
         if (san?.isBareHaBreathZh?.(zh)) {
@@ -166,18 +285,33 @@
         const ja = String(jaText || '').trim();
         if (!san || !ja) return { text: cur, changed: false };
 
-        if (isJaLeakZh(cur)) {
-            // Prefer lexical recover; fall back to … for blank-retry / prune.
-            if (typeof san.sanitizeMtCueText === 'function') {
-                const hit = san.sanitizeMtCueText('…', ja, {
-                    avSoft: true,
-                    smartTranslateFaithfulTone: true,
-                    ...options,
-                });
-                const next = String(hit?.text || '').trim();
-                if (next && !isJaLeakZh(next) && next !== cur) {
-                    return { text: next, changed: true };
+        if (isIntentionalNameCardZh(cur, ja)) {
+            return { text: cur, changed: false };
+        }
+        // Bare kata Nameさん → lexicon/phonetic + 桑 (ルカさん → 露卡桑).
+        {
+            const bareJa = ja.replace(/[。．.!！?？…\s]+$/g, '');
+            const sanM = bareJa.match(/^([ァ-ヴーA-Za-z]{2,12})さん$/u);
+            if (sanM && (cur === sanM[1] || cur === `${sanM[1]}桑` || /^[ァ-ヴーA-Za-z]{2,12}桑$/u.test(cur))) {
+                let card = '';
+                try {
+                    const jaNames = require('./ja-person-names-core');
+                    card = String(jaNames.formatVocativeSanZh?.(sanM[1], { honorific: 'さん' }) || '').trim();
+                } catch { /* optional */ }
+                const recovered = tryRecoverJaLeakText(ja, options, san) || card || `${sanM[1]}桑`;
+                if (recovered && recovered !== cur) {
+                    return { text: recovered, changed: true };
                 }
+            }
+        }
+        if (isJaLeakZh(cur)) {
+            // Prefer lexical / spoken recover; fall back to … for blank-retry / prune.
+            const recovered = tryRecoverJaLeakText(ja, options, san);
+            if (recovered && recovered !== cur) {
+                return { text: recovered, changed: true };
+            }
+            if (recovered && recovered === cur) {
+                return { text: cur, changed: false };
             }
             return { text: '…', changed: cur !== '…' };
         }
@@ -365,6 +499,8 @@
     return {
         isVisibleEllipsisZh,
         isJaLeakZh,
+        isIntentionalNameCardZh,
+        tryRecoverJaLeakText,
         classifyDeliveryUnderfill,
         tryRepairCueText,
         repairDeliveryUnderfillCues,

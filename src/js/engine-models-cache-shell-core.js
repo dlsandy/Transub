@@ -54,6 +54,7 @@
         const syncEngineModelsLibraryTabSummary = d.syncEngineModelsLibraryTabSummary || (() => {});
         const syncEngineModelsLibraryDlStrip = d.syncEngineModelsLibraryDlStrip || (() => {});
         const syncExpertQuickModelSelects = d.syncExpertQuickModelSelects || (() => {});
+        const syncAsrSecondOpinionModelUi = d.syncAsrSecondOpinionModelUi || (() => {});
         const readOpusMtModelFromForm = d.readOpusMtModelFromForm || (() => '');
         const readLlmMtModelFromForm = d.readLlmMtModelFromForm || (() => '');
         const buildIntlAwareLlmMtFilter = d.buildIntlAwareLlmMtFilter || (() => null);
@@ -238,10 +239,25 @@
             try {
                 const models = getCachedEngineModels();
                 const prevAsr = els.engineAsrModelSelect?.value || '';
+                const prevSoAsr = els.asrSecondOpinionModelSelect?.value || 'auto';
                 const prevMt = readOpusMtModelFromForm();
                 const prevLlm = readLlmMtModelFromForm();
                 const prevVad = els.engineVadModelSelect?.value || '';
                 fillEngineModelSelect(els.engineAsrModelSelect, models, 'asr', prevAsr);
+                fillEngineModelSelect(els.asrSecondOpinionModelSelect, models, 'asr',
+                    (!prevSoAsr || prevSoAsr === 'auto') ? '' : prevSoAsr, {
+                        allowEmpty: true,
+                        emptyLabel: '自动（按安全排序）',
+                    });
+                if (els.asrSecondOpinionModelSelect) {
+                    const autoOpt = [...els.asrSecondOpinionModelSelect.options]
+                        .find((o) => o.value === '');
+                    if (autoOpt) autoOpt.value = 'auto';
+                    els.asrSecondOpinionModelSelect.value = (!prevSoAsr || prevSoAsr === 'auto')
+                        ? 'auto'
+                        : prevSoAsr;
+                    try { syncAsrSecondOpinionModelUi(); } catch (_) { /* optional */ }
+                }
                 fillEngineModelSelect(els.engineMtModelSelect, models, 'mt', prevMt, {
                     allowEmpty: true,
                     emptyLabel: '自动匹配（按源语言 · Opus）',

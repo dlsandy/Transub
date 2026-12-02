@@ -8,6 +8,8 @@
   "subtitleTargetLang": "zh-Hans",
   "translateMode": "llm",
   "requiresPro": false,
+  "official": true,
+  "featured": false,
   "hardware": {
     "tier": "balanced",
     "preferCuda": true,

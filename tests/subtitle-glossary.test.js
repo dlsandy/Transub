@@ -9,6 +9,8 @@ const {
     replaceTerm,
     mergeGlossaries,
     buildJaAvAsrPromptHints,
+    buildAsrPromptHints,
+    buildQwenAsrPromptHints,
     buildAsrGlossaryEntries,
     entryAsrReplaceEnabled,
 } = require('../src/js/subtitle-glossary-core');
@@ -156,5 +158,34 @@ describe("subtitle-glossary", () => {
             ],
         });
         assert.deepStrictEqual(rows, [{ wrong: '天売', correct: '転売', stage: 'asr' }]);
+    });
+    it("buildQwenAsrPromptHints joins terms without didactic lead-in", () => {
+        const glossary = {
+            entries: [{
+                id: '1',
+                canonical: '身長',
+                aliases: ['せいちょう'],
+                enabled: true,
+            }],
+        };
+        const qwen = buildQwenAsrPromptHints(glossary);
+        assert.strictEqual(qwen.backend, 'qwen3');
+        assert.ok(qwen.initial_prompt.includes('身長'));
+        assert.ok(qwen.initial_prompt.includes('せいちょう'));
+        assert.ok(!/以下专有名词/.test(qwen.initial_prompt));
+        assert.strictEqual(qwen.initial_prompt, qwen.hotwords);
+
+        const viaFlag = buildAsrPromptHints(glossary, { forQwen3: true });
+        assert.strictEqual(viaFlag.backend, 'qwen3');
+        assert.ok(!/以下专有名词/.test(viaFlag.initial_prompt));
+
+        const viaModel = buildAsrPromptHints(glossary, {
+            engineAsrModel: 'qwen3-asr-1.7b-ja-anime-galgame',
+        });
+        assert.strictEqual(viaModel.backend, 'qwen3');
+
+        const whisper = buildAsrPromptHints(glossary);
+        assert.ok(/以下专有名词请优先采用/.test(whisper.initial_prompt));
+        assert.ok(!whisper.backend);
     });
 });

@@ -48,6 +48,10 @@ describe('ja-person-names-core', () => {
         );
         assert.ok(!kousui.some((r) => /勤/.test(r.stem)), JSON.stringify(kousui));
         assert.strictEqual(jaNames.resolveCanonicalZhPersonName('香水'), '香水纯');
+        assert.strictEqual(jaNames.resolveCanonicalZhPersonName('剣丞'), '健二');
+        assert.strictEqual(jaNames.resolveCanonicalZhPersonName('剣士'), '健二');
+        assert.strictEqual(jaNames.resolveCanonicalZhPersonName('健二'), '健二');
+        assert.strictEqual(jaNames.resolveCanonicalZhPersonName('健蔵'), '健藏');
         // さん must NOT become 小姐 (gender-neutral JA honorific)
         assert.strictEqual(jaNames.resolveCanonicalZhPersonName('美羽', { honorific: 'さん' }), '美羽');
         assert.strictEqual(jaNames.resolveCanonicalZhPersonName('北野', { honorific: 'くん' }), '北野');
@@ -126,6 +130,89 @@ describe('ja-person-names-core', () => {
         assert.ok(!honorificStrip.text.includes('美咲'), honorificStrip.text);
     });
 
+    it('keeps honorific; lexicon / phonetic for さん (never leftover kana+桑)', () => {
+        assert.strictEqual(jaNames.formatVocativeSanZh('カキ'), '卡基桑');
+        assert.strictEqual(jaNames.formatVocativeSanZh('トミー', { honorific: 'さん' }), '汤米桑');
+        assert.strictEqual(jaNames.formatVocativeSanZh('ルカ', { honorific: 'さん' }), '露卡桑');
+        assert.strictEqual(jaNames.formatVocativeSanZh('みさと', { honorific: 'さん' }), '美里桑');
+        assert.strictEqual(jaNames.formatVocativeSanZh('みさと', { honorific: 'ちゃん' }), '美里酱');
+        // Never stack honorific: 铃木桑 + さん → 铃木桑桑
+        assert.strictEqual(jaNames.formatVocativeSanZh('铃木桑', { honorific: 'さん' }), '铃木桑');
+        assert.strictEqual(jaNames.formatVocativeSanZh('鈴木桑', { honorific: 'さん' }), '鈴木桑');
+        assert.strictEqual(jaNames.formatVocativeSanZh('铃木桑桑', { honorific: 'さん' }), '铃木桑');
+        assert.strictEqual(jaNames.stripAttachedHonorificStem?.('铃木桑桑'), '铃木');
+        // みりこちゃん — lexicon/phonetic ZH, never leftover「みりこ酱」
+        assert.strictEqual(jaNames.resolveCanonicalZhPersonName('みりこ'), '美莉子');
+        assert.strictEqual(jaNames.formatVocativeSanZh('みりこ', { honorific: 'ちゃん' }), '美莉子酱');
+        assert.strictEqual(
+            sanitize.sanitizeMtCueText('みりこ酱', 'みりこちゃん', { avSoft: true }).text,
+            '美莉子酱',
+        );
+        assert.strictEqual(
+            sanitize.sanitizeMtCueText('喂，みりこ酱', 'ねえ、みりこちゃん', { avSoft: true }).text,
+            '喂，美莉子酱',
+        );
+        // Brand ちゃん nick still keeps kana
+        assert.strictEqual(jaNames.formatVocativeSanZh('グマ', { honorific: 'ちゃん' }), 'グマ酱');
+        // resolveCanonical default still keep-kana; vocative さん path phonetically localizes
+        assert.strictEqual(jaNames.resolveCanonicalZhPersonName('カキ'), 'カキ');
+        assert.strictEqual(jaNames.resolveCanonicalZhPersonName('ルカ'), '露卡');
+        assert.strictEqual(jaNames.resolveCanonicalZhPersonName('みさと'), '美里');
+        const out = sanitize.sanitizeMtCueText('カキ桑', 'カキさん', { avSoft: true });
+        assert.strictEqual(out.text, '卡基桑');
+        assert.strictEqual(
+            sanitize.sanitizeMtCueText('ルカ桑', 'ルカさん', { avSoft: true }).text,
+            '露卡桑',
+        );
+        // Longer kata Nameさん — peel known given-name tail サツキ→皐月 (not blind「塞布萨兹基」)
+        assert.strictEqual(
+            jaNames.peelKnownGivenNameSuffixZh?.('セブサツキ'),
+            '塞布皐月',
+        );
+        assert.strictEqual(
+            jaNames.formatVocativeSanZh('セブサツキ', { honorific: 'さん' }),
+            '塞布皐月桑',
+        );
+        assert.strictEqual(
+            sanitize.sanitizeMtCueText('セブサツキ桑', 'セブサツキさん', { avSoft: true }).text,
+            '塞布皐月桑',
+        );
+        assert.strictEqual(
+            sanitize.sanitizeMtCueText('メイツミ桑', 'メイツミさん', { avSoft: true }).text,
+            '梅伊兹美桑',
+        );
+    });
+
+    it('blanks BGM cast-name mash soup (distinct names, no grammar)', () => {
+        const mash = '舞トミーーさつき真寻美咲桃子結衣結菜';
+        assert.ok(jaNames.isCastNameMashSoup(mash), mash);
+        const wiped = jaNames.stripAsrHallucinationLoops(mash);
+        assert.ok(wiped.changed);
+        assert.strictEqual(wiped.text, '');
+        assert.ok(wiped.stripped.includes('cast_name_mash'));
+
+        // Dual vocative / honorific address must NOT count as mash
+        assert.ok(!jaNames.isCastNameMashSoup('美咲'));
+        assert.ok(!jaNames.isCastNameMashSoup('美咲桃子'));
+        assert.ok(!jaNames.isCastNameMashSoup('美咲さん、結衣さん'));
+        assert.ok(!jaNames.isCastNameMashSoup('美咲が来たよ'));
+
+        const zhMash = sanitize.sanitizeMtCueText(
+            '舞汤米沙月真寻美咲桃子结衣结菜',
+            mash,
+            { avSoft: true },
+        );
+        assert.ok(!zhMash.text.trim(), zhMash.text);
+        assert.ok(zhMash.flags.includes('cast_name_mash'), JSON.stringify(zhMash.flags));
+
+        const glued = sanitize.sanitizeMtCueText(
+            '美咲桃子结衣结菜',
+            '美咲桃子結衣結菜',
+            { avSoft: true },
+        );
+        assert.ok(!glued.text.trim(), glued.text);
+    });
+
     it('strips Whisper ASR name loops and does not justify from them', () => {
         const loop = jaNames.stripAsrHallucinationLoops('あ〜玲奈玲奈玲奈玲奈');
         assert.ok(loop.changed);
@@ -158,8 +245,12 @@ describe('ja-person-names-core', () => {
         const unjust = sanitize.sanitizeMtCueText('嬉玲奈…玲奈', 'れば割れば割れこれはまずい');
         assert.ok(!unjust.text.includes('玲奈'), unjust.text);
 
+        // Sole vocative may return via blank_adult_recover (MFYD-185); still not justified as cast evidence
         const nameOnly = sanitize.sanitizeMtCueText('玲奈…', '玲奈…');
-        assert.ok(!nameOnly.text.includes('玲奈'), nameOnly.text);
+        assert.ok(
+            nameOnly.text === '' || /^玲奈[…⋅・.。]*$/.test(nameOnly.text.trim()),
+            nameOnly.text,
+        );
 
         const danceLoop = sanitize.sanitizeMtCueText('谁才是舞…舞', 'どっちのが');
         assert.ok(!danceLoop.text.includes('舞'), danceLoop.text);

@@ -110,15 +110,15 @@ describe('final-round cores', () => {
                 .includes('不支持简要/润色'),
         );
         assert.strictEqual(
-            retrans.formatSmartTranslateModelLabel({ id: 'qwen25-7b', name: 'Qwen2.5 7B' }),
-            'Qwen2.5 7B',
+            retrans.formatSmartTranslateModelLabel({ id: 'qwen3-4b-abliterated', name: 'Huihui Qwen3 4B Abliterated' }),
+            'Huihui Qwen3 4B Abliterated',
         );
         const filtered = retrans.filterSmartTranslateCatalog([
             { id: 'sakura-7b', name: 'Sakura 7B', installed: true, translateOnly: true },
-            { id: 'qwen25-7b', name: 'Qwen2.5 7B', installed: true },
+            { id: 'qwen3-4b-abliterated', name: 'Huihui Qwen3 4B Abliterated', installed: true },
             { id: 'missing', name: 'X', installed: false },
         ]);
-        assert.deepStrictEqual(filtered.map((x) => x.id), ['qwen25-7b']);
+        assert.deepStrictEqual(filtered.map((x) => x.id), ['qwen3-4b-abliterated']);
         assert.strictEqual(
             retrans.isSmartTranslateCapableModel({ id: 'hy-mt2-7b', family: 'hymt' }),
             false,

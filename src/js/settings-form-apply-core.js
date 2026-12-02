@@ -44,6 +44,7 @@
         const refreshAutoScanFoldersListUi = d.refreshAutoScanFoldersListUi || (() => {});
         const refreshSubtitleEditorPathHint = d.refreshSubtitleEditorPathHint || (async () => {});
         const setPostBatchQcFixMode = d.setPostBatchQcFixMode || (() => {});
+        const setFilmAudioEnhanceMode = d.setFilmAudioEnhanceMode || (() => {});
         const applyActivePresetIdToSelect = d.applyActivePresetIdToSelect || (() => {});
         const syncQuickExtrasBar = d.syncQuickExtrasBar || (() => {});
         const normalizeViewingCleanMode = d.normalizeViewingCleanMode
@@ -83,6 +84,16 @@
             }
             els.targetSubtitleNamingWrap?.classList.toggle('opacity-50', !allowNaming);
             els.targetSubtitleNamingWrap?.classList.toggle('pointer-events-none', !allowNaming);
+        }
+
+        function syncAsrSecondOpinionModelUi() {
+            const mode = String(els.asrSecondOpinionSelect?.value || 'auto').trim().toLowerCase();
+            const enabled = mode === 'auto' || mode === 'on';
+            if (els.asrSecondOpinionModelSelect) {
+                els.asrSecondOpinionModelSelect.disabled = !enabled;
+            }
+            els.asrSecondOpinionModelWrap?.classList.toggle('opacity-50', !enabled);
+            els.asrSecondOpinionModelWrap?.classList.toggle('pointer-events-none', !enabled);
         }
 
         const readTaskFromForm = d.readTaskFromForm || (() => 'translate');
@@ -358,20 +369,48 @@
                     els.jevDecisionEndpointResolved.textContent = '';
                 }
             }
+            if (els.jevDecisionWedgeProfileSelect) {
+                const profile = settingsNormApi?.normalizeJevWedgeProfile
+                    ? settingsNormApi.normalizeJevWedgeProfile(options.jevDecisionWedgeProfile)
+                    : (String(options.jevDecisionWedgeProfile || 'full').toLowerCase() === 'balanced'
+                        ? 'balanced'
+                        : 'full');
+                els.jevDecisionWedgeProfileSelect.value = profile;
+            }
+            if (els.jevDecisionConfPresetSelect) {
+                const preset = settingsNormApi?.normalizeJevConfPreset
+                    ? settingsNormApi.normalizeJevConfPreset(options.jevDecisionConfPreset)
+                    : 'custom';
+                els.jevDecisionConfPresetSelect.value = preset;
+            }
             if (els.jevDecisionMinConfidenceInput) {
-                const conf = settingsNormApi?.clampJevMinConfidence
-                    ? settingsNormApi.clampJevMinConfidence(options.jevDecisionMinConfidence)
-                    : 0.65;
+                const conf = settingsNormApi?.resolveJevMinConfidence
+                    ? settingsNormApi.resolveJevMinConfidence({
+                        jevDecisionConfPreset: options.jevDecisionConfPreset,
+                        jevDecisionMinConfidence: options.jevDecisionMinConfidence,
+                    })
+                    : (settingsNormApi?.clampJevMinConfidence
+                        ? settingsNormApi.clampJevMinConfidence(options.jevDecisionMinConfidence)
+                        : 0.55);
                 els.jevDecisionMinConfidenceInput.value = String(conf);
+            }
+            if (els.jevScoreConcurrencySelect) {
+                const conc = settingsNormApi?.clampJevScoreConcurrency
+                    ? settingsNormApi.clampJevScoreConcurrency(options.jevScoreConcurrency)
+                    : 1;
+                els.jevScoreConcurrencySelect.value = String(conc);
             }
             if (els.smartTranslateAddressCheck) {
                 els.smartTranslateAddressCheck.checked = options.smartTranslateAddressConsistency !== false;
             }
             if (els.smartTranslatePolishLimitInput) {
-                const lim = Number(options.smartTranslatePolishSampleLimit);
-                els.smartTranslatePolishLimitInput.value = String(
-                    Number.isFinite(lim) ? Math.max(4, Math.min(36, Math.round(lim))) : 36,
-                );
+                const lim = settingsNormApi?.clampPolishSampleLimit
+                    ? settingsNormApi.clampPolishSampleLimit(options.smartTranslatePolishSampleLimit)
+                    : (() => {
+                        const n = Number(options.smartTranslatePolishSampleLimit);
+                        return Number.isFinite(n) ? Math.max(4, Math.min(96, Math.round(n))) : 72;
+                    })();
+                els.smartTranslatePolishLimitInput.value = String(lim);
             }
             if (els.asrSecondOpinionSelect) {
                 const mode = settingsNormApi.normalizeAsrSecondOpinion
@@ -380,6 +419,19 @@
                         : (String(options.asrSecondOpinion || '').toLowerCase() === 'on' ? 'on' : 'auto'));
                 els.asrSecondOpinionSelect.value = mode;
             }
+            if (els.asrSecondOpinionModelSelect) {
+                const modelId = settingsNormApi.normalizeAsrSecondOpinionModel
+                    ? settingsNormApi.normalizeAsrSecondOpinionModel(options.asrSecondOpinionModel)
+                    : (String(options.asrSecondOpinionModel || '').trim() || 'auto');
+                if (modelId === 'auto') {
+                    els.asrSecondOpinionModelSelect.value = 'auto';
+                } else {
+                    ensureSelectValue(els.asrSecondOpinionModelSelect, modelId, {
+                        label: modelId,
+                    });
+                }
+            }
+            syncAsrSecondOpinionModelUi();
             if (els.hyMtWindowLinesSelect) {
                 const mode = settingsNormApi.normalizeHyMtWindowLines
                     ? settingsNormApi.normalizeHyMtWindowLines(options.hyMtWindowLines)
@@ -439,30 +491,98 @@
                     }
                 } catch (_) { /* ignore */ }
             }
-            // filmAudioEnhance / enhanceForVadOnly are settings-only — do not clear
+            // filmAudioEnhanceMode / enhanceForVadOnly are settings-only — do not clear
             // when a patch omits them (scene presets strip these keys).
+            const hasFilmEnhanceMode = Object.prototype.hasOwnProperty.call(options, 'filmAudioEnhanceMode');
             const hasFilmEnhance = Object.prototype.hasOwnProperty.call(options, 'filmAudioEnhance');
             const hasEnhanceVadOnly = Object.prototype.hasOwnProperty.call(options, 'enhanceForVadOnly');
-            if (els.filmAudioEnhanceCheck && hasFilmEnhance) {
-                els.filmAudioEnhanceCheck.checked = !!options.filmAudioEnhance;
+            // Prefer live DOM: #paramsModal fragment replaceWith can leave els stale.
+            const liveSepSelect = typeof document !== 'undefined'
+                ? document.getElementById('filmSeparatorBackendSelect')
+                : null;
+            if (liveSepSelect && els.filmSeparatorBackendSelect !== liveSepSelect) {
+                els.filmSeparatorBackendSelect = liveSepSelect;
             }
-            const filmEnhanceOn = hasFilmEnhance
-                ? !!options.filmAudioEnhance
-                : !!els.filmAudioEnhanceCheck?.checked;
+            const liveSepWrap = typeof document !== 'undefined'
+                ? document.getElementById('filmSeparatorBackendWrap')
+                : null;
+            if (liveSepWrap && els.filmSeparatorBackendWrap !== liveSepWrap) {
+                els.filmSeparatorBackendWrap = liveSepWrap;
+            }
+            // Apply persisted separator BEFORE mode gate — setFilmAudioEnhanceMode probes
+            // readiness async and must not race the HTML default (demucs).
+            const hasSep = Object.prototype.hasOwnProperty.call(options, 'filmSeparatorBackend');
+            let appliedSeparatorBackend = '';
+            if (els.filmSeparatorBackendSelect) {
+                let sep = 'demucs';
+                try {
+                    const { normalizeFilmSeparatorBackend } = require('./settings-options-normalize-core');
+                    sep = normalizeFilmSeparatorBackend(
+                        hasSep ? options.filmSeparatorBackend : els.filmSeparatorBackendSelect.value,
+                    );
+                } catch {
+                    sep = String(
+                        hasSep ? options.filmSeparatorBackend : els.filmSeparatorBackendSelect.value || 'demucs',
+                    ).trim() || 'demucs';
+                }
+                if (hasSep || !els.filmSeparatorBackendSelect.value) {
+                    els.filmSeparatorBackendSelect.value = sep;
+                }
+                appliedSeparatorBackend = String(els.filmSeparatorBackendSelect.value || sep || '').trim();
+            } else if (hasSep) {
+                try {
+                    const { normalizeFilmSeparatorBackend } = require('./settings-options-normalize-core');
+                    appliedSeparatorBackend = normalizeFilmSeparatorBackend(options.filmSeparatorBackend);
+                } catch {
+                    appliedSeparatorBackend = String(options.filmSeparatorBackend || '').trim();
+                }
+            }
+            let filmEnhanceMode = String(els.filmAudioEnhanceModeSelect?.value || 'off').trim().toLowerCase();
+            if (hasFilmEnhanceMode || hasFilmEnhance) {
+                try {
+                    const {
+                        normalizeFilmAudioEnhanceMode,
+                    } = require('./settings-options-normalize-core');
+                    filmEnhanceMode = normalizeFilmAudioEnhanceMode(
+                        hasFilmEnhanceMode ? options.filmAudioEnhanceMode : undefined,
+                        { filmAudioEnhance: options.filmAudioEnhance },
+                    );
+                } catch {
+                    const raw = String(options.filmAudioEnhanceMode || '').trim().toLowerCase();
+                    if (raw === 'on' || raw === 'auto' || raw === 'off') filmEnhanceMode = raw;
+                    else filmEnhanceMode = options.filmAudioEnhance ? 'on' : 'off';
+                }
+                if (els.filmAudioEnhanceModeSelect) {
+                    els.filmAudioEnhanceModeSelect.value = filmEnhanceMode;
+                }
+                void setFilmAudioEnhanceMode(filmEnhanceMode, {
+                    persist: false,
+                    fromUser: false,
+                    preferredBackend: appliedSeparatorBackend,
+                });
+            }
+            const filmEnhanceAllows = filmEnhanceMode === 'on' || filmEnhanceMode === 'auto';
+            const filmEnhanceOn = filmEnhanceMode === 'on';
             if (els.enhanceForVadOnlyCheck) {
-                if (hasFilmEnhance || hasEnhanceVadOnly) {
-                    els.enhanceForVadOnlyCheck.checked = filmEnhanceOn
+                if (hasFilmEnhanceMode || hasFilmEnhance || hasEnhanceVadOnly) {
+                    els.enhanceForVadOnlyCheck.checked = filmEnhanceAllows
                         && (hasEnhanceVadOnly
                             ? !!options.enhanceForVadOnly
                             : !!els.enhanceForVadOnlyCheck.checked);
                 }
-                els.enhanceForVadOnlyCheck.disabled = !filmEnhanceOn;
+                els.enhanceForVadOnlyCheck.disabled = !filmEnhanceAllows;
+            }
+            if (els.filmSeparatorBackendSelect) {
+                els.filmSeparatorBackendSelect.disabled = !filmEnhanceAllows;
+            }
+            if (els.filmSeparatorBackendWrap) {
+                els.filmSeparatorBackendWrap.classList.toggle('opacity-50', !filmEnhanceAllows);
             }
             if (els.filmVadPresetCheck) {
                 const hasFilmVad = Object.prototype.hasOwnProperty.call(options, 'filmVadPreset');
                 if (hasFilmVad) {
-                    els.filmVadPresetCheck.checked = !!options.filmVadPreset && !filmEnhanceOn;
-                } else if (hasFilmEnhance && filmEnhanceOn) {
+                    els.filmVadPresetCheck.checked = !!options.filmVadPreset && !filmEnhanceAllows;
+                } else if ((hasFilmEnhanceMode || hasFilmEnhance) && filmEnhanceAllows) {
                     els.filmVadPresetCheck.checked = false;
                 }
             }
@@ -727,6 +847,24 @@
                     ? 'speed'
                     : 'quality';
             }
+            {
+                // Prefer live DOM: #paramsModal fragment replaceWith can leave els stale.
+                const liveRt = typeof document !== 'undefined'
+                    ? document.getElementById('qwenAsrRuntimeSelect')
+                    : null;
+                if (liveRt && els.qwenAsrRuntimeSelect !== liveRt) {
+                    els.qwenAsrRuntimeSelect = liveRt;
+                }
+                if (els.qwenAsrRuntimeSelect) {
+                    const runtime = (typeof TransubQwenAsrRuntime !== 'undefined' && TransubQwenAsrRuntime.normalizeQwenAsrRuntime)
+                        ? TransubQwenAsrRuntime.normalizeQwenAsrRuntime(options.qwenAsrRuntime)
+                        : (() => {
+                            const v = String(options.qwenAsrRuntime || 'hf').trim().toLowerCase();
+                            return (v === 'llamacpp' || v === 'llama' || v === 'gguf') ? 'llamacpp' : 'hf';
+                        })();
+                    els.qwenAsrRuntimeSelect.value = runtime;
+                }
+            }
             if (els.qwenAsrBatchModeSelect) {
                 const qwenBatch = (typeof TransubQwenAsrBatch !== 'undefined' && TransubQwenAsrBatch.normalizeQwenAsrBatchMode)
                     ? TransubQwenAsrBatch.normalizeQwenAsrBatchMode(options.qwenAsrBatchMode)
@@ -818,6 +956,12 @@
                 els.uiLocaleSelect.value = nextLocale;
                 await window.TransubI18n?.setLocale?.(nextLocale, { apply: true, persist: true });
             }
+            if (els.tdpAutoCheckIntervalSelect) {
+                const tdpInterval = String(options.tdpAutoCheckInterval || 'weekly').trim().toLowerCase();
+                els.tdpAutoCheckIntervalSelect.value = ['off', 'daily', 'weekly', 'monthly'].includes(tdpInterval)
+                    ? tdpInterval
+                    : 'weekly';
+            }
             if (els.autoUpdateCheckIntervalSelect) {
                 const interval = String(options.autoUpdateCheckInterval || 'weekly').trim().toLowerCase();
                 els.autoUpdateCheckIntervalSelect.value = ['off', 'daily', 'weekly', 'monthly'].includes(interval)
@@ -895,15 +1039,19 @@
         function buildSavedOptionsFromForm() {
             const task = readTaskFromForm();
             const translateMode = readTranslateModeFromForm();
+            const snapOpts = () => getSavedOptionsSnapshot() || {};
+            /** Lazy settings DOM: prefer last good snapshot over hard defaults. */
+            const snapHas = (key) => Object.prototype.hasOwnProperty.call(snapOpts(), key);
+            const snapVal = (key, fallback) => (snapHas(key) ? snapOpts()[key] : fallback);
             const viewingPunct = els.postBatchViewingPunctModeSelect
                 ? normalizeViewingCleanMode(els.postBatchViewingPunctModeSelect.value, 'clear')
-                : 'clear';
+                : normalizeViewingCleanMode(snapVal('postBatchViewingPunctMode', 'clear'), 'clear');
             const viewingInterj = els.postBatchInterjectionModeSelect
                 ? normalizeViewingCleanMode(els.postBatchInterjectionModeSelect.value, 'clear')
-                : 'clear';
+                : normalizeViewingCleanMode(snapVal('postBatchInterjectionMode', 'clear'), 'clear');
             const viewingOnomato = els.postBatchOnomatopoeiaModeSelect
                 ? normalizeViewingCleanMode(els.postBatchOnomatopoeiaModeSelect.value, 'clear')
-                : 'clear';
+                : normalizeViewingCleanMode(snapVal('postBatchOnomatopoeiaMode', 'clear'), 'clear');
             const assemble = savedOptionsApi.assembleSavedOptionsFromFields
                 || settingsNormApi.assembleSavedOptionsFromFields;
             if (!assemble) {
@@ -913,8 +1061,15 @@
                     engineBackend: readEngineBackendFromForm(),
                     engineInstallPath: engineInstallPathForSave(),
                     engineUrl: els.engineUrlInput?.value.trim() || 'http://127.0.0.1:8765',
-                    engineHfEndpoint: els.engineHfEndpointInput?.value?.trim() ?? 'https://hf-mirror.com',
-                    engineHfToken: els.engineHfTokenInput?.value?.trim() ?? '',
+                    // '' = official HF hub (valid); missing input must not force mirror.
+                    engineHfEndpoint: els.engineHfEndpointInput
+                        ? (els.engineHfEndpointInput.value?.trim() ?? '')
+                        : (snapHas('engineHfEndpoint')
+                            ? String(snapOpts().engineHfEndpoint ?? '')
+                            : 'https://hf-mirror.com'),
+                    engineHfToken: els.engineHfTokenInput
+                        ? (els.engineHfTokenInput.value?.trim() ?? '')
+                        : String(snapVal('engineHfToken', '') || ''),
                     proxyEnabled: !!els.proxyEnabledCheck?.checked,
                     proxyUrl: els.proxyUrlInput?.value?.trim() || '',
                     proxyBypass: els.proxyBypassInput?.value?.trim() || '',
@@ -938,33 +1093,47 @@
                             || els.transubStationModelInput
                         )?.value || '',
                     ).trim(),
-                    githubMirrorsText: els.githubMirrorsInput?.value ?? '',
-                    engineProfile: els.engineProfileSelect?.value || 'balanced',
-                    engineAsrModel: els.engineAsrModelSelect?.value || 'sensevoice-small',
+                    githubMirrorsText: els.githubMirrorsInput
+                        ? (els.githubMirrorsInput.value ?? '')
+                        : undefined,
+                    githubMirrorUrls: els.githubMirrorsInput
+                        ? undefined
+                        : (Array.isArray(snapOpts().githubMirrorUrls)
+                            ? snapOpts().githubMirrorUrls
+                            : undefined),
+                    engineProfile: els.engineProfileSelect?.value
+                        || snapVal('engineProfile', 'quality'),
+                    engineAsrModel: els.engineAsrModelSelect?.value
+                        || snapVal('engineAsrModel', 'qwen3-asr-1.7b-ja-anime-galgame'),
                     engineOpusMtModel: '',
-                    engineLlmMtModel: readLlmMtModelFromForm(),
+                    engineLlmMtModel: els.engineLlmMtModelSelect
+                        ? readLlmMtModelFromForm()
+                        : String(snapVal('engineLlmMtModel', '') || ''),
                     translateMode,
-                    engineVadModel: els.engineVadModelSelect?.value || 'fsmn-vad',
+                    engineVadModel: els.engineVadModelSelect?.value
+                        || snapVal('engineVadModel', 'firered-vad'),
                     engineAutoStart: els.engineAutoStartCheck ? !!els.engineAutoStartCheck.checked : true,
                     // TWAI path UI removed; keep snapshot so old twai configs are not wiped on save.
                     // Same for ffmpegPath / maxBatchSize (UI removed; whitelist keys stay for now).
                     installPath: els.installPathInput
                         ? (els.installPathInput.value.trim() || '')
                         : String(getSavedOptionsSnapshot()?.installPath || '').trim(),
-                    device: els.deviceSelect?.value || 'cuda',
+                    device: els.deviceSelect?.value || snapVal('device', 'cuda'),
                     task,
                     overwrite: !!els.overwriteCheck?.checked,
                     outputWriteTarget: els.outputWriteTargetCheck
                         ? !!els.outputWriteTargetCheck.checked
-                        : true,
+                        : (snapHas('outputWriteTarget') ? !!snapOpts().outputWriteTarget : true),
                     outputWriteSource: els.outputWriteSourceCheck
                         ? !!els.outputWriteSourceCheck.checked
-                        : true,
+                        : (snapHas('outputWriteSource') ? !!snapOpts().outputWriteSource : false),
                     targetSubtitleNaming: els.targetSubtitleNamingSelect?.value || 'media',
                     mergeBilingualSubtitles: !!els.mergeBilingualCheck?.checked,
                     insertSoftwareCredit: els.insertSoftwareCreditCheck
                         ? !!els.insertSoftwareCreditCheck.checked
-                        : true,
+                        : (snapHas('insertSoftwareCredit')
+                            ? !!snapOpts().insertSoftwareCredit
+                            : true),
                     dualLineOrder: readDualLineOrderFromForm(),
                     smartTranslate: !!els.smartTranslateCheck?.checked,
                     smartTranslateFaithfulTone: !!els.smartTranslateFaithfulCheck?.checked,
@@ -988,8 +1157,15 @@
                     smartTranslatePolishSampleLimitRaw: els.smartTranslatePolishLimitInput?.value,
                     jevDecisionMode: els.jevDecisionModeSelect?.value || 'auto',
                     jevDecisionEndpoint: els.jevDecisionEndpointInput?.value || 'local',
+                    jevDecisionWedgeProfile: els.jevDecisionWedgeProfileSelect?.value || 'full',
+                    jevDecisionConfPreset: els.jevDecisionConfPresetSelect?.value || 'custom',
                     jevDecisionMinConfidenceRaw: els.jevDecisionMinConfidenceInput?.value,
+                    jevScoreConcurrency: els.jevScoreConcurrencySelect?.value || '1',
                     asrSecondOpinion: els.asrSecondOpinionSelect?.value || 'auto',
+                    asrSecondOpinionModel: (() => {
+                        const raw = String(els.asrSecondOpinionModelSelect?.value || '').trim();
+                        return raw || 'auto';
+                    })(),
                     hyMtWindowLines: els.hyMtWindowLinesSelect?.value || 'auto',
                     sensevoiceRichTags: els.sensevoiceRichTagsSelect?.value || 'sidecar',
                     sensevoiceEmotionMtStyle: els.sensevoiceEmotionMtStyleSelect?.value || 'off',
@@ -1003,19 +1179,56 @@
                     filmBriefSampleMode: document.getElementById('reconstructBriefSampleModeSelect')?.value
                         || els.reconstructBriefSampleModeSelect?.value,
                     advancedEntitled: getAdvancedEntitled(),
-                    filmAudioEnhance: (() => {
-                        if (els.filmAudioEnhanceCheck) {
-                            return !!els.filmAudioEnhanceCheck.checked;
+                    filmAudioEnhanceMode: (() => {
+                        const raw = els.filmAudioEnhanceModeSelect?.value
+                            ?? getSavedOptionsSnapshot()?.filmAudioEnhanceMode;
+                        try {
+                            const {
+                                normalizeFilmAudioEnhanceMode,
+                            } = require('./settings-options-normalize-core');
+                            return normalizeFilmAudioEnhanceMode(raw, {
+                                filmAudioEnhance: getSavedOptionsSnapshot()?.filmAudioEnhance,
+                            });
+                        } catch {
+                            const m = String(raw || '').trim().toLowerCase();
+                            if (m === 'on' || m === 'auto' || m === 'off') return m;
+                            return getSavedOptionsSnapshot()?.filmAudioEnhance ? 'on' : 'off';
                         }
+                    })(),
+                    filmAudioEnhance: (() => {
+                        const mode = String(els.filmAudioEnhanceModeSelect?.value || '').trim().toLowerCase();
+                        if (mode === 'on') return true;
+                        if (mode === 'auto' || mode === 'off') return false;
                         return !!getSavedOptionsSnapshot()?.filmAudioEnhance;
                     })(),
+                    filmSeparatorBackend: (() => {
+                        const liveSep = typeof document !== 'undefined'
+                            ? document.getElementById('filmSeparatorBackendSelect')
+                            : null;
+                        if (liveSep && els.filmSeparatorBackendSelect !== liveSep) {
+                            els.filmSeparatorBackendSelect = liveSep;
+                        }
+                        const raw = els.filmSeparatorBackendSelect?.value
+                            || getSavedOptionsSnapshot()?.filmSeparatorBackend
+                            || 'demucs';
+                        try {
+                            const { normalizeFilmSeparatorBackend } = require('./settings-options-normalize-core');
+                            return normalizeFilmSeparatorBackend(raw);
+                        } catch {
+                            return String(raw || 'demucs').trim() || 'demucs';
+                        }
+                    })(),
                     enhanceForVadOnly: (() => {
-                        if (els.filmAudioEnhanceCheck && els.enhanceForVadOnlyCheck) {
-                            return !!els.filmAudioEnhanceCheck.checked
-                                && !!els.enhanceForVadOnlyCheck.checked;
+                        const mode = String(els.filmAudioEnhanceModeSelect?.value || '').trim().toLowerCase();
+                        const allows = mode === 'on' || mode === 'auto';
+                        if (els.filmAudioEnhanceModeSelect && els.enhanceForVadOnlyCheck) {
+                            return allows && !!els.enhanceForVadOnlyCheck.checked;
                         }
                         const snap = getSavedOptionsSnapshot();
-                        return !!snap?.filmAudioEnhance && !!snap?.enhanceForVadOnly;
+                        const snapMode = String(snap?.filmAudioEnhanceMode || '').trim().toLowerCase();
+                        const snapAllows = snapMode === 'on' || snapMode === 'auto'
+                            || (!snapMode && !!snap?.filmAudioEnhance);
+                        return snapAllows && !!snap?.enhanceForVadOnly;
                     })(),
                     filmVadPreset: !!els.filmVadPresetCheck?.checked,
                     filmVadThresholdRaw: els.filmVadThresholdInput?.value,
@@ -1106,7 +1319,9 @@
                     })(),
                     beamSize: Number(els.beamSizeInput?.value) || 5,
                     vadEnabled: els.vadEnabledCheck ? !!els.vadEnabledCheck.checked : true,
-                    vadSensitive: !!els.vadSensitiveCheck?.checked,
+                    vadSensitive: els.vadSensitiveCheck
+                        ? !!els.vadSensitiveCheck.checked
+                        : !!snapVal('vadSensitive', false),
                     vadThreshold: els.vadThresholdInput?.value,
                     vadMinSpeechDurationMs: els.vadMinSpeechDurationInput?.value,
                     vadMinSilenceDurationMs: els.vadMinSilenceDurationInput?.value,
@@ -1151,6 +1366,25 @@
                     })(),
                     audioLightDenoise: !!els.audioLightDenoiseCheck?.checked,
                     perfProfile: els.perfProfileSelect?.value || 'quality',
+                    // Lazy settings DOM: never hard-default to hf when snapshot already has llamacpp.
+                    qwenAsrRuntime: (() => {
+                        const live = typeof document !== 'undefined'
+                            ? document.getElementById('qwenAsrRuntimeSelect')
+                            : null;
+                        if (live && els.qwenAsrRuntimeSelect !== live) {
+                            els.qwenAsrRuntimeSelect = live;
+                        }
+                        const el = live || els.qwenAsrRuntimeSelect;
+                        if (el && (typeof el.isConnected !== 'boolean' || el.isConnected)) {
+                            return el.value || 'hf';
+                        }
+                        const snap = getSavedOptionsSnapshot();
+                        if (snap && Object.prototype.hasOwnProperty.call(snap, 'qwenAsrRuntime')) {
+                            return snap.qwenAsrRuntime || 'hf';
+                        }
+                        return 'hf';
+                    })(),
+                    qwenAsrFallbackHf: true,
                     qwenAsrBatchMode: els.qwenAsrBatchModeSelect?.value || 'auto',
                     twaiLegacy: readTwaiLegacyOptionsFromSnapshot(),
                     hallucinationSilenceThresholdRaw: els.hallucinationSilenceInput?.value,
@@ -1176,6 +1410,7 @@
                         || window.TransubI18n?.getLocale?.()
                         || 'zh-Hans',
                     autoUpdateCheckInterval: els.autoUpdateCheckIntervalSelect?.value,
+                    tdpAutoCheckInterval: els.tdpAutoCheckIntervalSelect?.value,
                     activePresetId: getActiveParamsPresetId(),
                     activeComboPlanId: getActiveComboPlanId(),
                     mtUseForm: !!getMtUseFormState(),
@@ -1221,6 +1456,7 @@
             applyOptionsToForm,
             buildSavedOptionsFromForm,
             syncOutputTrackNamingUi,
+            syncAsrSecondOpinionModelUi,
         };
     }
 

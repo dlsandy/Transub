@@ -100,6 +100,7 @@ src/js/advanced-smart-translate-core.js
 src/js/smart-translate-verify-core.js
 src/js/smart-translate-address-core.js
 src/js/hy-mt2-30b-heretic-catalog-core.js
+src/js/mt-opaque-strings.impl.js
 tools/advanced-module-entry.js
 tests/advanced-context-reconstruct.test.js
 tests/advanced-film-reconstruct.test.js

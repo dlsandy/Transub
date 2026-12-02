@@ -1,0 +1,44 @@
+{
+  "id": "yue-smart-bal",
+  "version": 3,
+  "group": "zh",
+  "name": "粤语 · 混合 · 均衡",
+  "description": "粤语：Qwen3-ASR 粤语 听写+ 混合翻译（Hy-MT2 7B 句级翻译，Huihui Qwen3 8B 剧情贴合润色）硬件档：均衡 · 8–12GB 显存。需 Pro。",
+  "language": "yue",
+  "subtitleTargetLang": "zh-Hans",
+  "translateMode": "smart",
+  "requiresPro": true,
+  "official": true,
+  "featured": false,
+  "hardware": {
+    "tier": "balanced",
+    "preferCuda": true,
+    "minVramGb": 8,
+    "minSystemRamGb": 16,
+    "label": "均衡 · 8–12GB 显存"
+  },
+  "models": [
+    "qwen3-asr-1.7b",
+    "firered-vad",
+    "qwen3-forced-aligner-0.6b",
+    "hy-mt2-7b",
+    "qwen3-8b-abliterated"
+  ],
+  "options": {
+    "language": "yue",
+    "subtitleTargetLang": "zh-Hans",
+    "device": "cuda",
+    "engineAsrModel": "qwen3-asr-1.7b",
+    "engineVadModel": "firered-vad",
+    "contentProfile": "film",
+    "translateMode": "smart",
+    "engineLlmMtModel": "hy-mt2-7b",
+    "engineProfile": "balanced",
+    "activePresetId": "zh-yue-qwen3",
+    "vadEnabled": true,
+    "timingAlign": true,
+    "timingAlignModel": "qwen3-forced-aligner-0.6b",
+    "vadMaxSingleSegmentMs": 7500,
+    "smartTranslateModelId": "qwen3-8b-abliterated"
+  }
+}

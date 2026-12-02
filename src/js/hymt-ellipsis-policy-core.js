@@ -2,7 +2,7 @@
  * Hy-MT2 ellipsis / filler slot policy (pure).
  * - Pure moan/breath/onomatopoeia → delete cue pair
  * - Pure discourse → delete unless context-bridge value (then recover if ZH is …)
- * - Lexical JA with ZH … → recover (never ship …)
+ * - Lexical JA with ZH … → recover when det-fill/LLM can; unrecovered substantive may ship「…」
  */
 (function (global, factory) {
     const api = factory();
@@ -48,7 +48,24 @@
 
     /** Known ASR mora scraps — win over lexical-looking leftovers. */
     function isKnownAsrMoraScrapJa(b) {
-        return /(?:あきまっ|いきまっ|イキまっ|いきそっ|イキそっ|まきもち|はひもつ|はひぃも|あたんつ|あやふぅ|あやま|ちょこまね|ちゅきら|やれよし|うごち|あーめ|あきゅ[っツん]?|よぶして|むちぇ|ゆほっち|ひょひょ|ぷぁんぷ|らふらふ|わふわふ|おずおず|おきおき|おどおど|ごじゃす|そんよぉ|まひゅまひゅ|スカイネル|みさみさ|かかかた|おまじかし|しょれらしゃ|もちゅくし|テストせしろ|ずうごご|しゅるかし|じゃにゅよ|しょしょ|こひこひこ|れーちんば|ひぐぐっ|ひぐひぐっ|ごぷごぷ|うしゅう|おらひだ|やふやふ|ひたひた|らぁらぁ|なんなさなさな|ちまく|ひりょかさい)/.test(b);
+        return /(?:あきまっ|いきまっ|イキまっ|いきそっ|イキそっ|まきもち|はひもつ|はひぃも|あたんつ|あやふぅ|あやま|ちょこまね|ちゅきら|やれよし|うごち|あーめ|あきゅ[っツん]?|よぶして|むちぇ|ゆほっち|ひょひょ|ぷぁんぷ|らふらふ|わふわふ|おずおず|おきおき|おどおど|ごじゃす|そんよぉ|まひゅまひゅ|スカイネル|みさみさ|かかかた|おまじかし|しょれらしゃ|もちゅくし|テストせしろ|ずうごご|しゅるかし|じゃにゅよ|しょしょ|こひこひこ|れーちんば|ひぐっ|ひぐぐっ|ひぐひぐっ|ごぷごぷ|うしゅう|おらひだ|やふやふ|ひたひた|らぁらぁ|なんなさなさな|ちまく|ひりょかさい|にへんた|とまんな|ふにゃふにゃ|ごいごい|わふっわら|ゅひゅひゅ|しょこし|かまひん|たまひちゃ|ななななが|まーなって|サッコちん|ごひょんごひょ|くびつけ|しゅきゅしゅきゅ|ぱのした|ちてぱさい|なにでおり|今日ちぇ)/.test(b);
+    }
+
+    /**
+     * Elongated-mora SFX redup (ぺーぺー / べーべーべー) — ー pads length so softBare
+     * used to look 「substantive」and ship perpetual「…」(FNS-273 shelf).
+     */
+    function isElongatedMoraSfxRedupJa(text) {
+        const compact = String(text || '')
+            .replace(/[\s　、，,]+/g, '')
+            .replace(/[。．.!！?？…·.•\-—_~～・♡♥❤♪☆★]+/g, '');
+        if (!compact || compact.length < 4) return false;
+        if (/[一-龥ぁ-んァ-ン]{3,}/u.test(compact.replace(/[ー〜～っッ]/g, ''))) return false;
+        // Same mora + ー repeated (ぺーぺー / べーべー、べーべー)
+        if (/^(?:([ぁ-んァ-ン])ー{1,3})\1ー{1,3}(?:\1ー{1,3})*$/u.test(compact)) return true;
+        // Triple+ elongated single mora (ぺーぺーぺー)
+        if (/^([ぁ-んァ-ン])ー{1,3}(?:\1ー{1,3}){2,}$/u.test(compact)) return true;
+        return false;
     }
 
     /**
@@ -56,20 +73,31 @@
      * count as substantive (≥4 kana) and ship as bare「…」forever.
      */
     function isLikelyShortKanaMashJa(text) {
+        if (isElongatedMoraSfxRedupJa(text)) return true;
         const softBare = String(text || '')
             .replace(/[\s　]+/g, '')
             .replace(/[。．.!！?？…·.•\-—_~～、，,・♡♥❤♪☆★]+/g, '');
-        if (softBare.length < 4 || softBare.length > 6) return false;
-        if (!/^[ぁ-んー]+$/u.test(softBare)) return false;
-        if (isKnownAsrMoraScrapJa(softBare)) return true;
-        if (/(?:です|ます|だよ|だね|たい|ない|から|けど|ので|ですか|ましょう|こんにちは|ありがとう|りがとう)/u.test(softBare)) {
+        // Count without long-vowel marks — ぺーぺー is 2 mora soup, not length-4 dialogue.
+        const moraBare = softBare.replace(/[ー〜～]/g, '');
+        // Include 2–3 mora soup (was ≥4 only) — those used to soft_keep as perpetual「…」.
+        if (moraBare.length < 2 || moraBare.length > 6) return false;
+        if (!/^[ぁ-んァ-ンー〜～]+$/u.test(softBare)) return false;
+        if (isKnownAsrMoraScrapJa(softBare) || isKnownAsrMoraScrapJa(moraBare)) return true;
+        // Whole-cue morphology / anchors — not mash (bare たい/ない alone still mash when ≤3
+        // unless listed as known fillable below).
+        if (moraBare.length >= 4
+            && /(?:です|ます|だよ|だね|たい|ない|から|けど|ので|ですか|ましょう|こんにちは|ありがとう|りがとう|もうすぐ|ちがう|違う|そこ|ここ|もう|かな)/u.test(softBare)) {
             return false;
         }
-        if (hasLexicalDialogueAnchorJa(softBare)) return false;
-        // Known fillable redup / trunc — not mash
-        if (/^(?:どこどこ|そんなそんな|みくみく|ふるふる|いぐいぐ|ちょいちょい|こんにち|りがとう|そだよ)$/u.test(softBare)) {
+        if (hasLexicalDialogueAnchorJa(softBare) || hasLexicalDialogueAnchorJa(moraBare)) return false;
+        // Known fillable redup / trunc / short dialogue — not mash
+        if (/^(?:どこどこ|そんなそんな|みくみく|ふるふる|いぐいぐ|ちょいちょい|こんにち|りがとう|そだよ|もうすぐ|ちがう|そこ|ここ|そも|こんにゃく|たい|好き|すき|だめ|ダメ|なに|何|いや|やめ|こい|来い|ママ|パパ|あなた|あんた|へー+|ふーん+|へぇ+|ふぅん+|バイバイ|ばいばい|たぶん|ティッシュ)$/u.test(moraBare)
+            || /^(?:どこどこ|そんなそんな|みくみく|ふるふる|いぐいぐ|ちょいちょい|こんにち|りがとう|そだよ|もうすぐ|ちがう|そこ|ここ|そも|こんにゃく|たい|好き|すき|だめ|ダメ|なに|何|いや|やめ|こい|来い|ママ|パパ|あなた|あんた|へー+|ふーん+|へぇ+|ふぅん+|バイバイ|ばいばい|たぶん|ティッシュ)[ー〜～]*$/u.test(softBare)
+            || /あなた|あんた|お前|奥さん|ぱい/.test(softBare)) {
             return false;
         }
+        // ≤3 mora with no known fillable stem → mash / scrap
+        if (moraBare.length <= 3) return true;
         return true;
     }
 
@@ -82,8 +110,17 @@
             .replace(/[。．.!！?？…·.•\-—_~～、，,・♡♥❤♪☆★]+/g, '');
         if (!softBare || softBare.length > 14) return false;
         if (/[一-龥]/.test(softBare)) return false;
+        // Lone te-crumbs / desu scraps — check before lexical anchors (ます/です substrings)
+        if (/^(?:たって|のって|して|げます|います|すです|ですよ|とですよ|とです|なせです|ずですよ|くびつけです)$/u.test(softBare)) {
+            return true;
+        }
         if (hasLexicalDialogueAnchorJa(bareJa(t))) return false;
         if (/(?:です|ます|だよ|だね|たい|ない|から|けど)/u.test(softBare)) return false;
+        // Short real dialogue / names — never treat as stutter scrap
+        if (/^(?:もうすぐ|ちがう|違う|そこ|ここ|もう|かな|とか|そんな|よそ|けち|ほんと|よし|おい|ダメ+|だめ+)$/u.test(softBare)) {
+            return false;
+        }
+        if (/^[ァ-ヴー]{2,8}$/u.test(softBare)) return false; // ユウジ etc.
         // Pure elongated vowels / っ stutter
         if (/^[ぁあゃゅょぅぇぉっッンんー]+$/u.test(softBare)) return true;
         if (/^(?:っ[…·.\s]*){2,}/u.test(t) && softBare.length <= 14) return true;
@@ -91,10 +128,10 @@
         if (/^(?:めっ|ごっ|やっ|やぁ|やぁ|ひゅい|ふにゃ|らら|はらぁ|みふ|ごく|ぐぅ|ひゃら|あめ){1,4}$/u.test(softBare)) {
             return true;
         }
-        // めっ、めっ / ごっ、ごっ / ゆう、ゆう / やぁぁ…や
-        if (/^(?:([ぁ-んァ-ン]{1,3})[っッ]?[、,，…·.\s]*){1,4}\1?[っッ]?$/u.test(t)
+        // めっ、めっ / ごっ、ごっ — require っ in the token (avoid bare そこ/ちがう)
+        if (/^(?:([ぁ-んァ-ン]{1,3})っ[、,，…·.\s]*){1,4}\1?っ?$/u.test(t)
             && softBare.length <= 10
-            && !/(?:なに|どこ|それ|これ|あれ|うん|はい)/u.test(softBare)) {
+            && !/(?:なに|どこ|それ|これ|あれ|うん|はい|そこ|ここ|ちが)/u.test(softBare)) {
             return true;
         }
         return false;
@@ -109,7 +146,7 @@
         // やめ covers やめて / やめやめ / やめろ — after moan-strip leftover 「やめやめ」
         // is length 4 and must not fall through moan-dominated ASR-debris delete.
         // Avoid bare して/はい/すご — they false-hit scraps (はいし / そうて) and lone te-crumbs.
-        return /(?:イク|イッ|イく|い[くク]|あげて|やめ|こと|さま|なんで|ひゃんで|なに|何|好き|気持ち|きもち|エッチ|ちょっと|ダメ|だめ|みたい|こっち[へにをは]?|しちゃ|ぐしょ|リラックス|でしょ|なんか|それは|もちろん|いける|ごめん|マジ|どう|先生|せんせ|かなり|ください|ます|です|した|してくださ|してくれ|してよ|すご[いうー～イ]?|スゴ[イい]?|よかった|あったか[いい]|温か[いい]|暖かか|セクシー|ブラジャー|スパイシー|楽しみ|最高|知った|いやらし|ほれ|けど|でも|だって|じゃあ|素敵|恥ずかし|はずかし|どうかし|あげます|服)/.test(b)
+        return /(?:イク|イッ|イく|い[くク]|あげて|やめ|こと|さま|なんで|ひゃんで|なに|何|好き|気持ち|きもち|エッチ|ちょっと|ダメ|だめ|みたい|こっち[へにをは]?|しちゃ|ぐしょ|リラックス|でしょ|なんか|それは|もちろん|いける|ごめん|マジ|どう|先生|せんせ|かなり|ください|ます|です|した|してくださ|してくれ|してよ|すご[いうー～イ]?|スゴ[イい]?|よかった|あったか[いい]|温か[いい]|暖かか|セクシー|ブラジャー|スパイシー|楽しみ|最高|知った|いやらし|ほれ|けど|でも|だって|じゃあ|素敵|恥ずかし|はずかし|どうかし|あげます|服|もうすぐ|ちがう|違う|そこ|ここ|ほんと|本当|すみませ|すみません|あなた|あんた|お前|きみ|奥さん|ぱい|おっぱい)/.test(b)
             || /(?:^|[^ぁ-んァ-ン一-龥])はい(?:$|[^ぁ-んァ-ン一-龥])/.test(b)
             || /(?:^|[^ぁ-んァ-ン一-龥])そう(?:$|[^ぁ-んァ-ン一-龥])/.test(b)
             || /[ぁ-んァ-ン一-龥a-zA-Z]{1,8}ちゃん/.test(b);
@@ -198,8 +235,28 @@
         // Include ちゅくちゅく / ちゅくっ (wet suck), not bare ちゅく inside dialogue.
         if (/^(?:ちゅ[ー〜～っッく]*|んちゅ|じゅる*|ぬぷ*|くちゅ+|ちゅくっ)+$/u.test(b)) return true;
         if (/^(?:ちゅく){2,}[っッ]?$/u.test(b)) return true;
+        // Wet suck / climax / cheer redups that otherwise soft-keep perpetual「…」
+        {
+            const compactWet = t.replace(/[\s　、，,]+/g, '');
+            if (/^(?:くちゅ){2,}[くっちゅッっー〜～…\.]*$/u.test(compactWet)) return true;
+            if (/^(?:いぐ[っッ]?){2,}[いぐっッー〜～!！…\.]*$/u.test(compactWet)) return true;
+            if (/^(?:かい){3,}[かいー〜～っッ!！…\.]*$/u.test(compactWet)) return true;
+        }
         // Wet swallow / gulp SFX (ごくごく / ゴクゴク) — delete blank ZH, never ship「…」
         if (/^(?:ごく|ゴク){2,}[ごくゴクっッんン…·.\s]*$/u.test(b) || /^(?:ごく|ゴク){2,}[ごくゴクっッんン…·.\s]*$/u.test(String(text || '').replace(/[\s　]+/g, ''))) return true;
+        // Sob / hiccup SFX (ひぐっ / ひぐひぐっ) — ADN soft-AV cry beats
+        {
+            const compact = t.replace(/[\s　、，,]+/g, '');
+            if (/^(?:ひぐっ?|ひぐ){2,}[あぁあうっッんンひぐ…·.\s]*$/u.test(compact)) return true;
+            if (/^(?:ひぐっ?[、,，]?\s*){2,}/u.test(t) && !/[一-龥]/.test(t)) return true;
+            // Soft-AV breath / mush redup (ふにゃ / ごい / ゅひゅ / とまんな)
+            if (/^(?:ふにゃ){2,}ふ?$/u.test(compact)) return true;
+            if (/^(?:ごい){3,}$/u.test(compact)) return true;
+            if (/^(?:ゅ?ひゅ){3,}$/u.test(compact)) return true;
+            if (/^(?:とまんな[、,，]?\s*){2,}/u.test(t)) return true;
+            if (/^(?:にへんた[ー〜～]*[、,，…·.\s]*){1,3}$/u.test(t)) return true;
+            if (/^(?:しゅきゅ){2,}しゅきゅ?$/u.test(compact)) return true;
+        }
         // Cough / startle / chew scraps (こほっ / げほっ / ごほん / あわっ / あぐあぐ / あやぁ)
         {
             const compact = t.replace(/[\s　、，,]+/g, '');
@@ -242,6 +299,21 @@
             if (/^(?:あたん|あた[、,]?\s*あたん|あめちもち|もひこぉ|くったぁ|やっはひっ|こえらす|あきもん|ときのん|らめすがい|はげーん|じゅぶっ|らぬなちゅた|おらたん|あきんてー|またはっ|そらー|ビンター|うでうで|あぶそっ|うさじっぱい|メホラ|こんじょま|なんこ|めぐめぐり|ちぇっち|ひんせー|ええもー|あやあや)[っッー〜～…\.]*$/u.test(compact)) {
                 return true;
             }
+            // Soft-AV ASR mora crumbs (JQJ-class) left as perpetual「…」— delete, never soft_keep
+            if (/^(?:きこれ|たた+|ソオチ|ふけろ|ジョー|とだ|りゅ[ー〜～]*|ぷは+|ぶい|つば|たら|ち[、,]?\s*ちぇ|しょ|うしゅ|ったぁ?|ゃい|たか|おかひ|きゅ+|きゃあ+|ぎゃあ+)[っッー〜～…\.]*$/u.test(compact)) {
+                return true;
+            }
+            // Soft-AV ASR crumbs (ROE-class: な、な / すぅ / ぶお / はみゅ / ぐぐぐっ…)
+            if (/^(?:な[、,]?\s*な|ちゃう|すぅ+|ちぇ|ぶお|ごき|ふと|ずる|ちょ[、,]?\s*ぷ|まで|ぐと|きおち|はみゅ|たけ|りょ|ぐ+あっ?|あぐっ?)[っッー〜～!！…\.]*$/u.test(compact)) {
+                return true;
+            }
+            if (/^(?:ぐ){2,}[ぐっあグァッ!！…\.]*$/u.test(compact) && compact.length <= 16) return true;
+            // Soft-AV ASR crumbs (JUR-950-class)
+            if (/^(?:ほら+う+|こだ|こたぁ?|なた|ナタ|し[、,]?\s*こ|こうか|こかぁ+|おま|かいよ|おなた|らそう|こく|そら|ドラ|コガ|じぃ+|やま|かい|か[、,]?\s*か)[っッー〜～!！…\.]*$/u.test(compact)) {
+                return true;
+            }
+            // Trailing desu crumbs (いです / よりです) — not recover-able dialogue
+            if (/^(?:い|す|より|と|が|は|も)です$/u.test(compact)) return true;
             // Soft-AV phonetic mash (NIMA-085 shelf: ちくりゅ / はひんち / はちぇー / あさりこ)
             if (/^(?:ちくりゅ[んンぅう]*|はひんち|おっとら|あらかひ|はちぇー?|あさりこ|みすひん|はぁー?ま)[っッー〜～!！…\.]*$/u.test(compact)) {
                 return true;
@@ -410,6 +482,16 @@
         if (!raw) return true;
         const b = bareJa(raw);
         if (!b) return true;
+        if (isElongatedMoraSfxRedupJa(raw)) return true;
+        // Wet/oral SFX stubs Whisper often blanks as「…」(すしゅ、すしゅる)
+        {
+            const compact = raw.replace(/[\s　、，,]+/g, '');
+            if (/^(?:すしゅ|しゅる|ちゅぷ|じゅぽ){1,4}(?:る)?[?？っッー〜～…\.]*$/u.test(compact)
+                && compact.length <= 14
+                && !/[一-龥]/.test(compact)) {
+                return true;
+            }
+        }
 
         // Redup ASR scraps before lexical-anchor short-circuit
         {
@@ -452,12 +534,57 @@
         }
         // Soft-AV phonetic mash / cough-moan scraps (MILK よぶして / テストせしろ / むちぇ)
         if (/よぶして|テストせしろ|むちぇ|とらにいき|おしあろ|ごしゅるる|一本本を読み/.test(b) && b.length <= 40) return true;
+        // Kanji stub + mashed trailing kana (羽根だしぇ / 気もちぇ) — not real morphology.
+        if (
+            b.length <= 12
+            && /^[一-龥々]{1,3}[ぁ-んァ-ンー〜～っッ]{2,8}$/u.test(b)
+            && !/(?:です|ます|だよ|だね|たい|ない|から|けど|ください|ござい|おはよう|ありがとう|こんにちは|お願い|気持ち|きもち)/u.test(b)
+            && !hasLexicalDialogueAnchorJa(b)
+            && /(?:[しじぢち][ぇェ]|[だで]しぇ|[もむ]ちぇ|[ぶぷ]しぇ|[きく]ゃ|[っッ]?しぇ)$/u.test(b)
+        ) {
+            return true;
+        }
+        // Soft-AV honorific mash (首りゃす / Xりゃす) — not おっしゃいます dialogue.
+        if (
+            b.length <= 8
+            && /^[一-龥々]{1,2}りゃ[すすズず]+$/u.test(b)
+            && !/(?:です|ます|ござい)/u.test(b)
+        ) {
+            return true;
+        }
         // Soft-AV mora mash leftovers (NIMA-085) — delete, never ship「…」
         if (
             b.length <= 16
             && !/[一-龥々]/.test(b)
             && /^(?:ちくりゅ[んンぅう]*|はひんち|おっとら|あらかひ|はちぇー?|あさりこ|みすひん|はぁー?ま)[っッー〜～!！]*$/u.test(b)
         ) {
+            return true;
+        }
+        // JQJ-class short ASR crumbs (きこれ / ぷは / ソオチ…)
+        if (
+            b.length <= 8
+            && !/[一-龥々]/.test(b)
+            && /^(?:きこれ|たた+|ソオチ|ふけろ|ジョー|とだ|りゅ[ー〜～]*|ぷは+|ぶい|つば|たら|ちちぇ|しょ|うしゅ|ったぁ?|ゃい|たか|おかひ|きゅ+|きゃあ+)$/u.test(b)
+        ) {
+            return true;
+        }
+        // ROE-class short ASR crumbs
+        if (
+            b.length <= 8
+            && !/[一-龥々]/.test(b)
+            && /^(?:なな|ちゃう|すぅ+|ちぇ|ぶお|ごき|ふと|ずる|ちょぷ|まで|ぐと|きおち|はみゅ|たけ|りょ)$/u.test(b)
+        ) {
+            return true;
+        }
+        // JUR-950-class short ASR crumbs
+        if (
+            b.length <= 8
+            && !/[一-龥々]/.test(b)
+            && /^(?:ほらう+|こだ|こたぁ?|なた|ナタ|しこ|こうか|こかぁ+|おま|かいよ|おなた|らそう|こく|そら|ドラ|コガ|じぃ+|やま|かい|かか|なじだよ)$/u.test(b)
+        ) {
+            return true;
+        }
+        if (/^(?:ぐ){2,}/u.test(b) && b.length <= 14 && !/[一-龥]/.test(b) && /[ぐっあ]/.test(b)) {
             return true;
         }
         {
@@ -523,7 +650,7 @@
         if (isKnownAsrMoraScrapJa(bareJa(t)) || isKnownAsrMoraScrapJa(t.replace(/[\s　、，,]+/g, ''))) {
             return false;
         }
-        if (isLikelyShortKanaMashJa(t)) return false;
+        if (isElongatedMoraSfxRedupJa(t) || isLikelyShortKanaMashJa(t)) return false;
         if (isLikelyMoanStutterScrapJa(t)) return false;
         if (fluency?.shouldPreserveSubstantiveDialogueCue?.(null, t)) return true;
         // Moan-wrapped lexical anchors (はぁ そう んんっ / ああ すご) stay substantive.
@@ -549,6 +676,17 @@
         const softBare = t
             .replace(/[\s　]+/g, '')
             .replace(/[。．.!！?？…·.•\-—_~～、，,・♡♥❤♪☆★]+/g, '');
+        // Lone body-part kanji (指/手/腰) — soft-AV oral deixis, keep/recover.
+        if (/^(?:指|手|足|腰|胸|口|目|耳|鼻|肩|脚|膝|腕|腿|背|舌)$/u.test(softBare)) {
+            return true;
+        }
+        // Other lone kanji crumb (見) — not dialogue; needs ≥2 kanji or kana companion.
+        {
+            const kanjiOnly = softBare.replace(/[ぁ-んァ-ンー々]/g, '');
+            if (/^[一-龥]$/u.test(softBare) || (/^[一-龥]$/u.test(kanjiOnly) && softBare.length <= 2)) {
+                return false;
+            }
+        }
         if (/[一-龥々]/.test(softBare)) return true;
         // Katakana loans OK (アイス); reject pure mash already caught as debris above.
         if (/[ァ-ヴー]{2,}/.test(softBare) && hasLexicalDialogueAnchorJa(bareJa(t))) return true;
@@ -643,11 +781,14 @@
             }
         }
         if (/^(?:なに|何|なんで|なぜ|どうして)/.test(b)) return true;
-        if (/^(?:ねえ+|ねぇ+|おい|ほら|ちょっと)/.test(b)) return true;
         if (/^(?:でも|だって|じゃあ|それで|つまり)/.test(b)) return true;
         if (/^(?:すご[いうー～ー]*|やば+|最高)/.test(b)) return true;
         const prevSub = isSubstantiveJa(prevJa);
         const nextSub = isSubstantiveJa(nextJa);
+        // Vocatives / soft call-outs: need at least one real neighbor (soft-AV clears isolates).
+        if (/^(?:ねえ+|ねぇ+|おい|ほら|ちょっと)/.test(b)) {
+            return prevSub || nextSub;
+        }
         // うん/はい: require BOTH dialogue neighbors; prefer ≤2s when timing exists.
         if (/^(?:はい+|うん+|ううん+)$/u.test(b)) {
             if (!(prevSub && nextSub)) return false;
@@ -797,12 +938,19 @@
             ) {
                 return { action: 'delete', reason: 'asr_crumb' };
             }
-            // Honorific / predicate scraps alone (します / さん / ですけど) — no recoverable surface.
+            // Honorific / predicate scraps alone (します / さん / ですけど / いです) — no recoverable surface.
             if (
                 !hasContextBridgeValue(ja, ctx.prevJa, ctx.nextJa)
-                && /^(?:します|しました|さん|ちゃん|くん|ですけど|ですけ|方です|はいって|うんから|からぁ)[ー〜～っッ…\.]*$/u.test(softBare)
+                && /^(?:[ー〜～]*)?(?:します|しました|さん|ちゃん|くん|ですけど|ですけ|方です|はいって|うんから|からぁ|たって|のって|げます|います|すです|とですよ|とです|いです|よりです|がです|はです|なせです|くびつけです|ずですよ)[ー〜～っッ…\.]*$/u.test(softBare)
             ) {
                 return { action: 'delete', reason: 'asr_crumb' };
+            }
+            // そのたて redup — ASR debris, never soft-keep「…」
+            if (
+                !hasContextBridgeValue(ja, ctx.prevJa, ctx.nextJa)
+                && /^(?:そのたて[、,，]?\s*){2,}/u.test(String(ja || '').replace(/[\s　]+/g, ' ').trim())
+            ) {
+                return { action: 'delete', reason: 'asr_scrap' };
             }
             // Lone thud / scrap katakana (ガタ / はちはち) and ASR mash (ほんせぇ)
             if (
@@ -823,14 +971,33 @@
                 && !/^(?:ママ|パパ|そこ|ここ|なに|何|だめ|ダメ)$/u.test(softBare)
             ) {
                 // Stock 嗯/好的 must not resurrect isolated bare うん/はい (no bridge).
+                // Reaction JA (へー→诶 / ふーん→哦) are legitimate short fills even if ZH is filler-class.
                 const fill = deterministicEllipsisFill(ja, ctx.targetOpts || {});
+                const reactionJa = /^(?:へー+|ふーん+|へぇ+|ふぅん+)[っッ]*$/u.test(softBare);
                 if (
                     fill
                     && fill !== '…'
                     && !isBareUnHaiJa(ja)
-                    && !isFillerOnlyDetFillZh(fill)
+                    && (reactionJa || !isFillerOnlyDetFillZh(fill))
                 ) {
                     return { action: 'recover', reason: 'det_fill_short', fill };
+                }
+                if (
+                    isLikelyMoanStutterScrapJa(ja)
+                    || isLikelyShortKanaMashJa(ja)
+                    || isKnownAsrMoraScrapJa(bareJa(ja))
+                ) {
+                    return { action: 'delete', reason: 'asr_scrap' };
+                }
+                // ≤3 kana: never soft_keep perpetual「…」— det-fill already tried above.
+                // (Legacy soft_keep_blank left mass bare ellipsis when blank-MT could not invent ZH.)
+                if (
+                    softBare.length >= 2
+                    && softBare.length <= 3
+                    && !isBareUnHaiJa(ja)
+                    && !hasLexicalDialogueAnchorJa(softBare)
+                ) {
+                    return { action: 'delete', reason: 'asr_short_kana' };
                 }
                 if (
                     softBare.length >= 2
@@ -838,8 +1005,10 @@
                     && !isBreathNOnlyJa(ja)
                     && !isPureMoanOrSfxJa(ja)
                     && !isDeterministicAsrDebrisJa(ja)
+                    && hasLexicalDialogueAnchorJa(softBare)
                 ) {
-                    return { action: 'recover', reason: 'soft_keep_blank' };
+                    // Lexical short with no stock fill → LLM blank-retry (never soft_keep「…」).
+                    return { action: 'recover', reason: 'lexical_blank' };
                 }
                 return { action: 'delete', reason: 'asr_scrap' };
             }
@@ -863,8 +1032,9 @@
                     && !isDeterministicAsrDebrisJa(ja)
                 ) {
                     const soft = softBare || ja.replace(/[\s　]+/g, '').replace(/[。．.!！?？…·.•\-—_~～、，,・]+/g, '');
-                    if (soft.length >= 2) {
-                        return { action: 'recover', reason: 'soft_keep_blank' };
+                    // Anchored non-substantive → lexical LLM slot (never soft_keep「…」).
+                    if (soft.length >= 2 && hasLexicalDialogueAnchorJa(soft)) {
+                        return { action: 'recover', reason: 'lexical_blank' };
                     }
                 }
                 return { action: 'delete', reason: 'non_substantive_blank' };
@@ -942,7 +1112,7 @@
                 if (!isPureDiscourseJa(ja) && !loadFluency()?.isPureInterjectionJa?.(ja)) {
                     const fill = deterministicEllipsisFill(ja, ctx.targetOpts || {});
                     if (fill && fill !== '…') {
-                        return { action: 'recover', reason: 'det_fill_blank' };
+                        return { action: 'recover', reason: 'det_fill_blank', fill };
                     }
                     // Prefer recover over hard-delete when JA has ≥2 kana (cleaning over-blank).
                     // Exception: short kana mash → delete (never ship perpetual「…」).
@@ -955,14 +1125,27 @@
                     if (isLikelyMoanStutterScrapJa(ja)) {
                         return { action: 'delete', reason: 'moan_stutter_scrap' };
                     }
-                    if (softBare.length >= 2 && !isPureMoanOrSfxJa(ja) && !isDeterministicAsrDebrisJa(ja)) {
-                        return { action: 'recover', reason: 'soft_keep_blank' };
+                    if (
+                        softBare.length >= 2
+                        && !isPureMoanOrSfxJa(ja)
+                        && !isDeterministicAsrDebrisJa(ja)
+                        && hasLexicalDialogueAnchorJa(softBare)
+                    ) {
+                        // Prefer lexical_blank over soft_keep so blank-MT + postprocess keep/fill.
+                        return { action: 'recover', reason: 'lexical_blank' };
                     }
                 }
                 return { action: 'delete', reason: 'non_substantive_blank' };
             }
             if (isLikelyMoanStutterScrapJa(ja)) {
                 return { action: 'delete', reason: 'moan_stutter_scrap' };
+            }
+            // Lexical blank: attach det-fill when available so postprocess can apply without LLM.
+            {
+                const lexFill = deterministicEllipsisFill(ja, ctx.targetOpts || {});
+                if (lexFill && lexFill !== '…') {
+                    return { action: 'recover', reason: 'lexical_blank', fill: lexFill };
+                }
             }
             return { action: 'recover', reason: 'lexical_blank' };
         }
@@ -1027,7 +1210,7 @@
             [/^(?:努力です)$/u, '是努力'],
             // Truncated polite / food (JERA-055 class)
             [/りがとうございます/u, '谢谢'],
-            [/^(?:よろし)?ようございます$/u, '您好'],
+            [/^(?:あ[、,，]?\s*)?(?:よろし)?ようございま[すー〜～っッス]+$/u, '您好'],
             [/^(?:美味しいです)$/u, '好吃'],
             [/^(?:美味しかったです)$/u, '很好吃'],
             [/^(?:熱いです)(?:よ)?$/u, '好烫'],
@@ -1046,6 +1229,13 @@
             [/^(?:まっすぐ)$/u, '笔直'],
             [/^(?:ってか)$/u, '话说'],
             [/^(?:奥)[？?]*$/u, '里面'],
+            [/^(?:指)[ー〜～っッ…\.]*$/u, '手指'],
+            [/^(?:手)[ー〜～っッ…\.]*$/u, '手'],
+            [/^(?:そこ)[ー〜～っッ…\.]*$/u, '那里'],
+            [/^(?:そも)[ー〜～っッ…\.]*$/u, '就是那样'],
+            [/^(?:て)?(?:あなた|あんた)[ー〜～っッ…\.？?]*$/u, '你啊'],
+            [/^(?:奥さん)(?:また)+[ー〜～っッ…\.]*$/u, '夫人…又来了'],
+            [/^(?:ぱい)(?:、)?出る[ー〜～っッ…\.]*$/u, '要出来了'],
             [/^(?:気になっちゃいます)[？?]*$/u, '会在意吗'],
             [/^(?:全然素敵じゃないですよ)$/u, '一点也不棒啊'],
             [/^(?:藍)$/u, '蓝'],
@@ -1076,6 +1266,70 @@
             [/^(?:ないです)(?:よ)?[ー〜～っッ…\.]*$/u, '没有'],
             [/^(?:すいません|すみません)[ー〜～っッ…\.]*$/u, '抱歉'],
             [/^(?:おしまい|終わり)(?:です)?[ー〜～っッ…\.]*$/u, '结束了'],
+            [/^(?:今日|本日)はおしまい(?:です)?(?:よ)?[ー〜～っッ…\.]*$/u, '今天到此结束'],
+            [/^(?:おしまいだよ)[ー〜～っッ…\.]*$/u, '结束了哦'],
+            [/^だ[ー〜～ぁあ]+め[ー〜～っッ…\.]*$/u, '不行'],
+            [/^(?:もう)?出ちゃうの[？?ー〜～っッ…\.]*$/u, '要出来了'],
+            [/^(?:これだよ)[ー〜～っッ…\.]*$/u, '就是这个'],
+            [/^(?:延長だよ)[ー〜～っッ…\.]*$/u, '延长哦'],
+            [/^(?:お嬢様)[ー〜～っッ…\.]*$/u, '大小姐'],
+            [/^(?:変態じゃん|変態だね)[ー〜～っッ…\.]*$/u, '变态啊'],
+            [/^(?:や[ぁあ]{1,4}もう|やあもう)[ー〜～っッ…\.]*$/u, '啊不要了'],
+            [/^(?:そこいいの)[？?ー〜～っッ…\.]*$/u, '那里好舒服吗'],
+            [/^マジで気持[っち]?い[い]?[ー〜～っッ…\.]*$/u, '真的好舒服'],
+            [/^気持[っち]?い[い]?[ー〜～っッ…\.]*$/u, '好舒服'],
+            [/^(?:ずーっと|ずっと)キープだよ[ー〜～っッ…\.]*$/u, '一直保持哦'],
+            [/^(?:いや|いいえ)[、,，]\s*めちゃくちゃいいです(?:よ)?[。．.!！]*$/u, '不，超级好'],
+            [/^(?:そういうことです)(?:よ)?[。．.!！]*$/u, '就是这么回事'],
+            [/^(?:まだイケそうです|まだいけそうです)(?:よ)?[。．.!！]*$/u, '好像还能去'],
+            [/^(?:感じちゃったの)[？?]*$/u, '有感觉了吗'],
+            [/^(?:腰跳ねてる|腰が跳ねてる)[。．.!！]*$/u, '腰在抖'],
+            [/^(?:今のは上手|今の上手)[。．.!！]*$/u, '刚才那个很棒'],
+            [/^(?:お仕置きなんだからね|お仕置きなんだから)[。．.!！]*$/u, '因为是惩罚嘛'],
+            [/^(?:出てっちゃいます|出ちゃいます)(?:よ)?[。．.!！]*$/u, '要出来了哦'],
+            [/^(?:出ちゃう?|でちゃう?){2,}[ー〜～っッ…\.]*$/u, '要出来了'],
+            [/^じゃあ[、,，]?\s*自分で動いていいか[？?]*$/u, '那我可以自己动吗'],
+            [/^(?:反省してないでしょ)[？?]*$/u, '你根本没反省吧'],
+            [/^(?:じゃあもうそんなに見たいなら)[。．.!！]*$/u, '那你那么想看的话'],
+            [/^(?:見なくて済むでしょ)[？?]*$/u, '这样就不用看了吧'],
+            [/^(?:明日もおんなじなんでしょ|明日も同じなんでしょ)[？?]*$/u, '明天也一样吧'],
+            [/^(?:切れた)[。．.!！]*$/u, '断了'],
+            [/^(?:大人気です)(?:よ|ね)?[。．.!！]*$/u, '非常受欢迎'],
+            [/^(?:人気です)(?:よ|ね)?[。．.!！]*$/u, '很受欢迎'],
+            [/^(?:そう思い)[っッー〜～…·.]*$/u, '这么想着'],
+            [/^(?:そう思う)[っッー〜～…·.]*$/u, '这么想'],
+            [/最近関連会社から転がり込んできた/u, '最近从关联公司转过来的'],
+            [/最近関連会社から甘くたりしてきた/u, '最近从关联公司转过来的'],
+            [/^この申し出を引き受けたのがすべての間違いでした$/u, '接下这个提议完全是个错误'],
+            [/^(?:やっぱり|やっぱ|ぱり)無理です(?:よ)?[。．.!！]*$/u, '果然不行'],
+            [/^休憩だよ$/u, '休息一下'],
+            [/^激しいです(?:よ|ね)?[。．.!！]*$/u, '好激烈'],
+            [/^(?:兄さん|お兄さん)$/u, '哥哥'],
+            [/^当たり前です(?:よ)?[。．.!！]*$/u, '那当然了'],
+            [/^そうでしょう[？?]*$/u, '对吧'],
+            [/^一回限りです(?:よ)?[。．.!！]*$/u, '仅此一次'],
+            [/^(?:めっちゃ|めちゃくちゃ|むちゃくちゃ)多いです(?:よ)?[。．.!！]*$/u, '超级多'],
+            [/^(?:めっちゃ|めちゃくちゃ|むちゃくちゃ)(?:おっきい|大きい)です(?:よ)?[。．.!！]*$/u, '超级大'],
+            [/^覚悟だよ$/u, '做好觉悟吧'],
+            [/^いい体だよ$/u, '好身材啊'],
+            [/^(?:来て){2,}$/u, '过来过来'],
+            [/^出た$/u, '出来了'],
+            [/^出しちゃ[うっッー〜～]*$/u, '出来了'],
+            [/^(?:すけすけ|スケスケ)だよ$/u, '若隐若现的哦'],
+            [/^ピタピタだよ$/u, '紧绷绷的哦'],
+            [/^(?:ちと|ちょっと)恥ずかしいです(?:よ)?[。．.!！]*$/u, '有点害羞'],
+            [/^(?:初めです|初めてです)(?:よ)?[。．.!！]*$/u, '是第一次'],
+            [/^何時だよ[？?]*$/u, '几点了'],
+            [/^公園デートだよ$/u, '公园约会哦'],
+            [/^結婚指輪です(?:よ)?[。．.!！]*$/u, '是结婚戒指'],
+            [/^今日はね$/u, '今天啊'],
+            [/^そうなんです(?:よ)?[。．.!！]*$/u, '是的呢'],
+            [/^(?:なんないです|ならないです)(?:よ)?[。．.!！]*$/u, '不会的'],
+            [/^いたずらです(?:よ)?[。．.!！]*$/u, '是恶作剧'],
+            [/^バッチリです(?:よ)?[。．.!！]*$/u, '完美'],
+            [/^(?:て良かったです|よかったです)(?:よ)?[。．.!！]*$/u, '太好了'],
+            [/^くちゅくちゅだよ$/u, '湿漉漉的哦'],
+            [/^(?:むちゃくちゃ|めちゃくちゃ|めちゃめちゃ)$/u, '乱七八糟'],
             [/^(?:おっきい|大きい)[ー〜～っッ…\.]*$/u, '好大'],
             [/^(?:あいつ)[ー〜～っッ…\.]*$/u, '那家伙'],
             [/^(?:動いて)[ー〜～っッ…\.]*$/u, '动起来'],
@@ -1084,8 +1338,83 @@
             [/^(?:ふらふら)[ー〜～っッ…\.]*$/u, '晕乎乎的'],
             [/^(?:さぁ+|さあ+)(?:さぁ+|さあ+)?[ー〜～っッ…\.]*$/u, '来吧'],
             [/^(?:どうです)[か]?[？?]*$/u, '怎么样'],
-            [/^(?:どうかした)(?:ん)?(?:です)?[か]?[？?]*$/u, '怎么了'],
+            [/^(?:どうかした)(?:の|ん)?(?:です)?[か]?[？?]*$/u, '怎么了'],
             [/^(?:どうかしました)(?:か)?[？?]*$/u, '怎么了'],
+            [/^(?:どうしちゃった)(?:の|ん)?(?:です)?[か]?[？?]*$/u, '怎么了'],
+            [/^(?:どうかしちゃった)(?:の|ん)?(?:です)?[か]?[？?]*$/u, '怎么了'],
+            [/^(?:どうしました)(?:か)?[？?]*$/u, '怎么了'],
+            [/^(?:いやいや)[、,，]?\s*(?:無理だよ|むりだよ)[。．.!！]*$/u, '不行不行，做不到啦'],
+            [/^(?:起きて)[。．.!！]*$/u, '起来'],
+            [/^(?:ちょっと待てよ)[。．.!！]*$/u, '等一下啊'],
+            [/^(?:ずるい人)[。．.!！]*$/u, '好狡猾'],
+            [/^(?:まだ始まったばかり)(?:です)?(?:よ|ね)?[。．.!！]*$/u, '才刚刚开始呢'],
+            [/^(?:まだ始めたばっかりだよ)[。．.!！]*$/u, '才刚开始呢'],
+            [/^(?:ママまだだよ)[。．.!！]*$/u, '妈妈还不行呢'],
+            [/^(?:すみません)[、,，]?\s*(?:遅くなりました)[。．.!！]*$/u, '抱歉，我来晚了'],
+            [/^(?:私じゃないです)(?:よ)?[。．.!！]*$/u, '不是我'],
+            [/^(?:ちょっとだけだよ)[。．.!！]*$/u, '就一点点哦'],
+            [/^(?:いただきます)[。．.!！]*$/u, '我开动了'],
+            [/^(?:順番だよ)[。．.!！]*$/u, '按顺序哦'],
+            [/^(?:順番){2,}[。．.!！]*$/u, '一个一个来'],
+            [/^(?:なにそれ)[？?]*$/u, '什么啊'],
+            [/^(?:恥ずかしい感じです)(?:よ)?[。．.!！]*$/u, '感觉好害羞'],
+            [/^(?:頑張る){2,}[。．.!！]*$/u, '加油加油'],
+            [/^(?:めちゃくちゃ柔らかい)[。．.!！]*$/u, '超软的'],
+            [/^(?:いきましょう)[、,，…·.\s]*(?:いこいこ)[。．.!！]*$/u, '走吧，来来'],
+            [/^(?:もうやぁ+)[。．.!！]*$/u, '不要啦'],
+            [/^(?:正直に言ってよ)[。．.!！]*$/u, '老实说啊'],
+            [/^(?:色々|いろいろ)[。．.!！]*$/u, '各种各样'],
+            [/^(?:ごきげんよう|ご機嫌よう)[。．.!！]*$/u, '您好'],
+            [/^(?:徹底){2,}[!！]*$/u, '彻底彻底'],
+            [/^(?:仕方ないな)[ぁあ]?[。．.!！]*$/u, '没办法啊'],
+            [/^(?:行ってらっしゃい)[。．.!！]*$/u, '去吧'],
+            [/^(?:こら){2,}[!！]*$/u, '喂喂'],
+            [/^(?:雰囲気だけだよ)[。．.!！]*$/u, '只是气氛而已'],
+            [/^(?:いい匂いだよ)[。．.!！]*$/u, '好香啊'],
+            [/^(?:ちゃんと洗えてるよ)[？?]*$/u, '有好好洗干净吧'],
+            [/^(?:ちゃんと洗えてますか|ちゃんと洗えてます|ちゃんと洗えてる)[？?]*$/u, '有好好洗干净吗'],
+            [/^(?:洗ったらいいんでしょ)[？?]*$/u, '洗了就行了吧'],
+            [/^(?:明日は学校に行きます)[。．.!！]*$/u, '明天去学校'],
+            [/^(?:早いってば)[。．.!！]*$/u, '都说太快了'],
+            [/^(?:いやどっちだよ)[。．.!！]*$/u, '到底哪个啊'],
+            [/^(?:ちょっとお父さ)[んン]?[。．.!！]*$/u, '等等，爸爸'],
+            [/^(?:承知します|承知しました)[。．.!！]*$/u, '明白了'],
+            [/^(?:飲み過ぎちゃ)[うっッー〜～]*$/u, '喝多了'],
+            // IDPC-032 / interview soft blanks
+            [/^(?:わからないです|分かんないです|わかんないです)(?:よ)?[。．.!！]*$/u, '不知道'],
+            [/^(?:まだわかんないです|まだわからないです)(?:よ)?[。．.!！]*$/u, '还不清楚'],
+            [/^(?:普通くらいです)(?:よ)?[。．.!！]*$/u, '一般左右'],
+            [/^(?:スキップじゃないです)(?:よ)?[。．.!！]*$/u, '不是跳过'],
+            [/^(?:びちょびちょ|びちゃびちゃ|びしゃびしゃ)(?:だよ)?[。．.!！]*$/u, '湿漉漉的'],
+            [/^(?:いいカンプです)(?:よ)?[。．.!！]*$/u, '感觉不错'],
+            [/^(?:答え方も可愛らしいですね)[。．.!！]*$/u, '回答方式也好可爱呢'],
+            [/^(?:名前しか聞こえて)[。．.!！]*$/u, '只听清名字了'],
+            [/^(?:わかんない|わからない|分かんない)[。．.!！]*$/u, '不知道'],
+            [/^(?:どうせ)[。．.!！]*$/u, '反正'],
+            [/^(?:どうしよう)[。．.!！]*$/u, '怎么办'],
+            [/^(?:エロすぎだよ|エロすぎ)[。．.!！]*$/u, '太色了'],
+            [/^(?:必要だよ)[。．.!！]*$/u, '需要啊'],
+            [/^(?:書いて書いて)[。．.!！]*$/u, '写啊写啊'],
+            [/^(?:短いです)(?:よ)?[。．.!！]*$/u, '好短'],
+            [/^(?:ちょっと照れますね)[。．.!！]*$/u, '有点害羞呢'],
+            [/^(?:興奮した)[？?]*$/u, '兴奋了'],
+            [/^(?:油断した)[？?]*$/u, '大意了'],
+            [/^(?:思ったより)[。．.!！]*$/u, '比想象中'],
+            [/^(?:さっきみたいに)[。．.!！]*$/u, '像刚才那样'],
+            // START-663 quiz / soft interview
+            [/^(?:どうですかね)[？?]*$/u, '怎么样呢'],
+            [/^(?:どうでしょう|どうでしょうか)[？?]*$/u, '怎么样'],
+            [/^(?:どうなんですか)[？?]*$/u, '怎么样'],
+            [/^(?:って感じです|て感じです)[。．.!！]*$/u, '就是这种感觉'],
+            [/^(?:全然わかんないです|全然わからないです)[。．.!！]*$/u, '完全不知道'],
+            [/^(?:難しいです|結構難しいです|けっこう難しいです)[。．.!！]*$/u, '好难'],
+            [/^(?:こんにちはこんにちは)[。．.!！]*$/u, '你好你好'],
+            [/^(?:ラストだよ)[。．.!！]*$/u, '最后了'],
+            [/^(?:はいです)[。．.!！]*$/u, '是的'],
+            [/^(?:全くないです)[。．.!！]*$/u, '完全没有'],
+            [/^(?:その通り)[。．.!！]*$/u, '正是如此'],
+            [/^(?:絶対だよ)[。．.!！]*$/u, '绝对的啊'],
+            [/^(?:とこだよ|ところだよ)[。．.!！]*$/u, '就是这儿啊'],
             [/^(?:けど|でも)[、,，]?\s*(?:ああ+|あぁ+|あっ)[ー〜～っッ…\.]*$/u, '但是，啊'],
             [/^(?:じゃあ)?服(?:を)?ちょっとあげます(?:ね|よ)?[。．.!！]*$/u, '那我稍微掀一下衣服哦'],
             [/^(?:服)(?:を)?ちょっとあげます(?:ね|よ)?[。．.!！]*$/u, '稍微掀一下衣服哦'],
@@ -1187,6 +1516,29 @@
             [/^(?:いってきます|行ってきます)$/u, '我出门了'],
             [/^(?:顔です)$/u, '脸'],
             [/^(?:今日あれですよ)$/u, '今天是那个哦'],
+            // Interview soft blanks (EBWH / ABF shelf leftovers)
+            [/^(?:お)?疲れ様です$/u, '辛苦了'],
+            [/^(?:気まずいです)(?:よ)?$/u, '好尴尬'],
+            [/^(?:少ないです)(?:よ)?$/u, '很少'],
+            [/^(?:お会いしましょう)$/u, '回见'],
+            [/^(?:いや[、,，]?\s*)?気にならない(?:です)?$/u, '不在意'],
+            [/^(?:いや[、,，]?\s*)?(?:言って|ゆって|いって)ないです(?:よ)?$/u, '我没说'],
+            [/^ちょっとかっこよかったです(?:よ)?$/u, '有点帅呢'],
+            [/^(?:かっこよかったです)(?:よ)?$/u, '好帅呢'],
+            [/^(?:すっごい[っッ]*|すごい[っッ]*|めっちゃ)[、,，]?\s*こんな感じです(?:よ)?$/u, '就是这种感觉'],
+            [/^なんかさ$/u, '怎么说呢'],
+            [/^(?:おしり|お尻)です(?:よ)?$/u, '是屁股'],
+            [/^いいから$/u, '行了'],
+            [/^いいからいいから$/u, '行了行了'],
+            [/^早く早く$/u, '快点快点'],
+            [/^わかった(?:わかった)+$/u, '知道了知道了'],
+            [/^(?:いや[、,，]?\s*)?そうですよ$/u, '对啊'],
+            [/^確認ですよ[？?]*$/u, '确认一下？'],
+            [/^したくないです(?:よ)?$/u, '不想做'],
+            [/^待てって$/u, '等等啊'],
+            [/^男ですよ[!！]*$/u, '是男的啊'],
+            [/^(?:お兄|おにい|兄)ちゃん$/u, '哥哥'],
+            [/^赤ちゃん$/u, '宝宝'],
         ];
         for (const [re, zh] of map) {
             if (!(re.test(b) || re.test(src))) continue;
@@ -1230,7 +1582,17 @@
             const sanitize = loadSanitize();
             if (sanitize?.remapJaPreferLexical) {
                 const lex = sanitize.remapJaPreferLexical(src);
-                if (lex && !isBlankZh(lex) && !/^(?:哈+|哈…)+$/.test(String(lex).trim())) {
+                const bareLex = String(lex || '').trim().replace(/[。．.!！?？…\s]+$/u, '');
+                // Mid-token いき scrap (はいきゅ) must not invent climax「要射了」
+                const ikiScrap = bareLex
+                    && /^(?:要射了|要去了|又要射了)$/u.test(bareLex)
+                    && sanitize.isMidTokenIkiScrapJa?.(src);
+                if (
+                    lex
+                    && !ikiScrap
+                    && !isBlankZh(lex)
+                    && !/^(?:哈+|哈…)+$/.test(String(lex).trim())
+                ) {
                     return String(lex);
                 }
             }

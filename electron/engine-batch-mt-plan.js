@@ -82,12 +82,18 @@ function resolveBatchMtPlan({
 /**
  * Whether any item / merged options needs film audio Pro gate.
  */
+function filmAudioModeNeedsPro(opts = {}) {
+    if (opts?.filmAudioEnhance || opts?.filmVadPreset) return true;
+    const mode = String(opts?.filmAudioEnhanceMode || '').trim().toLowerCase();
+    return mode === 'on' || mode === 'auto';
+}
+
 function batchNeedsFilmAudioGate(list, merged, mergeSenseOverrides) {
-    if (merged?.filmAudioEnhance || merged?.filmVadPreset) return true;
+    if (filmAudioModeNeedsPro(merged)) return true;
     const merge = mergeSenseOverrides || ((base, ov) => ({ ...base, ...ov }));
     return (Array.isArray(list) ? list : []).some((it) => {
         const fo = merge(merged, it?.optionOverrides || {});
-        return !!(fo.filmAudioEnhance || fo.filmVadPreset);
+        return filmAudioModeNeedsPro(fo);
     });
 }
 

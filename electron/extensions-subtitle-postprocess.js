@@ -152,11 +152,32 @@ function createSubtitlePostprocess(host = {}) {
                 const deduped = fluency.dedupeAsrEchoCues(cues, {
                     maxGapMs: options.asrEchoMaxGapMs,
                 });
-                if (deduped.removed > 0) {
+                if (deduped.removed > 0 || deduped.stacked > 0) {
                     cues = deduped.cues;
                     result.asrEcho = {
                         summary: fluency.summarizeAsrEchoDedupe(deduped.stats),
                         stats: deduped.stats,
+                    };
+                }
+            }
+            if (
+                doNoise
+                && sourceTrack
+                && options.stackShortAdjacent !== false
+                && typeof fluency.stackShortAdjacentCues === 'function'
+            ) {
+                const stacked = fluency.stackShortAdjacentCues(cues, {
+                    maxGapMs: options.shortStackMaxGapMs,
+                    identicalGapMs: options.shortStackIdenticalGapMs,
+                    maxCueDurMs: options.shortStackMaxCueDurMs,
+                    maxMergedDurMs: options.shortStackMaxMergedDurMs,
+                });
+                if (stacked.stackedPairs > 0) {
+                    cues = stacked.cues;
+                    result.shortStack = {
+                        summary: fluency.summarizeShortStack?.(stacked.stats)
+                            || `短句换行叠行 ${stacked.stackedPairs}`,
+                        stats: stacked.stats,
                     };
                 }
             }
@@ -639,30 +660,85 @@ function createSubtitlePostprocess(host = {}) {
         let workingZh = target.cues;
         let stitchStats = null;
         let echoStats = null;
-        // Echo dedupe on equal-length JA↔ZH: drop JA leftover + matching ZH index.
+        // Echo dedupe on equal-length JA↔ZH (greetings stack as newlines; true leftovers drop).
+        let shortStackStats = null;
+        let shortStackApi = null;
+        try {
+            shortStackApi = require('../src/js/subtitle-short-stack-core');
+        } catch { /* optional */ }
         if (
             options.dedupeAsrEchoes !== false
             && workingZh.length === sourceCues.length
-            && typeof fluency.dedupeAsrEchoCues === 'function'
             && typeof fluency.isAsrEchoPair === 'function'
         ) {
             const maxGapMs = Math.max(0, Math.min(12000, Number(options.asrEchoMaxGapMs) || 4000));
+            const shortReactiveMaxGapMs = Math.max(
+                maxGapMs,
+                Math.min(20000, Number(options.asrEchoShortReactiveMaxGapMs) || 16000),
+            );
             const nextZh = [];
             const nextJa = [];
             let removed = 0;
+            let stacked = 0;
             for (let i = 0; i < sourceCues.length; i += 1) {
-                const ja = sourceCues[i];
-                const zh = workingZh[i];
+                const ja = { ...sourceCues[i] };
+                const zh = { ...workingZh[i] };
                 if (nextJa.length) {
                     const prevJa = nextJa[nextJa.length - 1];
+                    const prevZh = nextZh[nextZh.length - 1];
                     const gap = (Number(ja?.startMs) || 0) - (Number(prevJa?.endMs) || 0);
+                    const prevBare = fluency.bareAsrEchoText(prevJa?.text);
+                    const prevLastBare = fluency.bareAsrEchoText(
+                        shortStackApi?.lastStackLine?.(prevJa?.text) || prevJa?.text,
+                    );
+                    const curBare = fluency.bareAsrEchoText(ja?.text);
+                    const exactEqual = !!prevLastBare && prevLastBare === curBare;
+                    const exactShortReactive = exactEqual
+                        && prevLastBare.length >= 2
+                        && prevLastBare.length <= 14
+                        && fluency.isSoftAvReactiveEchoBare?.(prevLastBare);
+                    const stackableGreeting = exactEqual
+                        && !exactShortReactive
+                        && (
+                            fluency.isInterviewDialogueExactTurnBare?.(prevLastBare)
+                            || shortStackApi?.shouldKeepExactDuplicateLines?.(prevJa?.text, ja?.text)
+                        );
+                    if (
+                        stackableGreeting
+                        && Number.isFinite(gap)
+                        && gap >= -80
+                        && gap <= 3500
+                        && shortStackApi?.tryFoldDuplicateIntoPrev
+                    ) {
+                        const foldJa = shortStackApi.tryFoldDuplicateIntoPrev(prevJa, ja, {
+                            identicalGapMs: 3500,
+                            maxCueDurMs: 4000,
+                        });
+                        if (foldJa.folded && foldJa.cue) {
+                            nextJa[nextJa.length - 1] = foldJa.cue;
+                            const foldZh = shortStackApi.tryFoldDuplicateIntoPrev(prevZh, zh, {
+                                identicalGapMs: 3500,
+                                maxCueDurMs: 4000,
+                            });
+                            nextZh[nextZh.length - 1] = foldZh.folded && foldZh.cue
+                                ? foldZh.cue
+                                : {
+                                    ...prevZh,
+                                    text: shortStackApi.joinStackLines(prevZh?.text, zh?.text),
+                                    endMs: Number.isFinite(Number(zh?.endMs))
+                                        ? Number(zh.endMs)
+                                        : prevZh.endMs,
+                                };
+                            stacked += 1;
+                            continue;
+                        }
+                    }
+                    const gapLimit = exactShortReactive ? shortReactiveMaxGapMs : maxGapMs;
                     if (
                         Number.isFinite(gap)
-                        && gap <= maxGapMs
+                        && gap <= gapLimit
                         && fluency.isAsrEchoPair(prevJa?.text, ja?.text)
                     ) {
-                        const prevBare = fluency.bareAsrEchoText(prevJa?.text);
-                        const curBare = fluency.bareAsrEchoText(ja?.text);
                         if (curBare.length > prevBare.length) {
                             nextJa[nextJa.length - 1] = ja;
                             nextZh[nextZh.length - 1] = zh;
@@ -674,14 +750,32 @@ function createSubtitlePostprocess(host = {}) {
                 nextJa.push(ja);
                 nextZh.push(zh);
             }
-            if (removed > 0) {
+            if (removed > 0 || stacked > 0) {
                 workingZh = nextZh;
                 sourceCues = nextJa;
                 echoStats = {
                     before: target.cues.length,
                     after: nextJa.length,
                     removed,
+                    stacked,
                 };
+            }
+        }
+        if (
+            options.stackShortAdjacent !== false
+            && workingZh.length === sourceCues.length
+            && typeof fluency.stackAlignedShortAdjacentPairs === 'function'
+        ) {
+            const stacked = fluency.stackAlignedShortAdjacentPairs(workingZh, sourceCues, {
+                maxGapMs: options.shortStackMaxGapMs,
+                identicalGapMs: options.shortStackIdenticalGapMs,
+                maxCueDurMs: options.shortStackMaxCueDurMs,
+                maxMergedDurMs: options.shortStackMaxMergedDurMs,
+            });
+            if (!stacked.skipped && stacked.stackedPairs > 0) {
+                workingZh = stacked.zhCues;
+                sourceCues = stacked.jaCues;
+                shortStackStats = stacked.stats;
             }
         }
         if (
@@ -733,7 +827,13 @@ function createSubtitlePostprocess(host = {}) {
                 }
             }
             // Persist echo/stitch/ellipsis progress when noise path skips.
-            if (stitchStats?.mergedPairs || echoStats?.removed || skipEllipsis) {
+            if (
+                stitchStats?.mergedPairs
+                || echoStats?.removed
+                || echoStats?.stacked
+                || shortStackStats?.stackedPairs
+                || skipEllipsis
+            ) {
                 const writtenZh = writeSubtitleDocument(target.path, {
                     cues: workingZh,
                     format: target.format,
@@ -757,17 +857,24 @@ function createSubtitlePostprocess(host = {}) {
                     sourceWritten = !!srcWrite.ok;
                 }
                 const parts = [];
-                if (echoStats?.removed) parts.push(fluency.summarizeAsrEchoDedupe(echoStats));
+                if (echoStats?.removed || echoStats?.stacked) {
+                    parts.push(fluency.summarizeAsrEchoDedupe(echoStats));
+                }
+                if (shortStackStats?.stackedPairs) {
+                    parts.push(fluency.summarizeShortStack?.(shortStackStats) || `短句换行叠行 ${shortStackStats.stackedPairs}`);
+                }
                 if (stitchStats?.mergedPairs) parts.push(fluency.summarizeJaStitch(stitchStats));
                 if (skipEllipsis) parts.push(`去除句尾装饰省略号 ${skipEllipsis} 条`);
                 return {
                     ok: true,
                     removed: Number(echoStats?.removed) || 0,
+                    stacked: Number(echoStats?.stacked || shortStackStats?.stackedPairs) || 0,
                     stitched: stitchStats?.mergedPairs || 0,
                     path: target.path,
                     sourcePath: srcPath || undefined,
                     sourceWritten,
                     asrEcho: echoStats || undefined,
+                    shortStack: shortStackStats || undefined,
                     jaStitch: stitchStats || undefined,
                     trailingEllipsis: skipEllipsis ? { changed: skipEllipsis } : undefined,
                     summary: parts.join('；'),
@@ -784,8 +891,10 @@ function createSubtitlePostprocess(host = {}) {
             };
         }
         const noiseRemoved = Number(cleaned.stats?.removed) || 0;
-        let outZh = noiseRemoved ? cleaned.zhCues : workingZh;
-        let outJa = noiseRemoved ? cleaned.jaCues : sourceCues;
+        const noiseStacked = Number(cleaned.stats?.stackedDuplicates) || 0;
+        const noiseTouched = noiseRemoved > 0 || noiseStacked > 0;
+        let outZh = noiseTouched ? cleaned.zhCues : workingZh;
+        let outJa = noiseTouched ? cleaned.jaCues : sourceCues;
         let trailingEllipsisChanged = 0;
         if (
             options.stripAsrTrailingEllipsis !== false
@@ -797,7 +906,8 @@ function createSubtitlePostprocess(host = {}) {
                 trailingEllipsisChanged = Number(stripped.changed) || 0;
             }
         }
-        if (!noiseRemoved && !stitchStats?.mergedPairs && !echoStats?.removed
+        if (!noiseTouched && !stitchStats?.mergedPairs && !echoStats?.removed && !echoStats?.stacked
+            && !shortStackStats?.stackedPairs
             && !trailingEllipsisChanged) {
             return {
                 ok: true,
@@ -858,15 +968,24 @@ function createSubtitlePostprocess(host = {}) {
         }
 
         const parts = [];
-        if (echoStats?.removed) parts.push(fluency.summarizeAsrEchoDedupe(echoStats));
+        if (echoStats?.removed || echoStats?.stacked) {
+            parts.push(fluency.summarizeAsrEchoDedupe(echoStats));
+        }
+        if (shortStackStats?.stackedPairs) {
+            parts.push(fluency.summarizeShortStack?.(shortStackStats)
+                || `短句换行叠行 ${shortStackStats.stackedPairs}`);
+        }
         if (stitchStats?.mergedPairs) parts.push(fluency.summarizeJaStitch(stitchStats));
-        if (noiseRemoved) parts.push(fluency.summarizeNoiseRemoval(cleaned.stats));
+        if (noiseTouched) parts.push(fluency.summarizeNoiseRemoval(cleaned.stats));
         if (trailingEllipsisChanged) {
             parts.push(`去除句尾装饰省略号 ${trailingEllipsisChanged} 条`);
         }
         return {
             ok: true,
             removed: noiseRemoved + (Number(echoStats?.removed) || 0),
+            stacked: noiseStacked
+                + (Number(echoStats?.stacked) || 0)
+                + (Number(shortStackStats?.stackedPairs) || 0),
             stitched: stitchStats?.mergedPairs || 0,
             beforeCount: before,
             afterCount: outZh.length,
@@ -875,6 +994,7 @@ function createSubtitlePostprocess(host = {}) {
             sourceWritten,
             stats: cleaned.stats,
             asrEcho: echoStats || undefined,
+            shortStack: shortStackStats || undefined,
             jaStitch: stitchStats || undefined,
             trailingEllipsis: trailingEllipsisChanged
                 ? { changed: trailingEllipsisChanged }
@@ -1212,7 +1332,8 @@ function createSubtitlePostprocess(host = {}) {
                     dropped += 1;
                     continue;
                 }
-                // Lexical leftover: last-chance recover; never ship bare「…」.
+                // Lexical leftover: last-chance det-fill; unrecovered substantive JA keep「…」
+                // (do not pair-delete real dialogue — false-delete was shipping mass gaps).
                 let recovered = '';
                 if (ellipsisPolicy?.deterministicEllipsisFill) {
                     try {
@@ -1225,12 +1346,65 @@ function createSubtitlePostprocess(host = {}) {
                         const filledOne = mtSanitize.sanitizeMtCueText('…', jaText, recoverOpts);
                         const nt = String(filledOne?.text || '').trim();
                         if (nt && !isEllipsisOnly(nt)) recovered = nt;
-                    } catch { /* drop below */ }
+                    } catch { /* keep/drop below */ }
+                }
+                if (!recovered && ellipsisPolicy?.planEllipsisSlotAction) {
+                    try {
+                        const planFill = ellipsisPolicy.planEllipsisSlotAction(jaText, text, {});
+                        const hit = String(planFill?.fill || '').trim();
+                        if (hit && !isEllipsisOnly(hit)) recovered = hit;
+                    } catch { /* keep/drop below */ }
+                }
+                // Merge residue: previous kept ZH already absorbed this JA → drop「…」
+                if (keptZh.length) {
+                    let mergeEllipsis = null;
+                    try {
+                        mergeEllipsis = require('../src/js/delivery-merge-ellipsis-core');
+                    } catch { /* optional */ }
+                    if (
+                        mergeEllipsis?.shouldDropMergeResidueEllipsis?.({
+                            prevZh: keptZh[keptZh.length - 1]?.text,
+                            prevJa: '',
+                            curZh: text,
+                            curJa: jaText,
+                            fill: recovered,
+                            ...recoverOpts,
+                        })
+                    ) {
+                        mergeEllipsis.extendCueEndMs?.(keptZh[keptZh.length - 1], zhWorking[i]);
+                        dropped += 1;
+                        continue;
+                    }
                 }
                 if (recovered) {
                     keptZh.push({ ...zhWorking[i], text: recovered });
                     detFilled += 1;
                     continue;
+                }
+                const keepLexical = options.keepUnrecoveredLexicalEllipsis === true && (() => {
+                    try {
+                        if (ellipsisPolicy?.isSubstantiveJa?.(jaText)) return true;
+                        if (mtSanitize?.jaCueHasLexicalResidue?.(jaText)
+                            && !mtSanitize?.isMoanOrSfxHeavyJa?.(jaText)) {
+                            return true;
+                        }
+                        const plan = ellipsisPolicy?.planEllipsisSlotAction?.(jaText, text, {});
+                        // Only unrecovered lexical slots may ship「…」— never soft_keep scraps.
+                        return plan?.reason === 'lexical_blank';
+                    } catch {
+                        return false;
+                    }
+                })();
+                if (keepLexical) {
+                    keptZh.push({ ...zhWorking[i], text: text || '…' });
+                    keptLexicalBlank += 1;
+                    continue;
+                }
+                if (keptZh.length) {
+                    try {
+                        const mergeEllipsis = require('../src/js/delivery-merge-ellipsis-core');
+                        mergeEllipsis.extendCueEndMs?.(keptZh[keptZh.length - 1], zhWorking[i]);
+                    } catch { /* optional */ }
                 }
                 dropped += 1;
             }
@@ -1250,13 +1424,35 @@ function createSubtitlePostprocess(host = {}) {
                     detFilled += filled.filled;
                 }
             }
-            // Sweep any … that fillBlank could not resolve.
+            // Sweep leftover … (moan/debris always; unrecovered lexical unless opted out).
             for (let i = keptZh.length - 1; i >= 0; i -= 1) {
-                if (isEllipsisOnly(String(keptZh[i]?.text ?? ''))) {
-                    keptZh.splice(i, 1);
-                    dropped += 1;
-                    keptLexicalBlank = Math.max(0, keptLexicalBlank - 1);
+                if (!isEllipsisOnly(String(keptZh[i]?.text ?? ''))) continue;
+                const sm = Math.round(Number(keptZh[i]?.startMs) || 0);
+                let jaText = '';
+                if (jaByStart.has(sm)) jaText = String(jaByStart.get(sm)?.text ?? '');
+                const keepLexical = options.keepUnrecoveredLexicalEllipsis === true && (() => {
+                    try {
+                        if (ellipsisPolicy?.isSubstantiveJa?.(jaText)) return true;
+                        if (mtSanitize?.jaCueHasLexicalResidue?.(jaText)
+                            && !mtSanitize?.isMoanOrSfxHeavyJa?.(jaText)) {
+                            return true;
+                        }
+                        const plan = ellipsisPolicy?.planEllipsisSlotAction?.(jaText, '…', {});
+                        return plan?.reason === 'lexical_blank';
+                    } catch {
+                        return false;
+                    }
+                })();
+                if (keepLexical) continue;
+                if (i > 0) {
+                    try {
+                        const mergeEllipsis = require('../src/js/delivery-merge-ellipsis-core');
+                        mergeEllipsis.extendCueEndMs?.(keptZh[i - 1], keptZh[i]);
+                    } catch { /* optional */ }
                 }
+                keptZh.splice(i, 1);
+                dropped += 1;
+                keptLexicalBlank = Math.max(0, keptLexicalBlank - 1);
             }
             keptZh.forEach((c, idx) => {
                 c.index = idx + 1;
@@ -1332,18 +1528,45 @@ function createSubtitlePostprocess(host = {}) {
         };
 
         /** Prefer shipping incomplete ZH over wiping real JA dialogue (IESP-763 加奈と申します).
-         * Never keep slots the ellipsis plan already classed as delete (asr_debris/moan) —
-         * isSubstantiveJa is too loose on katakana mash and would otherwise ship bare「…」. */
+         * Hard-delete only clear moan/ASR debris. Substantive JA always keeps「…」when
+         * unrecovered — do not let a loose plan.delete false-wipe dialogue. */
         const shouldKeepSubstantiveEllipsisSlot = (jaText, jaCue) => {
             const ja = String(jaText || '').trim();
             if (!ja) return false;
+            let plan = null;
             try {
-                if (ellipsisPolicy?.isDeterministicAsrDebrisJa?.(ja)
-                    || ellipsisPolicy?.isPureMoanOrSfxJa?.(ja)) {
+                plan = ellipsisPolicy?.planEllipsisSlotAction?.(ja, '…', {}) || null;
+                const reason = String(plan?.reason || '');
+                // High-confidence scrap/moan — never keep as perpetual「…」.
+                if (
+                    plan?.action === 'delete'
+                    && (
+                        reason === 'asr_garbage'
+                        || reason === 'asr_debris'
+                        || reason === 'asr_scrap'
+                        || reason === 'asr_crumb'
+                        || reason === 'asr_kana_mash'
+                        || reason === 'pure_moan'
+                        || reason === 'moan_stutter_scrap'
+                        || reason === 'empty_ja'
+                    )
+                ) {
                     return false;
                 }
-                const plan = ellipsisPolicy?.planEllipsisSlotAction?.(ja, '…', {});
-                if (plan?.action === 'delete') return false;
+                if (ellipsisPolicy?.isDeterministicAsrDebrisJa?.(ja)
+                    || (ellipsisPolicy?.isPureMoanOrSfxJa?.(ja) && !ellipsisPolicy?.isSubstantiveJa?.(ja))) {
+                    return false;
+                }
+                // soft_keep / short-kana scrap must never reserve a perpetual「…」slot.
+                if (
+                    plan?.action === 'delete'
+                    || plan?.reason === 'soft_keep_blank'
+                    || plan?.reason === 'asr_short_kana'
+                    || plan?.reason === 'asr_kana_mash'
+                    || plan?.reason === 'moan_stutter_scrap'
+                ) {
+                    return false;
+                }
             } catch { /* optional */ }
             try {
                 const fluency = require('../src/js/subtitle-fluency-core');
@@ -1352,14 +1575,15 @@ function createSubtitlePostprocess(host = {}) {
                 }
             } catch { /* optional */ }
             try {
-                // Only keep bare「…」when JA is truly substantive dialogue.
-                // Do not keep merely because plan says lexical_blank (scraps used to fall through).
                 if (ellipsisPolicy?.isSubstantiveJa?.(ja)) return true;
-                const plan = ellipsisPolicy?.planEllipsisSlotAction?.(ja, '…', {});
+                // Only lexical_blank may keep unrecovered「…」(LLM / later fill); never soft_keep.
+                if (plan?.action === 'recover' && plan?.reason === 'lexical_blank') {
+                    return true;
+                }
+                // Borderline non_substantive_blank: keep when JA has clear lexical residue.
                 if (
-                    plan?.action === 'recover'
-                    && plan?.reason === 'lexical_blank'
-                    && ellipsisPolicy?.isSubstantiveJa?.(ja)
+                    mtSanitize?.jaCueHasLexicalResidue?.(ja)
+                    && !mtSanitize?.isMoanOrSfxHeavyJa?.(ja)
                 ) {
                     return true;
                 }
@@ -1390,13 +1614,22 @@ function createSubtitlePostprocess(host = {}) {
                             || plan.reason === 'asr_debris'
                             || plan.reason === 'asr_scrap'
                             || plan.reason === 'asr_crumb'
+                            || plan.reason === 'asr_short_kana'
+                            || plan.reason === 'asr_kana_mash'
+                            || plan.reason === 'moan_stutter_scrap'
                             || plan.reason === 'non_substantive_blank'
                             || plan.reason === 'pure_moan'
                             || plan.reason === 'empty_ja'
                         );
                 }
-                // Never hard-drop substantive dialogue even if a debris heuristic misfires.
-                if (hardDrop && shouldKeepSubstantiveEllipsisSlot(jaText, sourceWorking[i])) {
+                // Never hard-drop substantive *translated* dialogue if debris misfires.
+                // Bare「…」on delete-class JA must still drop — shouldKeep used to rescue
+                // scrap slots and ship perpetual ellipsis (SNOS-389 ひょ/ひた class).
+                if (
+                    hardDrop
+                    && !isEllipsisOnly(text)
+                    && shouldKeepSubstantiveEllipsisSlot(jaText, sourceWorking[i])
+                ) {
                     hardDrop = false;
                 }
                 if (hardDrop) {
@@ -1462,6 +1695,35 @@ function createSubtitlePostprocess(host = {}) {
                         if (nt && !isEllipsisOnly(nt)) recovered = nt;
                     } catch { /* drop below */ }
                 }
+                // Hy-MT / window merge: neighbor already glued into previous ZH → drop pair
+                // (filling would duplicate; keeping「…」ships merge residue).
+                if (keptZh.length) {
+                    let mergeEllipsis = null;
+                    try {
+                        mergeEllipsis = require('../src/js/delivery-merge-ellipsis-core');
+                    } catch { /* optional */ }
+                    const prevZhText = String(keptZh[keptZh.length - 1]?.text ?? '');
+                    const prevJaText = paired
+                        ? String(keptJa[keptJa.length - 1]?.text ?? sourceWorking[i - 1]?.text ?? '')
+                        : '';
+                    if (
+                        mergeEllipsis?.shouldDropMergeResidueEllipsis?.({
+                            prevZh: prevZhText,
+                            prevJa: prevJaText,
+                            curZh: text,
+                            curJa: jaText,
+                            fill: recovered,
+                            ...recoverOpts,
+                        })
+                    ) {
+                        mergeEllipsis.extendCueEndMs?.(keptZh[keptZh.length - 1], zhBefore[i]);
+                        if (paired && keptJa.length) {
+                            mergeEllipsis.extendCueEndMs?.(keptJa[keptJa.length - 1], sourceWorking[i]);
+                        }
+                        dropped += 1;
+                        continue;
+                    }
+                }
                 if (recovered) {
                     keptZh.push({ ...zhBefore[i], text: recovered });
                     if (paired) keptJa.push({ ...sourceWorking[i] });
@@ -1470,8 +1732,49 @@ function createSubtitlePostprocess(host = {}) {
                 }
             }
 
-            // Unrecovered bare「…」: moan/debris still drop; substantive JA keep the slot.
+            // Unrecovered bare「…」after blank-retry / det-fill: final delivery drops the
+            // flash cue (extend previous end) instead of shipping perpetual「…」.
+            // Opt-in keepUnrecoveredLexicalEllipsis restores the old keep-slot behavior.
             if (shouldKeepSubstantiveEllipsisSlot(jaText, sourceWorking[i])) {
+                if (keptZh.length) {
+                    let mergeEllipsis = null;
+                    try {
+                        mergeEllipsis = require('../src/js/delivery-merge-ellipsis-core');
+                    } catch { /* optional */ }
+                    const prevZhText = String(keptZh[keptZh.length - 1]?.text ?? '');
+                    const prevJaText = paired
+                        ? String(keptJa[keptJa.length - 1]?.text ?? sourceWorking[i - 1]?.text ?? '')
+                        : '';
+                    if (
+                        mergeEllipsis?.shouldDropMergeResidueEllipsis?.({
+                            prevZh: prevZhText,
+                            prevJa: prevJaText,
+                            curZh: text,
+                            curJa: jaText,
+                            ...recoverOpts,
+                        })
+                    ) {
+                        mergeEllipsis.extendCueEndMs?.(keptZh[keptZh.length - 1], zhBefore[i]);
+                        if (paired && keptJa.length) {
+                            mergeEllipsis.extendCueEndMs?.(keptJa[keptJa.length - 1], sourceWorking[i]);
+                        }
+                        dropped += 1;
+                        continue;
+                    }
+                    const keepUnrecovered = options.keepUnrecoveredLexicalEllipsis === true;
+                    if (!keepUnrecovered && mergeEllipsis?.extendCueEndMs) {
+                        mergeEllipsis.extendCueEndMs(keptZh[keptZh.length - 1], zhBefore[i]);
+                        if (paired && keptJa.length) {
+                            mergeEllipsis.extendCueEndMs(keptJa[keptJa.length - 1], sourceWorking[i]);
+                        }
+                        dropped += 1;
+                        continue;
+                    }
+                } else if (options.keepUnrecoveredLexicalEllipsis !== true) {
+                    // No previous cue to extend — still drop flash「…」on final delivery.
+                    dropped += 1;
+                    continue;
+                }
                 keptZh.push({ ...zhBefore[i], text: text || '…' });
                 if (paired) keptJa.push({ ...sourceWorking[i] });
                 keptLexicalBlank += 1;
@@ -1538,11 +1841,38 @@ function createSubtitlePostprocess(host = {}) {
             } catch { /* optional */ }
         }
         // Sweep … that fillBlank could not resolve. Moan/debris pairs still drop;
-        // substantive JA keeps the slot so delivery never erases real dialogue.
+        // substantive JA keeps the slot so delivery never erases real dialogue —
+        // except merge residue where previous ZH already absorbed this neighbor.
+        let mergeEllipsisSweep = null;
+        try {
+            mergeEllipsisSweep = require('../src/js/delivery-merge-ellipsis-core');
+        } catch { /* optional */ }
         for (let i = keptZh.length - 1; i >= 0; i -= 1) {
             if (!isEllipsisOnly(String(keptZh[i]?.text ?? ''))) continue;
             const jaCue = paired ? keptJa[i] : null;
             const jaText = jaCue ? String(jaCue.text ?? '') : '';
+            if (i > 0 && mergeEllipsisSweep?.shouldDropMergeResidueEllipsis) {
+                const prevZhCue = keptZh[i - 1];
+                const prevJaCue = paired ? keptJa[i - 1] : null;
+                if (
+                    mergeEllipsisSweep.shouldDropMergeResidueEllipsis({
+                        prevZh: prevZhCue?.text,
+                        prevJa: prevJaCue?.text,
+                        curZh: keptZh[i]?.text,
+                        curJa: jaText,
+                        ...recoverOpts,
+                    })
+                ) {
+                    mergeEllipsisSweep.extendCueEndMs?.(prevZhCue, keptZh[i]);
+                    if (paired && prevJaCue && jaCue) {
+                        mergeEllipsisSweep.extendCueEndMs?.(prevJaCue, jaCue);
+                    }
+                    keptZh.splice(i, 1);
+                    if (paired && keptJa[i]) keptJa.splice(i, 1);
+                    dropped += 1;
+                    continue;
+                }
+            }
             if (shouldKeepSubstantiveEllipsisSlot(jaText, jaCue)) {
                 keptLexicalBlank += 1;
                 continue;

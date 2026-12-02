@@ -1072,17 +1072,32 @@ function parseAcousticProbeLog(stderr, durationSec) {
     const silenceRatio = Math.max(0, Math.min(1, silenceSec / dur));
     const mean = Number.isFinite(meanVolumeDb) ? meanVolumeDb : -30;
     const max = Number.isFinite(maxVolumeDb) ? maxVolumeDb : mean;
+    const dyn = max - mean;
 
-    // Dense, relatively loud → likely BGM / continuous mix (film)
-    const musicLikely = silenceRatio < 0.18 && mean > -28 && (max - mean) < 18;
     // Lots of quiet gaps + low mean → soft / sparse dialogue
     const softSparse = silenceRatio > 0.4 && mean < -32;
+    // Continuous soft bed (moans / breath / soft dialogue fill): little silence,
+    // moderate mean, limited crest — soft-AV mid-scenes often look "dense" on
+    // volumedetect alone and used to be mis-tagged as music (raised VAD ≥0.55).
+    const softDense = !softSparse
+        && silenceRatio < 0.22
+        && mean <= -16
+        && mean > -38
+        && dyn < 20;
+    // Loud, dense, flat → likely BGM / continuous mix (stricter than softDense)
+    const musicLikely = !softSparse && !softDense
+        && silenceRatio < 0.15
+        && mean > -16
+        && dyn < 14;
     // Elevated floor with moderate silence → ambient noise; denoise helps talk
-    const noisyFloor = mean > -24 && silenceRatio > 0.2 && silenceRatio < 0.55;
+    const noisyFloor = !softSparse && !softDense && !musicLikely
+        && mean > -24
+        && silenceRatio > 0.2
+        && silenceRatio < 0.55;
 
     let hint = 'neutral';
-    if (musicLikely) hint = 'music';
-    else if (softSparse) hint = 'soft';
+    if (softSparse || softDense) hint = 'soft';
+    else if (musicLikely) hint = 'music';
     else if (noisyFloor) hint = 'noisy';
 
     return {
@@ -1094,27 +1109,43 @@ function parseAcousticProbeLog(stderr, durationSec) {
         silenceSec: Math.round(silenceSec * 100) / 100,
         musicLikely,
         softSparse,
+        softDense,
         noisyFloor,
         hint,
     };
 }
 
-function probeAcousticWindow(filePath, options = {}) {
+/**
+ * Build the labeled asplit graph for vocal-clarity proxy SNR.
+ * Must run via -filter_complex (not -af): all asplit pads are labeled, so -af
+ * has no unlabeled output to feed the null muxer and the probe silently fails.
+ */
+function buildVocalClarityFilterComplex(noiseDb = -35, minSilenceSec = 0.35) {
+    const noise = Number.isFinite(Number(noiseDb)) ? Number(noiseDb) : -35;
+    const minSilence = Math.max(0.15, Number(minSilenceSec) || 0.35);
+    return [
+        'aformat=channel_layouts=mono,asplit=3[full][sp][hp]',
+        `[full]silencedetect=noise=${noise}dB:duration=${minSilence},volumedetect[fullout]`,
+        '[sp]highpass=f=300,lowpass=f=3400,volumedetect,anullsink',
+        '[hp]highpass=f=4500,volumedetect,anullsink',
+    ].join(';');
+}
+
+function runFfmpegVolumeDetect(filePath, options = {}) {
     const resolved = path.resolve(String(filePath || ''));
     if (!fs.existsSync(resolved)) {
         return Promise.resolve({ ok: false, error: '文件不存在' });
     }
-    const durationSec = Math.max(4, Math.min(20, Number(options.durationSec) || 12));
-    // Long features need probes past 1h; clamp only against absurd values.
+    const durationSec = Math.max(0.4, Math.min(30, Number(options.durationSec) || 12));
     const startSec = Math.max(0, Math.min(86400, Number(options.startSec) || 0));
     const ffmpegResolved = resolveFfmpegForExecution(options.ffmpegPathSetting || options.ffmpegPath);
     if (!ffmpegResolved?.ok) {
         return Promise.resolve({ ok: false, error: ffmpegResolved?.error || 'ffmpeg 不可用' });
     }
     const exe = ffmpegResolved.path;
-    const noiseDb = Number.isFinite(Number(options.noiseDb)) ? Number(options.noiseDb) : -35;
-    const minSilence = Math.max(0.15, Number(options.minSilenceSec) || 0.35);
-    const filter = `silencedetect=noise=${noiseDb}dB:duration=${minSilence},volumedetect`;
+    const filterComplex = String(options.filterComplex || '').trim();
+    const filter = String(options.filter || 'volumedetect').trim() || 'volumedetect';
+    const mapLabelRaw = String(options.mapLabel || '').trim();
     const args = [
         '-hide_banner',
         '-nostats',
@@ -1122,10 +1153,17 @@ function probeAcousticWindow(filePath, options = {}) {
         '-t', String(durationSec),
         '-i', resolved,
         '-vn',
-        '-af', filter,
-        '-f', 'null',
-        '-',
     ];
+    if (filterComplex) {
+        // Multi-output / labeled graphs require filter_complex + an explicit map.
+        const mapLabel = mapLabelRaw
+            ? (mapLabelRaw.startsWith('[') ? mapLabelRaw : `[${mapLabelRaw}]`)
+            : '[fullout]';
+        args.push('-filter_complex', filterComplex, '-map', mapLabel);
+    } else {
+        args.push('-af', filter);
+    }
+    args.push('-f', 'null', '-');
 
     return (async () => {
         const ready = await ensureWindowsExecutableReady(exe, 'ffmpeg');
@@ -1133,13 +1171,13 @@ function probeAcousticWindow(filePath, options = {}) {
 
         return new Promise((resolve) => {
             let stderr = '';
-            let proc;
             let settled = false;
             const finish = (result) => {
                 if (settled) return;
                 settled = true;
                 resolve(result);
             };
+            let proc;
             try {
                 proc = spawn(exe, args, { windowsHide: true });
                 trackFfmpegProc(proc);
@@ -1162,15 +1200,150 @@ function probeAcousticWindow(filePath, options = {}) {
                     finish({ ok: false, cancelled: true, error: '已取消' });
                     return;
                 }
-                // volumedetect writes to stderr; exit code may be 0 even with null muxer
-                const parsed = parseAcousticProbeLog(stderr, durationSec);
-                if (parsed.meanVolumeDb == null && parsed.maxVolumeDb == null && code !== 0) {
-                    finish({ ok: false, error: stderr.trim().slice(-280) || `ffmpeg 退出码 ${code}` });
-                    return;
-                }
-                finish({ ...parsed, startSec });
+                finish({ ok: true, stderr, code, startSec, durationSec });
             });
         });
+    })();
+}
+
+function parseMeanVolumeDb(stderr) {
+    const text = String(stderr || '');
+    const means = [...text.matchAll(/mean_volume:\s*([-\d.]+)\s*dB/gi)]
+        .map((m) => Number(m[1]))
+        .filter((n) => Number.isFinite(n));
+    return means.length ? means[means.length - 1] : null;
+}
+
+/**
+ * Parse multi-volumedetect clarity log (full + speech-band + optional residual).
+ * Filter order expected: silencedetect+volumedetect (full), speech bandpass, highpass residual.
+ */
+function parseVocalClarityProbeLog(stderr, durationSec) {
+    const acoustic = parseAcousticProbeLog(stderr, durationSec);
+    const text = String(stderr || '');
+    const means = [...text.matchAll(/mean_volume:\s*([-\d.]+)\s*dB/gi)]
+        .map((m) => Number(m[1]))
+        .filter((n) => Number.isFinite(n));
+    const speechMeanDb = means.length >= 2 ? means[1] : (means[0] ?? acoustic.meanVolumeDb);
+    let noiseFloorDb = means.length >= 3 ? means[2] : null;
+    if (!Number.isFinite(noiseFloorDb) && Number.isFinite(acoustic.meanVolumeDb)) {
+        const dyn = (Number.isFinite(acoustic.maxVolumeDb) ? acoustic.maxVolumeDb : acoustic.meanVolumeDb)
+            - acoustic.meanVolumeDb;
+        noiseFloorDb = acoustic.meanVolumeDb - Math.max(6, Number.isFinite(dyn) ? dyn * 0.5 : 6);
+    }
+    const proxySnrDb = (Number.isFinite(speechMeanDb) && Number.isFinite(noiseFloorDb))
+        ? (speechMeanDb - noiseFloorDb)
+        : null;
+    return {
+        ...acoustic,
+        speechMeanDb: Number.isFinite(speechMeanDb) ? speechMeanDb : null,
+        noiseFloorDb: Number.isFinite(noiseFloorDb) ? noiseFloorDb : null,
+        proxySnrDb: Number.isFinite(proxySnrDb) ? Math.round(proxySnrDb * 10) / 10 : null,
+    };
+}
+
+function probeAcousticWindow(filePath, options = {}) {
+    const durationSec = Math.max(4, Math.min(20, Number(options.durationSec) || 12));
+    const startSec = Math.max(0, Math.min(86400, Number(options.startSec) || 0));
+    const noiseDb = Number.isFinite(Number(options.noiseDb)) ? Number(options.noiseDb) : -35;
+    const minSilence = Math.max(0.15, Number(options.minSilenceSec) || 0.35);
+    const filter = `silencedetect=noise=${noiseDb}dB:duration=${minSilence},volumedetect`;
+    return runFfmpegVolumeDetect(filePath, { ...options, startSec, durationSec, filter })
+        .then((raw) => {
+            if (!raw || raw.ok === false) return raw;
+            const parsed = parseAcousticProbeLog(raw.stderr, durationSec);
+            if (parsed.meanVolumeDb == null && parsed.maxVolumeDb == null && raw.code !== 0) {
+                return {
+                    ok: false,
+                    error: String(raw.stderr || '').trim().slice(-280) || `ffmpeg 退出码 ${raw.code}`,
+                };
+            }
+            return { ...parsed, startSec };
+        });
+}
+
+/**
+ * Deep vocal-clarity probe: speech-band mean vs silence/residual floor → proxy SNR.
+ */
+function probeVocalClarityWindow(filePath, options = {}) {
+    const durationSec = Math.max(8, Math.min(20, Number(options.durationSec) || 15));
+    const startSec = Math.max(0, Math.min(86400, Number(options.startSec) || 0));
+    const noiseDb = Number.isFinite(Number(options.noiseDb)) ? Number(options.noiseDb) : -35;
+    const minSilence = Math.max(0.15, Number(options.minSilenceSec) || 0.35);
+    const filterComplex = buildVocalClarityFilterComplex(noiseDb, minSilence);
+
+    return (async () => {
+        let raw = await runFfmpegVolumeDetect(filePath, {
+            ...options,
+            startSec,
+            durationSec,
+            filterComplex,
+            mapLabel: 'fullout',
+        });
+        let usedFallback = false;
+        let parsed = (raw && raw.ok !== false)
+            ? parseVocalClarityProbeLog(raw.stderr, durationSec)
+            : { meanVolumeDb: null, speechMeanDb: null, proxySnrDb: null };
+
+        const complexUsable = !!(raw && raw.ok !== false
+            && (Number.isFinite(parsed.proxySnrDb)
+                || Number.isFinite(parsed.speechMeanDb)
+                || Number.isFinite(parsed.meanVolumeDb)));
+
+        // Older / odd ffmpeg builds may still reject the graph — fall back to the
+        // same simple volumedetect path used by acoustic sniff (SNR estimated from dynamics).
+        if (!complexUsable) {
+            usedFallback = true;
+            raw = await runFfmpegVolumeDetect(filePath, {
+                ...options,
+                startSec,
+                durationSec,
+                filter: `silencedetect=noise=${noiseDb}dB:duration=${minSilence},volumedetect`,
+            });
+            if (!raw || raw.ok === false) return raw;
+            parsed = parseVocalClarityProbeLog(raw.stderr, durationSec);
+        }
+
+        if (parsed.meanVolumeDb == null && parsed.speechMeanDb == null
+            && (raw.code !== 0 || !Number.isFinite(parsed.proxySnrDb))) {
+            return {
+                ok: false,
+                error: String(raw.stderr || '').trim().slice(-280) || `ffmpeg 退出码 ${raw.code}`,
+                usedFallback,
+            };
+        }
+
+        // Refine noise floor on first substantial silence island when available.
+        try {
+            const intervals = parseSilenceDetectLog(raw.stderr, 0, durationSec);
+            const quiet = (intervals || []).find((iv) => (iv.endSec - iv.startSec) >= 0.5);
+            if (quiet) {
+                const quietDur = Math.min(3, Math.max(0.5, quiet.endSec - quiet.startSec));
+                const quietHit = await runFfmpegVolumeDetect(filePath, {
+                    ...options,
+                    startSec: startSec + quiet.startSec,
+                    durationSec: quietDur,
+                    filter: 'volumedetect',
+                });
+                if (quietHit?.ok !== false) {
+                    const floor = parseMeanVolumeDb(quietHit.stderr);
+                    if (Number.isFinite(floor)) {
+                        const speech = Number.isFinite(parsed.speechMeanDb)
+                            ? parsed.speechMeanDb
+                            : parsed.meanVolumeDb;
+                        const snr = Number.isFinite(speech) ? speech - floor : null;
+                        parsed = {
+                            ...parsed,
+                            noiseFloorDb: floor,
+                            proxySnrDb: Number.isFinite(snr) ? Math.round(snr * 10) / 10 : parsed.proxySnrDb,
+                            noiseFloorSource: 'silence_segment',
+                        };
+                    }
+                }
+            }
+        } catch (_) { /* keep asplit residual floor */ }
+
+        return { ...parsed, startSec, ok: true, usedFallback };
     })();
 }
 
@@ -1198,6 +1371,10 @@ module.exports = {
     extractWaveformPeaks,
     probeAcousticWindow,
     parseAcousticProbeLog,
+    probeVocalClarityWindow,
+    parseVocalClarityProbeLog,
+    buildVocalClarityFilterComplex,
+    runFfmpegVolumeDetect,
     cancelActiveFfmpegJobs,
     trackFfmpegProc,
     killFfmpegProc,

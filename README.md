@@ -5,16 +5,7 @@
 **本地优先的 Windows 字幕工作台**  
 批量生成字幕 · 字幕多语翻译 · 精细编辑 · 字幕烧录 · 一键出片
 
-[![Release](https://img.shields.io/github/v/release/dlsandy/Transub?style=flat-square&color=0ea5e9)](https://github.com/dlsandy/Transub/releases) [![License](https://img.shields.io/badge/Core-MIT-22c55e?style=flat-square)](LICENSE) [![Downloads](https://img.shields.io/github/downloads/dlsandy/Transub/total?logo=github)](https://github.com/dlsandy/Transub/releases) [![Afdian](https://img.shields.io/badge/爱发电-支持本项目%20Pro-946ce6?style=flat-square)](https://afdian.com/item/41fef1a28bf211f189e252540025c377)
-
-<p>
-  <img src="https://img.shields.io/badge/MT-5%20languages-ff6b35" alt="Mutual translation">
-  <img src="https://img.shields.io/badge/简体中文-zh-DE2910" alt="Chinese">
-  <img src="https://img.shields.io/badge/繁体中文-zh-DE2910" alt="Chinese">
-  <img src="https://img.shields.io/badge/日本語-ja-BC002D" alt="Japanese">
-  <img src="https://img.shields.io/badge/한국어-ko-003478" alt="Korean">
-  <img src="https://img.shields.io/badge/English-en-00247D" alt="English">
-</p>
+[![Release](https://img.shields.io/github/v/release/dlsandy/Transub?style=flat-square&color=0ea5e9)](https://github.com/dlsandy/Transub/releases)[![License](https://img.shields.io/badge/Core-MIT-22c55e?style=flat-square)](LICENSE)[![Downloads](https://img.shields.io/github/downloads/dlsandy/Transub/total?logo=github)](https://github.com/dlsandy/Transub/releases)[![赞助](https://img.shields.io/badge/Pro-买断可选-f59e0b?style=flat-square)](https://afdian.com/a/transub)[![Afdian](https://img.shields.io/badge/爱发电-支持本项目%20Pro-946ce6?style=flat-square)](https://afdian.com/a/transub)
 
 [功能亮点](#功能亮点) · [普通版 / Pro](#普通版--pro-对比) · [快速开始](#快速开始) · [下载](#下载) · [许可](#许可)
 
@@ -121,7 +112,7 @@ CPS、流畅度、重叠等问题一目了然；可按规则批量修正。Pro �
 3. 推荐：粘贴订单号 → **领取并激活**（本机绑定）
 4. 亦可粘贴 `TSUB1.…` 密钥手动激活
 
-许可同时绑定 **1 台设备**；换机冷却约 30 天；激活后需定期联网复核。
+许可同时绑定 **1 台设备**；两次成功换机至少间隔 **7 天**；重装/改路径可用「本机重装恢复」（每年有限次数）；激活后需定期联网复核。
 
 ---
 

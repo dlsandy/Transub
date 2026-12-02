@@ -5,7 +5,8 @@
  *   TPK1 | u32 schemaVersion | u32 flags | u32 sectionCount
  *   sections: id[4] | u32 payloadLen | payload
  *
- * Section ids: L01 (tone-adapt.tz1 bytes), P01 (av-makers.am1), D01 (DF01 opaque).
+ * Section ids: L01 (tone-adapt.tz1 bytes), P01 (av-makers.am1), D01 (DF01 opaque),
+ *              O01 (optional mt-opaque-strings.impl.js bytes for CDN overlay).
  */
 (function (global, factory) {
     const api = factory();

@@ -119,7 +119,7 @@
         const allowSakura = input.allowSakura !== false
             && (language === 'ja' || language === 'auto' || language === 'jp' || language === 'jpn');
         const sakuraId = String(input.sakuraId || 'sakura-1.5b').trim() || 'sakura-1.5b';
-        const chatId = String(input.chatId || 'qwen25-7b').trim() || 'qwen25-7b';
+        const chatId = String(input.chatId || 'qwen3-4b-abliterated').trim() || 'qwen3-4b-abliterated';
         const fallback = String(input.fallbackId || chatId).trim();
 
         if (translatePref === 'sakura' && allowSakura) {

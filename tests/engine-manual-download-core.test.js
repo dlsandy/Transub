@@ -5,11 +5,11 @@ describe('engine-manual-download-core', () => {
     const deps = {
         demucsModelId: 'demucs',
         isSakuraMtModelId: (id) => /sakura/i.test(id),
-        findManagedLlmCatalogEntry: (id) => (id === 'qwen25-7b' ? { id } : null),
+        findManagedLlmCatalogEntry: (id) => (id === 'qwen3-4b-abliterated' ? { id } : null),
     };
 
     it('gates managed / hub / demucs ids', () => {
-        assert.strictEqual(manual.isManagedLlmDownloadId('qwen25-7b', '', deps), true);
+        assert.strictEqual(manual.isManagedLlmDownloadId('qwen3-4b-abliterated', '', deps), true);
         assert.strictEqual(manual.isManagedLlmDownloadId('sakura-1.5b', '', deps), false);
         assert.strictEqual(manual.isManagedLlmDownloadId('demucs', '', deps), false);
         assert.strictEqual(manual.canManualEngineHubDownload({
@@ -18,7 +18,7 @@ describe('engine-manual-download-core', () => {
             hubId: 'openai/whisper-tiny',
         }, deps), true);
         assert.strictEqual(manual.canManualEngineHubDownload({
-            id: 'qwen25-7b',
+            id: 'qwen3-4b-abliterated',
             group: 'llm',
             source: 'managed',
         }, deps), false);

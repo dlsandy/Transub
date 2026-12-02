@@ -67,6 +67,7 @@
         const fillEngineModelSelect = d.fillEngineModelSelect || (() => {});
         const syncExpertExtraChipsUi = d.syncExpertExtraChipsUi || (() => {});
         const syncExpertQuickModelSelects = d.syncExpertQuickModelSelects || (() => {});
+        const syncAsrSecondOpinionModelUi = d.syncAsrSecondOpinionModelUi || (() => {});
         const syncMtModelChipUi = d.syncMtModelChipUi || (() => {});
         const syncSmartTranslateReadinessUi = d.syncSmartTranslateReadinessUi || (() => {});
         const syncTranslateChipUi = d.syncTranslateChipUi || (() => {});
@@ -152,6 +153,7 @@ async function refreshEngineModels({ silent = false } = {}) {
         els.engineModelsLibraryTabSummary.textContent = '正在刷新模型状态…';
     }
     const prevAsr = els.engineAsrModelSelect?.value || '';
+    const prevSoAsr = els.asrSecondOpinionModelSelect?.value || 'auto';
     const prevMt = readOpusMtModelFromForm();
     const prevLlm = readLlmMtModelFromForm();
     const prevVad = els.engineVadModelSelect?.value || '';
@@ -165,6 +167,7 @@ async function refreshEngineModels({ silent = false } = {}) {
                 profile: els.engineProfileSelect?.value || payload.engineProfile || 'balanced',
                 modelIds: [
                     prevAsr,
+                    prevSoAsr !== 'auto' ? prevSoAsr : '',
                     prevMt,
                     prevLlm,
                     prevVad,
@@ -228,6 +231,20 @@ async function refreshEngineModels({ silent = false } = {}) {
                 return list;
             })());
         fillEngineModelSelect(els.engineAsrModelSelect, getCachedEngineModels(), 'asr', prevAsr);
+        fillEngineModelSelect(els.asrSecondOpinionModelSelect, getCachedEngineModels(), 'asr',
+            (!prevSoAsr || prevSoAsr === 'auto') ? '' : prevSoAsr, {
+                allowEmpty: true,
+                emptyLabel: '自动（按安全排序）',
+            });
+        if (els.asrSecondOpinionModelSelect) {
+            const autoOpt = [...els.asrSecondOpinionModelSelect.options]
+                .find((o) => o.value === '');
+            if (autoOpt) autoOpt.value = 'auto';
+            els.asrSecondOpinionModelSelect.value = (!prevSoAsr || prevSoAsr === 'auto')
+                ? 'auto'
+                : prevSoAsr;
+            try { syncAsrSecondOpinionModelUi(); } catch (_) { /* optional */ }
+        }
         fillEngineModelSelect(els.engineMtModelSelect, getCachedEngineModels(), 'mt', prevMt, {
             allowEmpty: true,
             emptyLabel: '自动匹配（按源语言 · Opus）',
@@ -771,6 +788,88 @@ async function refreshEngineDemucsStatus({ silent = true } = {}) {
     } catch (err) {
         if (!silent) setEngineStatusText(err?.message || String(err), 'err');
         return { ok: false, error: err?.message || String(err) };
+    }
+}
+
+/**
+ * Install Mel-Band pip (+ shared deps).
+ * @param {'mel-band-roformer'|string} kind
+ */
+async function ensureEngineSeparatorKind(kind, {
+    force = false,
+    silent = false,
+    assumeBusy = false,
+} = {}) {
+    const raw = String(kind || '').trim().toLowerCase();
+    if (raw !== 'mel-band-roformer') {
+        return { ok: false, error: 'unknown_separator' };
+    }
+    const ensureKind = 'mel-band-roformer';
+    const label = 'Mel-Band-RoFormer';
+    if (!electron?.transubEngineRunDownload) {
+        if (!silent) {
+            appendLog(`当前环境不支持 ${label} 安装`, 'err');
+            setEngineStatusText(`当前环境不支持 ${label} 安装`, 'err');
+        }
+        return { ok: false, error: 'unsupported' };
+    }
+    if (!assumeBusy && getEngineModelsBusy()) return { ok: false, error: 'busy' };
+
+    appendLog(`开始安装 ${label}（人声分离）…`, 'info');
+    setEngineStatusText(`正在安装 ${label}…`, 'busy');
+    if (!assumeBusy) {
+        setEngineDownloadBusy(true);
+        setEngineDownloadProgressPct(0);
+        setEngineDownloadProgressVisible(true, `正在安装 ${label}（人声分离）…`);
+        appendEngineDownloadLog(`开始安装 ${label}（人声分离）`);
+    }
+    try {
+        const res = await electron.transubEngineRunDownload({
+            ...engineFormPayload(),
+            kind: ensureKind,
+            force: !!force,
+        });
+        if (res?.ok) {
+            await refreshEngineDemucsStatus({ silent: true });
+            const msg = res.message || `${label} 已就绪`;
+            setEngineDownloadProgressPct(100);
+            setEngineDownloadProgressVisible(true, msg);
+            appendEngineDownloadLog(msg);
+            if (!silent) {
+                appendLog(msg, 'ok');
+                setEngineStatusText(msg, 'ok');
+            }
+            return res;
+        }
+        if (res?.cancelled) {
+            const msg = res.error || '已取消安装';
+            setEngineDownloadProgressVisible(true, msg);
+            appendEngineDownloadLog(msg);
+            if (!silent) {
+                appendLog(msg, 'warn');
+                setEngineStatusText(msg, 'warn');
+            }
+            return res;
+        }
+        const err = res?.error || `${label} 安装失败`;
+        setEngineDownloadProgressVisible(true, err);
+        appendEngineDownloadLog(err);
+        if (!silent) {
+            appendLog(err, 'err');
+            setEngineStatusText(err, 'err');
+        }
+        return res || { ok: false, error: err };
+    } catch (err) {
+        const msg = err?.message || String(err) || `${label} 安装失败`;
+        setEngineDownloadProgressVisible(true, msg);
+        appendEngineDownloadLog(msg);
+        if (!silent) {
+            appendLog(msg, 'err');
+            setEngineStatusText(msg, 'err');
+        }
+        return { ok: false, error: msg };
+    } finally {
+        if (!assumeBusy) setEngineDownloadBusy(false);
     }
 }
 
@@ -1879,6 +1978,11 @@ async function deleteEngineModel(modelId) {
                 }
             };
             clearIfMatch(els.engineAsrModelSelect);
+            if (els.asrSecondOpinionModelSelect
+                && String(els.asrSecondOpinionModelSelect.value || '') === id) {
+                els.asrSecondOpinionModelSelect.value = 'auto';
+                els.asrSecondOpinionModelSelect.dispatchEvent(new Event('change'));
+            }
             clearIfMatch(els.engineVadModelSelect);
             clearIfMatch(els.engineMtModelSelect);
             clearIfMatch(els.engineLlmMtModelSelect);
@@ -1969,9 +2073,29 @@ async function downloadEngineModels(options = {}) {
         }
     }
     const wantDemucs = modelIds.includes(ENGINE_DEMUCS_MODEL_ID);
-    modelIds = modelIds.filter((id) => id !== ENGINE_DEMUCS_MODEL_ID);
-    if (wantDemucs && !modelIds.length) {
-        await ensureEngineDemucs({ force, silent: false });
+    const wantMelBand = modelIds.includes('mel-band-roformer');
+    modelIds = modelIds.filter((id) => id !== ENGINE_DEMUCS_MODEL_ID
+        && id !== 'mel-band-roformer'
+        && !/^mini-bs/i.test(id));
+    if ((wantDemucs || wantMelBand) && !modelIds.length) {
+        // Own the busy flag for the whole separator chain (each ensure uses assumeBusy).
+        if (getEngineModelsBusy()) return;
+        setEngineDownloadBusy(true);
+        setEngineDownloadProgressPct(0);
+        try {
+            if (wantDemucs) {
+                await ensureEngineDemucs({ force, silent: false, assumeBusy: true });
+            }
+            if (wantMelBand) {
+                await ensureEngineSeparatorKind('mel-band-roformer', {
+                    force,
+                    silent: false,
+                    assumeBusy: true,
+                });
+            }
+        } finally {
+            setEngineDownloadBusy(false);
+        }
         return;
     }
     if (!modelIds.length) {
@@ -1983,16 +2107,33 @@ async function downloadEngineModels(options = {}) {
     const managedIds = modelIds.filter((id) => isManagedLlmDownloadId(id, byId.get(id)?.source));
     const engineIds = modelIds.filter((id) => !isManagedLlmDownloadId(id, byId.get(id)?.source));
 
+    const wantAnySeparator = wantDemucs || wantMelBand;
     // Managed LLM GGUF (non-Sakura) → Advanced pull; Sakura / Hub → engine download.
-    if (managedIds.length && !engineIds.length && !wantDemucs) {
+    if (managedIds.length && !engineIds.length && !wantAnySeparator) {
         await downloadManagedLlmModels(managedIds, { force });
         return;
     }
-    if (managedIds.length && (engineIds.length || wantDemucs)) {
+    if (managedIds.length && (engineIds.length || wantAnySeparator)) {
         const managedRes = await downloadManagedLlmModels(managedIds, { force });
         if (!managedRes?.ok) return managedRes;
-        if (!engineIds.length && wantDemucs) {
-            await ensureEngineDemucs({ force, silent: false });
+        if (!engineIds.length && wantAnySeparator) {
+            if (getEngineModelsBusy()) return;
+            setEngineDownloadBusy(true);
+            setEngineDownloadProgressPct(0);
+            try {
+                if (wantDemucs) {
+                    await ensureEngineDemucs({ force, silent: false, assumeBusy: true });
+                }
+                if (wantMelBand) {
+                    await ensureEngineSeparatorKind('mel-band-roformer', {
+                        force,
+                        silent: false,
+                        assumeBusy: true,
+                    });
+                }
+            } finally {
+                setEngineDownloadBusy(false);
+            }
             return;
         }
         modelIds = engineIds;
@@ -2043,6 +2184,14 @@ async function downloadEngineModels(options = {}) {
             if (wantDemucs) {
                 appendEngineDownloadLog('继续安装 Demucs（人声分离）…');
                 await ensureEngineDemucs({ force, silent: false, assumeBusy: true });
+            }
+            if (wantMelBand) {
+                appendEngineDownloadLog('继续安装 Mel-Band-RoFormer…');
+                await ensureEngineSeparatorKind('mel-band-roformer', {
+                    force,
+                    silent: false,
+                    assumeBusy: true,
+                });
             }
         } else if (res?.cancelled) {
             const msg = res.error || '已取消下载';
@@ -2130,6 +2279,7 @@ async function downloadEngineModels(options = {}) {
             downloadEngineModels,
             downloadManagedLlmModels,
             ensureEngineDemucs,
+            ensureEngineSeparatorKind,
             ensureEngineGpuSupport,
             ensureEngineTorchCuda,
             formatEngineTestResultMessage,

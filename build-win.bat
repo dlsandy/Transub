@@ -55,7 +55,8 @@ if not "%EXITCODE%"=="0" (
   if defined TRANSUB_PACKAGING_BASE (
     echo Staging: %TRANSUB_PACKAGING_BASE%
   ) else (
-    echo Staging: %~dp0..\Transub-packaging\
+    rem Trailing \ before ) breaks cmd paren blocks — keep path without final slash.
+    echo Staging: %~dp0..\Transub-packaging
   )
   echo Log: %~dp0dist\build-win.log
   if "%PAUSE_AT_END%"=="1" (
@@ -67,9 +68,9 @@ if not "%EXITCODE%"=="0" (
 
 echo.
 echo [build-win] ok
-echo Artifacts: %~dp0dist\
-echo   Transub-*-win.zip                     first-install / auto-update full zip
-echo   website-update\*-update.zip           upload to official site
+echo Artifacts: %~dp0dist
+echo   Transub-VERSION-win.zip               first-install / auto-update full zip
+echo   website-update\VERSION-update.zip     upload to official site
 echo   update-manifest + block/delta zips
 echo Log: %~dp0dist\build-win.log
 if "%PAUSE_AT_END%"=="1" (

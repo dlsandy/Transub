@@ -152,13 +152,18 @@ function mergeTransWithAiOptions(input = {}) {
         smartTranslatePlotPolish: true,
         smartTranslateFaithfulVerify: true,
         smartTranslateAddressConsistency: true,
-        smartTranslatePolishSampleLimit: 36,
+        smartTranslatePolishSampleLimit: 72,
         /** Pro Laya：auto=忠实复核等优先用本地 System One；off=仅启发式/LLM */
         jevDecisionMode: 'auto',
         jevDecisionEndpoint: 'local',
+        jevDecisionWedgeProfile: 'full',
+        jevDecisionConfPreset: 'custom',
         jevDecisionMinConfidence: 0.55,
+        jevScoreConcurrency: 1,
         /** auto: follow perfProfile; on/off force */
         asrSecondOpinion: 'auto',
+        /** Preferred sibling ASR for second opinion: auto | model id */
+        asrSecondOpinionModel: 'auto',
         /** Hy-MT multi-cue window: auto | 1 | 2 | 3 | 4 */
         hyMtWindowLines: 'auto',
         sensevoiceRichTags: 'sidecar',
@@ -174,8 +179,12 @@ function mergeTransWithAiOptions(input = {}) {
         /** Film Brief sampling: auto = adaptive (~56 cues); full = all cues */
         filmBriefSampleMode: 'auto',
         sakuraNsfwPrompt: null,
-        filmAudioEnhance: true,
-        /** When filmAudioEnhance: Demucs vocals feed VAD only; ASR keeps original mix */
+        /** off | on | auto (SNR probe before ASR); default off */
+        filmAudioEnhanceMode: 'off',
+        filmAudioEnhance: false,
+        /** demucs | mel-band-roformer (legacy mini-bs* migrates to demucs on save) */
+        filmSeparatorBackend: 'demucs',
+        /** When filmAudioEnhance: separated vocals feed VAD only; ASR keeps original mix */
         enhanceForVadOnly: true,
         filmVadPreset: false,
         filmVadThreshold: null,
@@ -198,6 +207,8 @@ function mergeTransWithAiOptions(input = {}) {
         autoSuggestSpeakers: false,
         speakerCount: 2,
         perfProfile: 'quality',
+        qwenAsrRuntime: 'hf',
+        qwenAsrFallbackHf: true,
         qwenAsrBatchMode: 'aggressive',
         vadMaxSingleSegmentMs: 5000,
         smartSplitWithVad: true,
@@ -227,6 +238,8 @@ function mergeTransWithAiOptions(input = {}) {
         subtitleEditorPath: '',
         uiLocale: 'zh-Hans',
         autoUpdateCheckInterval: 'weekly',
+        tdpAutoCheckInterval: 'weekly',
+        lastTdpAutoCheckAt: '',
         lastAutoUpdateCheckAt: '',
         activePresetId: 'ja-av-qwen3-galgame-ten',
         activeComboPlanId: '',
@@ -234,8 +247,8 @@ function mergeTransWithAiOptions(input = {}) {
         externalImportAction: 'list_when_idle',
         postBatchQc: true,
         postBatchQcFixMode: 'smart',
-        /** QC 修复：字数超过此值则尝试静音分割（0=关闭）。默认 15。 */
-        qcSilenceSplitChars: 15,
+        /** QC 修复：字数超过此值则尝试静音分割（0=关闭）。默认 22。 */
+        qcSilenceSplitChars: 22,
         qcSmartLlmSplit: true,
         qcSmartRetranscribe: true,
         qcSmartSemanticReview: true,
@@ -335,6 +348,14 @@ function mergeTransWithAiOptions(input = {}) {
             const v = String(merged.qwenAsrBatchMode || 'aggressive').trim().toLowerCase();
             merged.qwenAsrBatchMode = (v === 'conservative' || v === 'auto') ? v : 'aggressive';
         }
+        try {
+            const { normalizeQwenAsrRuntime } = require('../src/js/qwen-asr-runtime-core');
+            merged.qwenAsrRuntime = normalizeQwenAsrRuntime(merged.qwenAsrRuntime);
+        } catch {
+            const v = String(merged.qwenAsrRuntime || 'hf').trim().toLowerCase();
+            merged.qwenAsrRuntime = (v === 'llamacpp' || v === 'llama' || v === 'gguf') ? 'llamacpp' : 'hf';
+        }
+        merged.qwenAsrFallbackHf = merged.qwenAsrFallbackHf !== false;
     }
     delete merged.autoContentProfile;
 
@@ -455,6 +476,16 @@ function mergeTransWithAiOptions(input = {}) {
             : 'off';
     }
     merged.lastAutoUpdateCheckAt = String(merged.lastAutoUpdateCheckAt || '').trim();
+    try {
+        const { normalizeTdpAutoCheckInterval } = require('./tdp-auto-check');
+        merged.tdpAutoCheckInterval = normalizeTdpAutoCheckInterval(merged.tdpAutoCheckInterval);
+    } catch {
+        const raw = String(merged.tdpAutoCheckInterval || '').trim().toLowerCase();
+        merged.tdpAutoCheckInterval = ['off', 'daily', 'weekly', 'monthly'].includes(raw)
+            ? raw
+            : 'weekly';
+    }
+    merged.lastTdpAutoCheckAt = String(merged.lastTdpAutoCheckAt || '').trim();
     merged.shelfOpenAfterBatch = !!merged.shelfOpenAfterBatch;
     merged.rememberLastOpenDir = merged.rememberLastOpenDir !== false;
     merged.lastOpenDir = String(merged.lastOpenDir || '').trim();
@@ -691,6 +722,20 @@ function mergeTransWithAiOptions(input = {}) {
             merged.jevDecisionEndpoint = jev.normalizeJevEndpointPref(
                 merged.jevDecisionEndpoint || merged.jevEndpoint || 'local',
             );
+            try {
+                const perf = require('../src/js/jev-laya-perf-core');
+                merged.jevDecisionWedgeProfile = perf.normalizeWedgeProfile(merged.jevDecisionWedgeProfile);
+                merged.jevDecisionConfPreset = perf.normalizeConfPreset(merged.jevDecisionConfPreset);
+                merged.jevScoreConcurrency = perf.clampScoreConcurrency(merged.jevScoreConcurrency);
+                if (merged.jevDecisionConfPreset !== 'custom') {
+                    const presetConf = perf.confidenceForPreset(merged.jevDecisionConfPreset);
+                    if (presetConf != null) merged.jevDecisionMinConfidence = presetConf;
+                }
+            } catch {
+                merged.jevDecisionWedgeProfile = 'full';
+                merged.jevDecisionConfPreset = 'custom';
+                merged.jevScoreConcurrency = 1;
+            }
             merged.jevDecisionMinConfidence = jev.clampJevMinConfidence(merged.jevDecisionMinConfidence);
         } catch {
             const s = String(merged.jevDecisionMode == null ? 'auto' : merged.jevDecisionMode).trim().toLowerCase();
@@ -705,8 +750,8 @@ function mergeTransWithAiOptions(input = {}) {
     {
         const n = Number(merged.smartTranslatePolishSampleLimit);
         merged.smartTranslatePolishSampleLimit = Number.isFinite(n)
-            ? Math.max(4, Math.min(36, Math.round(n)))
-            : 36;
+            ? Math.max(4, Math.min(96, Math.round(n)))
+            : 72;
     }
     {
         const s = String(merged.filmBriefSampleMode || 'auto').trim().toLowerCase();
@@ -736,15 +781,46 @@ function mergeTransWithAiOptions(input = {}) {
     {
         let clampAuto;
         let clampChunk;
+        let normalizeSep = null;
+        let normalizeEnhanceMode = null;
+        let enhanceFromMode = null;
         try {
             ({
                 clampFilmDemucsAutoSplitMinutes: clampAuto,
                 clampFilmDemucsChunkMinutes: clampChunk,
+                normalizeFilmSeparatorBackend: normalizeSep,
+                normalizeFilmAudioEnhanceMode: normalizeEnhanceMode,
+                filmAudioEnhanceFromMode: enhanceFromMode,
             } = require('../src/js/settings-options-normalize-core'));
         } catch {
             clampAuto = null;
             clampChunk = null;
+            normalizeSep = null;
+            normalizeEnhanceMode = null;
+            enhanceFromMode = null;
         }
+        const inputHadEnhanceMode = Object.prototype.hasOwnProperty.call(
+            input || {},
+            'filmAudioEnhanceMode',
+        );
+        merged.filmAudioEnhanceMode = typeof normalizeEnhanceMode === 'function'
+            ? normalizeEnhanceMode(
+                inputHadEnhanceMode ? merged.filmAudioEnhanceMode : undefined,
+                { filmAudioEnhance: merged.filmAudioEnhance },
+            )
+            : (() => {
+                if (inputHadEnhanceMode) {
+                    const m = String(merged.filmAudioEnhanceMode || '').trim().toLowerCase();
+                    if (m === 'on' || m === 'auto' || m === 'off') return m;
+                }
+                return merged.filmAudioEnhance ? 'on' : 'off';
+            })();
+        merged.filmAudioEnhance = typeof enhanceFromMode === 'function'
+            ? enhanceFromMode(merged.filmAudioEnhanceMode)
+            : merged.filmAudioEnhanceMode === 'on';
+        merged.filmSeparatorBackend = typeof normalizeSep === 'function'
+            ? normalizeSep(merged.filmSeparatorBackend)
+            : 'demucs';
         merged.filmDemucsAutoSplitMinutes = typeof clampAuto === 'function'
             ? clampAuto(merged.filmDemucsAutoSplitMinutes)
             : (() => {
@@ -759,6 +835,10 @@ function mergeTransWithAiOptions(input = {}) {
                 if (!Number.isFinite(n)) return 60;
                 return Math.max(10, Math.min(240, Math.round(n)));
             })();
+        const modeAllows = merged.filmAudioEnhanceMode === 'on'
+            || merged.filmAudioEnhanceMode === 'auto';
+        merged.enhanceForVadOnly = modeAllows && !!merged.enhanceForVadOnly;
+        merged.filmVadPreset = !!merged.filmVadPreset && !modeAllows;
     }
     merged.qcSmartLlmSplit = merged.qcSmartLlmSplit !== false;
     merged.qcSmartRetranscribe = merged.qcSmartRetranscribe !== false;

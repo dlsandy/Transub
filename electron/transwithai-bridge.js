@@ -513,6 +513,11 @@ function syncAutoUpdateCheckFromSavedOptions(options = {}) {
         const { app } = require('electron');
         syncAutoUpdateCheckFromOptions(app, options);
     } catch { /* ignore */ }
+    try {
+        const { syncTdpAutoCheckFromOptions } = require('./tdp-auto-check');
+        const { app } = require('electron');
+        syncTdpAutoCheckFromOptions(app, options);
+    } catch { /* ignore */ }
 }
 
 function broadcastSettingsUpdated(options = {}) {

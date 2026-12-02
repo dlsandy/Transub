@@ -33,11 +33,11 @@
     }
 
     function legacyIslandBatchSize(asrModelId) {
-        return isQwen17bModel(asrModelId) ? 8 : 16;
+        return isQwen17bModel(asrModelId) ? 10 : 16;
     }
 
     function islandBatchCap(asrModelId) {
-        return isQwen17bModel(asrModelId) ? 16 : 32;
+        return isQwen17bModel(asrModelId) ? 12 : 32;
     }
 
     function asrRunsOnCuda(device) {
@@ -59,9 +59,11 @@
         }
         if (avail <= 0) return legacyIslandBatchSize(is17 ? '1.7b' : '0.6b');
         if (is17) {
-            if (avail >= 14000) return 16;
+            // Cap aligns with aggressive (12). Tight VRAM falls back below conservative (10).
             if (avail >= 10000) return 12;
-            if (avail >= 7000) return 8;
+            // 8–10GB cards often have ~8GB free after load; keep 12 with OOM split.
+            if (avail >= 8000) return 12;
+            if (avail >= 7000) return 10;
             if (avail >= 5000) return 6;
             return 4;
         }
@@ -89,8 +91,7 @@
         const total = Number(input.gpuTotalMiB) || 0;
         let out = opt;
         if (is17) {
-            if (total >= 16000) out = Math.max(out, 16);
-            else if (total >= 12000) out = Math.max(out, 12);
+            if (total >= 12000) out = Math.max(out, 12);
             else if (total >= 10000) out = Math.max(out, 10);
         } else {
             if (total >= 12000) out = Math.max(out, 32);
@@ -109,7 +110,7 @@
         const mode = normalizeQwenAsrBatchMode(input.qwenAsrBatchMode ?? input.mode);
         const asr = String(input.asrModelId || input.engineAsrModel || '').trim();
         const is17 = isQwen17bModel(asr);
-        const base = is17 ? 8 : 16;
+        const base = is17 ? 10 : 16;
         const cap = islandBatchCap(asr);
         if (!asrRunsOnCuda(input.device)) {
             return Math.max(1, Math.min(2, Math.floor(base / 4) || 1));

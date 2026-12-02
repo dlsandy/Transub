@@ -7,7 +7,7 @@ describe('progress-display-core', () => {
     it('stageLabel dual phases', () => {
         assert.strictEqual(
             prog.stageLabel('transcribe', { itemDualPhase: 'transcribe' }),
-            '双语 · 生成原文',
+            '双语 · 原文听写',
         );
         assert.strictEqual(
             prog.stageLabel('transcribe', { itemDualPhase: 'translate' }),
@@ -52,7 +52,7 @@ describe('progress-display-core', () => {
             itemDualPhase: 'transcribe',
             scrubProgressDetail: scrub,
         });
-        assert.ok(label.includes('双语 · 生成原文'));
+        assert.ok(label.includes('双语 · 原文听写'));
         assert.ok(label.includes('00:10'));
     });
 

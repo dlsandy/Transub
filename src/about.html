@@ -21,16 +21,62 @@
             flex-direction: column;
             overflow: hidden;
         }
-        .about-main {
+        .about-shell {
             flex: 1;
             min-height: 0;
-            padding: 1.35rem 1.5rem 1.15rem;
             display: flex;
             flex-direction: column;
+        }
+        .about-tabs {
+            display: flex;
+            gap: 0.15rem;
+            padding: 0.65rem 1rem 0;
+            border-bottom: 1px solid #e5e7eb;
+            flex-shrink: 0;
+            background: #f9fafb;
+        }
+        .about-tab {
+            appearance: none;
+            border: 0;
+            background: transparent;
+            color: #6b7280;
+            font-size: 0.8125rem;
+            font-weight: 600;
+            padding: 0.55rem 0.85rem;
+            margin-bottom: -1px;
+            border-bottom: 2px solid transparent;
+            cursor: pointer;
+            border-radius: 0.4rem 0.4rem 0 0;
+        }
+        .about-tab:hover {
+            color: #374151;
+            background: #f3f4f6;
+        }
+        .about-tab[aria-selected="true"] {
+            color: #111827;
+            border-bottom-color: #111827;
+            background: transparent;
+        }
+        .about-panels {
+            flex: 1;
+            min-height: 0;
+            position: relative;
+        }
+        .about-panel {
+            display: none !important;
+            height: 100%;
+            overflow-y: auto;
+            box-sizing: border-box;
+        }
+        .about-panel.is-active {
+            display: flex !important;
+            flex-direction: column;
+        }
+        .about-main {
+            padding: 1.2rem 1.5rem 1.15rem;
             align-items: center;
             text-align: center;
             gap: 0.55rem;
-            overflow-y: auto;
         }
         .about-main img {
             width: 3.75rem;
@@ -110,35 +156,343 @@
         .about-btn[hidden] {
             display: none !important;
         }
+        .about-third {
+            padding: 0.9rem 1.15rem 1.15rem;
+            text-align: left;
+            gap: 0.75rem;
+        }
+        .about-third-lead {
+            margin: 0;
+            font-size: 0.75rem;
+            line-height: 1.55;
+            color: #6b7280;
+        }
+        .about-third-section {
+            margin: 0;
+        }
+        .about-third-section h2 {
+            margin: 0 0 0.4rem;
+            font-size: 0.75rem;
+            font-weight: 700;
+            letter-spacing: 0.02em;
+            color: #6b7280;
+            text-transform: none;
+        }
+        .about-third-list {
+            margin: 0;
+            padding: 0;
+            list-style: none;
+            border: 1px solid #e5e7eb;
+            border-radius: 0.55rem;
+            background: #fff;
+            overflow: hidden;
+        }
+        .about-third-list li {
+            display: grid;
+            grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.35fr) auto;
+            gap: 0.45rem 0.65rem;
+            align-items: baseline;
+            padding: 0.55rem 0.7rem;
+            border-top: 1px solid #f3f4f6;
+            font-size: 0.75rem;
+            line-height: 1.4;
+        }
+        .about-third-list li:first-child {
+            border-top: 0;
+        }
+        .about-third-name {
+            font-weight: 600;
+            color: #111827;
+            text-align: left;
+        }
+        .about-third-name[data-url] {
+            color: #1d4ed8;
+            cursor: pointer;
+            text-decoration: none;
+            background: none;
+            border: 0;
+            padding: 0;
+            font: inherit;
+            font-weight: 600;
+        }
+        .about-third-name[data-url]:hover {
+            text-decoration: underline;
+        }
+        .about-third-use {
+            color: #6b7280;
+        }
+        .about-third-license {
+            color: #9ca3af;
+            white-space: nowrap;
+            text-align: right;
+        }
+        .about-third-note {
+            margin: 0;
+            font-size: 0.71875rem;
+            line-height: 1.55;
+            color: #9ca3af;
+        }
+        html.main-theme-dark body {
+            background: #141214;
+            color: #f3f0f1;
+        }
+        html.main-theme-dark .about-tabs {
+            background: #141214;
+            border-bottom-color: #2a2628;
+        }
+        html.main-theme-dark .about-tab {
+            color: #9a9294;
+        }
+        html.main-theme-dark .about-tab:hover {
+            color: #f3f0f1;
+            background: #1c191b;
+        }
+        html.main-theme-dark .about-tab[aria-selected="true"] {
+            color: #f3f0f1;
+            border-bottom-color: #f3f0f1;
+        }
+        html.main-theme-dark .about-main h1,
+        html.main-theme-dark .about-third-name {
+            color: #f3f0f1;
+        }
+        html.main-theme-dark .about-desc,
+        html.main-theme-dark .about-third-use,
+        html.main-theme-dark .about-third-lead {
+            color: #b7afb1;
+        }
+        html.main-theme-dark .about-version,
+        html.main-theme-dark .about-meta,
+        html.main-theme-dark .about-third-license,
+        html.main-theme-dark .about-third-note,
+        html.main-theme-dark .about-third-section h2 {
+            color: #9a9294;
+        }
+        html.main-theme-dark .about-btn {
+            background: #1c191b;
+            border-color: #2a2628;
+            color: #f3f0f1;
+        }
+        html.main-theme-dark .about-btn:hover {
+            background: #242022;
+            border-color: #3a3436;
+        }
+        html.main-theme-dark .about-btn i {
+            color: #9a9294;
+        }
+        html.main-theme-dark .about-btn-primary {
+            background: #f3f0f1;
+            border-color: #f3f0f1;
+            color: #141214;
+        }
+        html.main-theme-dark .about-btn-primary:hover {
+            background: #fff;
+            border-color: #fff;
+        }
+        html.main-theme-dark .about-btn-primary i {
+            color: #6b6567;
+        }
+        html.main-theme-dark .about-third-list {
+            background: #1c191b;
+            border-color: #2a2628;
+        }
+        html.main-theme-dark .about-third-list li {
+            border-top-color: #2a2628;
+        }
+        html.main-theme-dark .about-third-name[data-url] {
+            color: #93c5fd;
+        }
+        @media (max-width: 420px) {
+            .about-third-list li {
+                grid-template-columns: 1fr;
+                gap: 0.15rem;
+            }
+            .about-third-license {
+                text-align: left;
+                white-space: normal;
+            }
+        }
     </style>
 </head>
 <body>
-    <main class="about-main">
-        <img src="icon-64.png" alt="" width="60" height="60" decoding="async">
-        <h1>Transub 字幕工厂</h1>
-        <p id="aboutVersion" class="about-version">…</p>
-        <p id="aboutAdvancedStatus" class="about-meta" style="margin-top:0.1rem">Pro：检测中…</p>
-        <p class="about-desc">音视频字幕转写、翻译、编辑和烧录成片</p>
-        <p class="about-meta"></p>
-        <div class="about-actions">
-            <button type="button" id="aboutWebsiteBtn" class="about-btn about-btn-span about-btn-primary">
-                <i class="fa fa-globe" aria-hidden="true"></i>
-                <span>官方网站 www.transub.cc</span>
-            </button>
-            <button type="button" id="aboutGithubBtn" class="about-btn">
-                <i class="fa fa-github" aria-hidden="true"></i>
-                <span>Github</span>
-            </button>
-            <button type="button" id="aboutGitcodeBtn" class="about-btn">
-                <i class="fa fa-cloud-download" aria-hidden="true"></i>
-                <span>GitCode</span>
-            </button>
-            <button type="button" id="aboutAfdianBtn" class="about-btn about-btn-span">
-                <i class="fa fa-heart" aria-hidden="true"></i>
-                <span>激活Pro功能</span>
-            </button>
+    <div class="about-shell">
+        <div class="about-tabs" role="tablist" aria-label="关于">
+            <button type="button" role="tab" class="about-tab" id="aboutTabApp" data-about-tab="app" aria-selected="true" aria-controls="aboutPanelApp">关于</button>
+            <button type="button" role="tab" class="about-tab" id="aboutTabThirdParty" data-about-tab="third-party" aria-selected="false" aria-controls="aboutPanelThirdParty">第三方</button>
         </div>
-    </main>
+        <div class="about-panels">
+            <section class="about-panel about-main is-active" id="aboutPanelApp" role="tabpanel" aria-labelledby="aboutTabApp" data-about-panel="app">
+                <img src="icon-64.png" alt="" width="60" height="60" decoding="async">
+                <h1>Transub 字幕工厂</h1>
+                <p id="aboutVersion" class="about-version">…</p>
+                <p id="aboutAdvancedStatus" class="about-meta" style="margin-top:0.1rem">Pro：检测中…</p>
+                <p class="about-desc">音视频字幕转写、翻译、编辑和烧录成片</p>
+                <p class="about-meta"></p>
+                <div class="about-actions">
+                    <button type="button" id="aboutWebsiteBtn" class="about-btn about-btn-span about-btn-primary">
+                        <i class="fa fa-globe" aria-hidden="true"></i>
+                        <span>官方网站 www.transub.cc</span>
+                    </button>
+                    <button type="button" id="aboutGithubBtn" class="about-btn">
+                        <i class="fa fa-github" aria-hidden="true"></i>
+                        <span>Github</span>
+                    </button>
+                    <button type="button" id="aboutGitcodeBtn" class="about-btn">
+                        <i class="fa fa-cloud-download" aria-hidden="true"></i>
+                        <span>GitCode</span>
+                    </button>
+                    <button type="button" id="aboutAfdianBtn" class="about-btn about-btn-span">
+                        <i class="fa fa-heart" aria-hidden="true"></i>
+                        <span>激活Pro功能</span>
+                    </button>
+                </div>
+            </section>
+            <section class="about-panel about-third" id="aboutPanelThirdParty" role="tabpanel" aria-labelledby="aboutTabThirdParty" data-about-panel="third-party" hidden>
+                <p class="about-third-lead">Transub 站在许多优秀开源项目之上。发行包与源码会用到（含按需下载）下列组件；完整许可证以各上游仓库与模型卡片为准。</p>
+
+                <section class="about-third-section">
+                    <h2>桌面壳与前端</h2>
+                    <ul class="about-third-list">
+                        <li>
+                            <button type="button" class="about-third-name" data-url="https://www.electronjs.org/">Electron</button>
+                            <span class="about-third-use">桌面壳（Chromium + Node）</span>
+                            <span class="about-third-license">MIT</span>
+                        </li>
+                        <li>
+                            <button type="button" class="about-third-name" data-url="https://www.electron.build/">electron-builder</button>
+                            <span class="about-third-use">Windows 打包</span>
+                            <span class="about-third-license">MIT</span>
+                        </li>
+                        <li>
+                            <button type="button" class="about-third-name" data-url="https://github.com/ThaUnknown/jassub">JASSUB</button>
+                            <span class="about-third-use">ASS / 软字幕预览</span>
+                            <span class="about-third-license">MIT</span>
+                        </li>
+                        <li>
+                            <button type="button" class="about-third-name" data-url="https://github.com/nk2028/opencc-js">OpenCC / opencc-js</button>
+                            <span class="about-third-use">简繁转换</span>
+                            <span class="about-third-license">MIT / Apache-2.0</span>
+                        </li>
+                        <li>
+                            <button type="button" class="about-third-name" data-url="https://fontawesome.com/">Font Awesome 4.7</button>
+                            <span class="about-third-use">UI 图标字体</span>
+                            <span class="about-third-license">SIL OFL 1.1</span>
+                        </li>
+                        <li>
+                            <button type="button" class="about-third-name" data-url="https://tailwindcss.com/">Tailwind CSS</button>
+                            <span class="about-third-use">样式构建</span>
+                            <span class="about-third-license">MIT</span>
+                        </li>
+                        <li>
+                            <span class="about-third-name">json5 / undici / esbuild</span>
+                            <span class="about-third-use">解析、HTTP、打包</span>
+                            <span class="about-third-license">MIT</span>
+                        </li>
+                    </ul>
+                </section>
+
+                <section class="about-third-section">
+                    <h2>媒体与运行时</h2>
+                    <ul class="about-third-list">
+                        <li>
+                            <button type="button" class="about-third-name" data-url="https://ffmpeg.org/">FFmpeg</button>
+                            <span class="about-third-use">解码、波形、烧录</span>
+                            <span class="about-third-license">LGPL / GPL</span>
+                        </li>
+                        <li>
+                            <button type="button" class="about-third-name" data-url="https://www.python.org/">CPython</button>
+                            <span class="about-third-use">Engine Embeddable 运行时</span>
+                            <span class="about-third-license">PSF</span>
+                        </li>
+                        <li>
+                            <button type="button" class="about-third-name" data-url="https://pytorch.org/">PyTorch</button>
+                            <span class="about-third-use">ASR / 分离 / 对齐加速</span>
+                            <span class="about-third-license">BSD-style</span>
+                        </li>
+                        <li>
+                            <button type="button" class="about-third-name" data-url="https://github.com/OpenNMT/CTranslate2">CTranslate2</button>
+                            <span class="about-third-use">Whisper CT2 等推理</span>
+                            <span class="about-third-license">MIT</span>
+                        </li>
+                        <li>
+                            <button type="button" class="about-third-name" data-url="https://onnxruntime.ai/">ONNX Runtime</button>
+                            <span class="about-third-use">部分模型推理</span>
+                            <span class="about-third-license">MIT</span>
+                        </li>
+                        <li>
+                            <button type="button" class="about-third-name" data-url="https://github.com/ggerganov/llama.cpp">llama.cpp</button>
+                            <span class="about-third-use">本机大模型（llama-server）</span>
+                            <span class="about-third-license">MIT</span>
+                        </li>
+                    </ul>
+                </section>
+
+                <section class="about-third-section">
+                    <h2>语音识别与音频</h2>
+                    <ul class="about-third-list">
+                        <li>
+                            <button type="button" class="about-third-name" data-url="https://github.com/SYSTRAN/faster-whisper">faster-whisper</button>
+                            <span class="about-third-use">Whisper CT2 听写</span>
+                            <span class="about-third-license">MIT</span>
+                        </li>
+                        <li>
+                            <button type="button" class="about-third-name" data-url="https://github.com/openai/whisper">OpenAI Whisper</button>
+                            <span class="about-third-use">听写模型族</span>
+                            <span class="about-third-license">MIT（权重见模型卡）</span>
+                        </li>
+                        <li>
+                            <button type="button" class="about-third-name" data-url="https://github.com/modelscope/FunASR">FunASR / SenseVoice</button>
+                            <span class="about-third-use">多语听写与标签</span>
+                            <span class="about-third-license">见上游</span>
+                        </li>
+                        <li>
+                            <button type="button" class="about-third-name" data-url="https://github.com/facebookresearch/demucs">Demucs</button>
+                            <span class="about-third-use">人声分离</span>
+                            <span class="about-third-license">MIT</span>
+                        </li>
+                        <li>
+                            <span class="about-third-name">Silero / TEN / FireRed / WhisperSeg VAD</span>
+                            <span class="about-third-use">人声活动检测与切段</span>
+                            <span class="about-third-license">见各上游</span>
+                        </li>
+                        <li>
+                            <span class="about-third-name">其他 ASR 模型</span>
+                            <span class="about-third-use">按需专科听写</span>
+                            <span class="about-third-license">见模型卡</span>
+                        </li>
+                    </ul>
+                </section>
+
+                <section class="about-third-section">
+                    <h2>机器翻译与相关模型</h2>
+                    <ul class="about-third-list">
+                        <li>
+                            <span class="about-third-name">Sakura / GalTransl 等</span>
+                            <span class="about-third-use">日译中专训模型</span>
+                            <span class="about-third-license">多为 CC-BY-NC-SA</span>
+                        </li>
+                        <li>
+                            <span class="about-third-name">Helsinki-NLP Opus-MT 等</span>
+                            <span class="about-third-use">多语机器翻译</span>
+                            <span class="about-third-license">见模型卡</span>
+                        </li>
+                        <li>
+                            <span class="about-third-name">Qwen / HY-MT2 等</span>
+                            <span class="about-third-use">多语或粤语等成片路径</span>
+                            <span class="about-third-license">见模型卡</span>
+                        </li>
+                        <li>
+                            <span class="about-third-name">用户自备云端 API（BYOK）</span>
+                            <span class="about-third-use">Pro 外部 / 智能翻译</span>
+                            <span class="about-third-license">服务商条款</span>
+                        </li>
+                    </ul>
+                </section>
+
+                <p class="about-third-note">模型权重通常由用户在向导或设置中下载，不随 MIT Core 源代码一并再许可。npm 传递依赖以 package-lock 与各包 LICENSE 为准；Python 侧以 Engine runtime 与 PyPI 元数据为准。商标归各自权利人所有。</p>
+                <p class="about-third-note">若你是权利人并认为署名有误或遗漏，请通过 GitHub Issue 告知，我们会尽快更正。感谢所有上游作者与社区贡献者。</p>
+            </section>
+        </div>
+    </div>
     <script src="js/subtitle-chinese-core.js"></script>
     <script src="js/i18n-core.js"></script>
     <script src="js/i18n-catalogs.js"></script>

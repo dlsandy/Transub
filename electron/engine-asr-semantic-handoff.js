@@ -8,6 +8,7 @@ const { requireAsrSemanticRepair } = require('./advanced-gates');
 const { runAsrSemanticRepairWithLock } = require('./asr-semantic-repair');
 const {
     planAsrSecondOpinionBatch,
+    planPreMtPrimaryAsrGpuHold,
     applyPreMtTranscribeGpuHold,
     applySecondOpinionAfterTranscribe,
     isTranslateLikeEngineTask,
@@ -162,6 +163,87 @@ function finalizePreMtTranslateOutcome(outcome, ctx = {}) {
 }
 
 /**
+ * Resolve chat vs hybrid sentence model ids for auto-repair skip (avoid 8B→Hy-MT reload).
+ * Mirrors runtime decideHybridChunkMt so empty preferred still picks installed Hy-MT/Sakura.
+ * @param {object} merged
+ * @returns {{ hybridSentenceModelId: string, reconstructChatModelId: string, hybridSentenceIsTranslateOnly: boolean }}
+ */
+function resolveHybridSentenceHandoffModels(merged = {}) {
+    const out = {
+        hybridSentenceModelId: '',
+        reconstructChatModelId: '',
+        hybridSentenceIsTranslateOnly: false,
+    };
+    try {
+        const hybridCore = require('../src/js/smart-translate-hybrid-core');
+        const {
+            decideHybridChunkMt,
+            resolveHybridPreferredId,
+        } = require('./smart-translate-hybrid');
+        const { readAdvancedDoc } = require('./advanced-license-data');
+        const catalog = require('../src/js/advanced-managed-llm-catalog-core');
+        const { resolveChatCapableManagedModelId } = require('./advanced-llm-resolve');
+        const doc = readAdvancedDoc()?.doc || {};
+        const managed = catalog.normalizeManagedLlm(doc.managedLlm);
+        const lite = hybridCore.applySmartTranslateLiteOptions({
+            smartTranslateModelId: merged.smartTranslateModelId || managed.smartTranslateModelId,
+            hybridMtModelId: merged.hybridMtModelId,
+            engineLlmMtModel: merged.engineLlmMtModel,
+            engineMtModel: merged.engineMtModel,
+            smartTranslateHybridMt: merged.smartTranslateHybridMt,
+        });
+        const hybridOn = !!lite._smartTranslateLite
+            || hybridCore.normalizeHybridMtOption(
+                merged.smartTranslateHybridMt != null
+                    ? merged.smartTranslateHybridMt
+                    : true,
+            );
+        if (!hybridOn) return out;
+        // Smart-translate must be on for this handoff to matter.
+        const st = merged.smartTranslate;
+        if (st === false || st === 0) return out;
+        const stStr = String(st == null ? '' : st).trim().toLowerCase();
+        if (stStr === 'off' || stStr === 'false' || stStr === '0' || stStr === 'no') return out;
+
+        const preferredId = resolveHybridPreferredId({
+            preferredId: merged.preferredId,
+            hybridMtModelId: lite.hybridMtModelId || merged.hybridMtModelId,
+            engineLlmMtModel: lite.engineLlmMtModel || merged.engineLlmMtModel,
+            engineMtModel: merged.engineMtModel,
+        }) || String(lite.hybridMtModelId || '').trim();
+        const decided = decideHybridChunkMt({
+            enabled: true,
+            language: merged.language || merged.sourceLanguage || 'ja',
+            cues: Array.isArray(merged._hybridProbeCues) ? merged._hybridProbeCues : [{ text: 'あ' }],
+            preferredId,
+            targetLang: merged.targetLang || merged.subtitleTargetLang,
+            subtitleTargetLang: merged.subtitleTargetLang || merged.targetLang,
+            chineseSubtitleVariant: merged.chineseSubtitleVariant,
+            targetLanguage: merged.targetLanguage,
+            contentProfile: merged.contentProfile || merged.senseProfile,
+            senseProfile: merged.senseProfile || merged.contentProfile,
+            strongAv: merged.strongAv,
+            vramGb: merged.vramGb,
+        });
+        if (!decided?.ok || !decided.modelId) return out;
+        const sentenceId = String(decided.modelId || '').trim();
+        if (!hybridCore.isTranslateOnlyLike(sentenceId)) return out;
+
+        const chatProbe = String(
+            merged.asrSemanticRepairModelId
+            || managed.smartTranslateModelId
+            || managed.activeModelId
+            || '',
+        ).trim();
+        const chatId = resolveChatCapableManagedModelId(managed, chatProbe).modelId || chatProbe;
+        out.hybridSentenceModelId = sentenceId;
+        out.reconstructChatModelId = String(chatId || '').trim();
+        out.hybridSentenceIsTranslateOnly = true;
+    } catch (_) { /* keep empty → no skip */ }
+    return out;
+}
+
+/**
  * @param {object} fileMerged
  * @param {string} engineTask
  * @param {object} options
@@ -176,6 +258,18 @@ function planAsrSemanticRepairBatch(fileMerged = {}, engineTask = '', options = 
         const mode = core.resolveRepairMode(merged);
         const speedSkip = mode !== 'off' && core.isSpeedPerfProfile(merged);
         return { enabled: false, reason: speedSkip ? 'speed_profile' : 'mode_off' };
+    }
+    const handoffModels = resolveHybridSentenceHandoffModels(merged);
+    if (core.shouldSkipAutoRepairForHybridSentenceHandoff({
+        ...merged,
+        ...handoffModels,
+    })) {
+        return {
+            enabled: false,
+            reason: 'hybrid_sentence_mt_handoff',
+            mode: core.resolveRepairMode(merged),
+            hybridSentenceModelId: handoffModels.hybridSentenceModelId,
+        };
     }
     const splitBeforeMt = isTranslateLikeEngineTask(engineTask);
     return {
@@ -278,6 +372,32 @@ function prepareSourceCuesBeforePreMt(sourceCues, ctx = {}, resolvedOutPaths = {
                 }).filter((c) => String(c.text || '').trim());
                 if (cleaned.changed > 0) {
                     ctx.onLog?.(cleaned.summary || `ASR 结构清理：${cleaned.changed}`);
+                }
+                try {
+                    const sidecarPath = String(
+                        outPaths?.source
+                        || outPaths?.ja
+                        || outPaths?.original
+                        || opts.subtitlePath
+                        || opts.sourceSubtitlePath
+                        || '',
+                    ).trim();
+                    if (sidecarPath) {
+                        const { writeAsrCleanupArtifacts } = require('./asr-cleanup-artifacts-io');
+                        const written = writeAsrCleanupArtifacts({
+                            subtitlePath: sidecarPath,
+                            rawCues: cleaned.rawCues,
+                            cleanedCues: cleaned.cues,
+                            stages: cleaned.stages,
+                            summary: cleaned.summary,
+                            options: opts,
+                        });
+                        if (written?.ok && !written.skipped && written.summary) {
+                            ctx.onLog?.(written.summary);
+                        }
+                    }
+                } catch (artErr) {
+                    ctx.onLog?.(`ASR 清理痕迹跳过：${artErr?.message || artErr}`);
                 }
             }
         }
@@ -601,11 +721,25 @@ async function repairJobResultSourceCues(jobResult, options = {}, hooks = {}) {
 async function runEngineJobWithPreMtHandoffs(ctx = {}) {
     const semPlan = planAsrSemanticRepairBatch(ctx.fileMerged, ctx.engineTask, ctx.options);
     const soPlan = planAsrSecondOpinionBatch(ctx.fileMerged, ctx.engineTask, ctx.options);
+    const gpuHoldPlan = planPreMtPrimaryAsrGpuHold(
+        ctx.fileMerged,
+        ctx.engineTask,
+        ctx.options,
+        soPlan,
+    );
     if (soPlan.reason === 'speed_profile') {
-        ctx.onLog?.('转写偏好为速度：已跳过 ASR 二意见（始终开启仍会执行）');
+        ctx.onLog?.('转写偏好为速度：已跳过 ASR 二次听写（始终开启仍会执行）');
     }
     if (semPlan.reason === 'speed_profile') {
         ctx.onLog?.('转写偏好为速度：已跳过转录语义校正（加强仍会执行）');
+    }
+    if (semPlan.reason === 'hybrid_sentence_mt_handoff') {
+        const mid = String(semPlan.hybridSentenceModelId || '').trim();
+        ctx.onLog?.(
+            '转录语义校正（自动）：句级即将改用翻译专用模型'
+            + (mid ? `「${mid}」` : '')
+            + '，跳过以免重复加载对话模型（加强仍会执行）',
+        );
     }
     // Always split dual/translate: SO / semantic / quality QC need a pre-MT boundary,
     // and 字幕库 must register 转录+原文 as soon as the source phase is final.
@@ -626,12 +760,23 @@ async function runEngineJobWithPreMtHandoffs(ctx = {}) {
         ...ctx.jobBody,
         task: 'transcribe',
         progressTask: ctx.engineTask || ctx.jobBody?.task || 'dual',
-    }, soPlan);
+    }, soPlan, gpuHoldPlan);
+    if (gpuHoldPlan.holdPrimaryAsr) {
+        ctx.onLog?.(`译前保留 ASR 显存（${gpuHoldPlan.reason || 'post_asr'}），避免补听整模重载`);
+    }
+    let prepDetail = '准备原文…';
+    if (soPlan.enabled && semPlan.enabled) {
+        prepDetail = '准备原文（随后译前补听 / 二次听写与语义校正）…';
+    } else if (soPlan.enabled) {
+        prepDetail = gpuHoldPlan.reason === 'acoustic_band_relisten'
+            ? '准备原文（随后声学分带补听 / 二次听写）…'
+            : '准备原文（随后 ASR 二次听写）…';
+    } else if (semPlan.enabled) {
+        prepDetail = '准备原文（随后语义校正）…';
+    }
     ctx.onProgress?.({
         stage: 'model',
-        detail: soPlan.enabled && semPlan.enabled
-            ? '准备原文（随后二意见与语义校正）…'
-            : (soPlan.enabled ? '准备原文（随后 ASR 二意见）…' : '准备原文…'),
+        detail: prepDetail,
         percent: 35,
         itemDualPhase: 'source',
     });
@@ -646,7 +791,10 @@ async function runEngineJobWithPreMtHandoffs(ctx = {}) {
         phase1,
         sourceCues: source,
         fileMerged: ctx.fileMerged,
-        options: ctx.options,
+        options: {
+            ...(ctx.options || {}),
+            holdPrimaryAsrForPostPass: !!gpuHoldPlan.holdPrimaryAsr,
+        },
         repairMeta: ctx.repairMeta,
         mediaPath: ctx.repairMeta?.mediaPath || ctx.options?.mediaPath,
         primaryAsr: ctx.repairMeta?.primaryAsr,
@@ -659,7 +807,9 @@ async function runEngineJobWithPreMtHandoffs(ctx = {}) {
     if (soPlan.enabled) {
         ctx.onProgress?.({
             stage: 'asr-second-opinion',
-            detail: 'ASR 二意见（翻译前）…',
+            detail: gpuHoldPlan.reason === 'acoustic_band_relisten'
+                ? '译前处理：声学分带 / 二次听写…'
+                : 'ASR 二次听写（翻译前）…',
             percent: 42,
             itemDualPhase: 'source',
         });
@@ -697,7 +847,7 @@ async function runEngineJobWithPreMtHandoffs(ctx = {}) {
     }
 
     if (shouldReleaseAsrGpuAfterSkippedSecondOpinion(soPlan, soApplied)) {
-        ctx.onLog?.('ASR 二意见未开窗：释放引擎显存以便翻译/语义校正');
+        ctx.onLog?.('ASR 二次听写未开窗：释放引擎显存以便翻译/语义校正');
         try {
             const { releaseGpuAfterQcRetranscribeBurst } = require('./engine-qc-retranscribe-options');
             await releaseGpuAfterQcRetranscribeBurst({

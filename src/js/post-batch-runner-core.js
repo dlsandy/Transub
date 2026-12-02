@@ -434,10 +434,14 @@ async function runPostBatchQcFix(onlyItem = null, { confirm = true, quiet = fals
                             : 15;
                         if (maxChars > 0 && item.path) {
                             try {
+                                const pairPath = typeof resolveQcSemanticPairPathForItem === 'function'
+                                    ? resolveQcSemanticPairPathForItem(item, subPath)
+                                    : (item.sourceSubtitlePath || '');
                                 const sil = await electron.transubQcSilenceSplit({
                                     path: subPath,
                                     mediaPath: item.path,
                                     maxChars,
+                                    pairPath: pairPath || item.sourceSubtitlePath || '',
                                     backupMode: 'off',
                                 });
                                 if (sil?.ok && sil.written) {
@@ -541,10 +545,14 @@ async function runPostBatchQcSilenceSplitOnly(onlyItem = null) {
     for (const item of list) {
         for (const subPath of getPostBatchPathsForItem(item)) {
             try {
+                const pairPath = typeof resolveQcSemanticPairPathForItem === 'function'
+                    ? resolveQcSemanticPairPathForItem(item, subPath)
+                    : (item.sourceSubtitlePath || '');
                 const sil = await electron.transubQcSilenceSplit({
                     path: subPath,
                     mediaPath: item.path,
                     maxChars,
+                    pairPath: pairPath || item.sourceSubtitlePath || '',
                     backupMode: 'off',
                 });
                 if (sil?.ok && sil.written) {

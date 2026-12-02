@@ -67,6 +67,58 @@ function testHeavyMtTranslateEtaNotCrushed() {
     assert.ok(etaSec <= 6 * 3600, `30B cue ETA absurdly high: ${etaSec}s`);
 }
 
+function testAsrRtfxEta() {
+    const startedAt = Date.now() - (60 * 1000);
+    const withRtfx = eta.estimateEtaSec({
+        items: [{ path: 'a.mp4', duration: 600, status: 'running', startedAt }],
+        activePath: 'a.mp4',
+        videoCurrentSec: 100,
+        videoTotalSec: 600,
+        itemStage: 'transcribe',
+        itemProgress: 20,
+        activeStartedAt: startedAt,
+        rtfx: 2,
+        rate: 0.35,
+    });
+    // 500s media remain / RTFx 2 → ~250s (+ no pending)
+    assert.ok(withRtfx >= 200 && withRtfx <= 320, `RTFx ETA out of range: ${withRtfx}`);
+}
+
+function testRateFromHistoryFingerprint() {
+    const entries = [
+        {
+            wallSec: 100, totalDurationSec: 200, device: 'cuda', task: 'dual',
+            asrModel: 'sensevoice-small', mtModel: 'sakura-1.5b',
+        },
+        {
+            wallSec: 120, totalDurationSec: 200, device: 'cuda', task: 'dual',
+            asrModel: 'sensevoice-small', mtModel: 'sakura-1.5b',
+        },
+        {
+            wallSec: 800, totalDurationSec: 200, device: 'cuda', task: 'dual',
+            asrModel: 'sensevoice-small', mtModel: 'hy-mt2-30b-a3b-heretic',
+        },
+        {
+            wallSec: 900, totalDurationSec: 200, device: 'cuda', task: 'dual',
+            asrModel: 'sensevoice-small', mtModel: 'hy-mt2-30b-a3b-heretic',
+        },
+    ];
+    const light = eta.rateFromHistory(entries, {
+        device: 'cuda',
+        task: 'dual',
+        asrModel: 'sensevoice-small',
+        mtModel: 'sakura-1.5b',
+    });
+    const heavy = eta.rateFromHistory(entries, {
+        device: 'cuda',
+        task: 'dual',
+        asrModel: 'sensevoice-small',
+        mtModel: 'hy-mt2-30b-a3b-heretic',
+    });
+    assert.ok(Math.abs(light - 0.55) < 0.05, `light rate ${light}`);
+    assert.ok(heavy > 3.5, `heavy rate ${heavy}`);
+}
+
 function testResolveMtEtaScale() {
     assert.ok(eta.resolveMtEtaScale({ mtModelId: 'hy-mt2-30b-a3b-heretic' }) >= 8);
     assert.ok(eta.resolveMtEtaScale({ mtModelId: 'sakura-1.5b' }) <= 1.01);
@@ -96,6 +148,8 @@ function run() {
     testRateFromHistory();
     testEstimateEtaSec();
     testHeavyMtTranslateEtaNotCrushed();
+    testAsrRtfxEta();
+    testRateFromHistoryFingerprint();
     testResolveMtEtaScale();
     testBatchProgressPct();
     testBuildTrayTooltip();
@@ -107,6 +161,8 @@ if (typeof describe === 'function') {
         it('rateFromHistory', testRateFromHistory);
         it('estimateEtaSec', testEstimateEtaSec);
         it('heavy Hy-MT2 30B translate ETA uses cues, not media clamp', testHeavyMtTranslateEtaNotCrushed);
+        it('ASR RTFx drives remaining wall', testAsrRtfxEta);
+        it('rateFromHistory prefers model fingerprint', testRateFromHistoryFingerprint);
         it('resolveMtEtaScale / parseTranslateCueProgress', testResolveMtEtaScale);
         it('batchProgressPct', testBatchProgressPct);
         it('buildTrayTooltip', testBuildTrayTooltip);

@@ -30,6 +30,37 @@ describe('asr-semantic-repair-core', () => {
         assert.strictEqual(core.isSpeedPerfProfile({ perfProfile: 'speed' }), true);
     });
 
+    it('skips auto repair when hybrid sentence MT will unload the chat model', () => {
+        assert.strictEqual(core.shouldSkipAutoRepairForHybridSentenceHandoff({
+            asrSemanticRepair: 'auto',
+            smartTranslate: true,
+            hybridSentenceModelId: 'hy-mt2-30b-a3b-heretic',
+            reconstructChatModelId: 'qwen3-8b-abliterated',
+            hybridSentenceIsTranslateOnly: true,
+        }), true);
+        assert.strictEqual(core.shouldSkipAutoRepairForHybridSentenceHandoff({
+            asrSemanticRepair: 'thorough',
+            smartTranslate: true,
+            hybridSentenceModelId: 'hy-mt2-30b-a3b-heretic',
+            reconstructChatModelId: 'qwen3-8b-abliterated',
+            hybridSentenceIsTranslateOnly: true,
+        }), false);
+        assert.strictEqual(core.shouldSkipAutoRepairForHybridSentenceHandoff({
+            asrSemanticRepair: 'auto',
+            smartTranslate: true,
+            hybridSentenceModelId: 'qwen3-8b-abliterated',
+            reconstructChatModelId: 'qwen3-8b-abliterated',
+            hybridSentenceIsTranslateOnly: false,
+        }), false);
+        assert.strictEqual(core.shouldSkipAutoRepairForHybridSentenceHandoff({
+            asrSemanticRepair: 'auto',
+            smartTranslate: 'off',
+            hybridSentenceModelId: 'hy-mt2-30b-a3b-heretic',
+            reconstructChatModelId: 'qwen3-8b-abliterated',
+            hybridSentenceIsTranslateOnly: true,
+        }), false);
+    });
+
     it('infers repair language from cues', () => {
         assert.strictEqual(core.inferRepairLanguageFromCues([{ text: 'こんにちは' }]), 'ja');
         assert.strictEqual(core.inferRepairLanguageFromCues([{ text: '你好世界' }]), 'zh');
@@ -77,6 +108,8 @@ describe('asr-semantic-repair-core', () => {
         );
         assert.match(messages[0].content, /不是润色/);
         assert.match(messages[0].content, /不要翻译/);
+        assert.match(messages[0].content, /禁止输出思考过程/);
+        assert.ok(messages[1].content.trimEnd().endsWith('/no_think'));
     });
 
     it('validateRepairUpdate rejects length drift and script flip', () => {
@@ -137,6 +170,18 @@ describe('asr-semantic-repair-core', () => {
         assert.strictEqual(targets.length, 0);
     });
 
+    it('auto mode skips very-low confidence alone (needs suspicious or band)', () => {
+        const cues = Array.from({ length: 8 }, (_, i) => ({
+            startMs: i * 1000,
+            endMs: (i + 1) * 1000,
+            text: '短い',
+            meta: { confidence: 0.2 },
+        }));
+        const targets = core.selectRepairTargets(cues, { asrSemanticRepair: 'auto' });
+        assert.strictEqual(targets.length, 0);
+        assert.strictEqual(core.DEFAULT_AUTO_MIN_SCORE, 5);
+    });
+
     it('extractRepairGlossaryTerms from pairs and entries', () => {
         const fromPairs = core.extractRepairGlossaryTerms([
             { src: '太郎', tgt: '太郎' },
@@ -163,7 +208,8 @@ describe('asr-semantic-repair-core', () => {
     it('selects suspicious cues in auto mode', () => {
         const cues = [
             { startMs: 0, endMs: 1000, text: 'こんにちは' },
-            { startMs: 1000, endMs: 2000, text: 'あああああああ' },
+            // Long enough to avoid short-kana score penalty under DEFAULT_AUTO_MIN_SCORE=5.
+            { startMs: 1000, endMs: 2000, text: 'あああああああああああ' },
             { startMs: 2000, endMs: 3000, text: 'ありがとう' },
         ];
         const targets = core.selectRepairTargets(cues, { asrSemanticRepair: 'auto' });

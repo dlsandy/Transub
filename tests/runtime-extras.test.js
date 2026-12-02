@@ -583,6 +583,31 @@ print(json.dumps({
         assert.strictEqual(payload.heal, '');
     });
 
+    it('numpy heal treats cannot-load-twice after purge as healthy (GH #96)', function () {
+        if (process.platform !== 'win32') {
+            this.skip();
+        }
+        // Regression: cold install verified import then purged sys.modules; native
+        // extension stayed mapped → next heal probe falsely queued exit-75 forever.
+        const out = runExtras(`
+import json
+from transub_engine.runtime_extras import (
+    _numpy_runtime_error,
+    _purge_modules_for_reload,
+    numpy_needs_numba_heal,
+)
+first = _numpy_runtime_error() or ""
+_purge_modules_for_reload("numpy")
+second = _numpy_runtime_error() or ""
+heal = numpy_needs_numba_heal() or ""
+print(json.dumps({"first": first, "second": second, "heal": heal}))
+`);
+        const payload = JSON.parse(out);
+        assert.strictEqual(payload.first, '', `first probe: ${payload.first}`);
+        assert.strictEqual(payload.second, '', `second probe after purge: ${payload.second}`);
+        assert.strictEqual(payload.heal, '', `heal after purge: ${payload.heal}`);
+    });
+
     it('local wheel install retries with --ignore-installed on uninstall-no-record-file', function () {
         if (process.platform !== 'win32') {
             this.skip();

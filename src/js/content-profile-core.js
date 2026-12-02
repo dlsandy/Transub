@@ -249,9 +249,15 @@
         filmAudioEnhance: false,
         filmVadPreset: false,
         vadEnabled: true,
-        vadSensitive: false,
+        // Interview / podcast / talk-show: prefer recall of quiet turns.
+        vadSensitive: true,
         vadAggressive: false,
+        vadThreshold: 0.22,
+        vadMinSpeechDurationMs: 80,
+        vadMinSilenceDurationMs: 160,
+        vadSpeechPadMs: 280,
         audioLightDenoise: true,
+        hallucinationSilenceThreshold: 4,
     });
 
     const PROFILE_PRESET_IDS = Object.freeze({
@@ -825,18 +831,70 @@
             return { overrides: out, notes, hint: 'neutral' };
         }
         const profile = ctx.profile || PROFILES.unknown;
+        const enhanceMode = (() => {
+            try {
+                const policy = (typeof globalThis !== 'undefined' && globalThis.TransubFilmAudioAutoPolicy)
+                    || (typeof require === 'function' ? require('./film-audio-auto-policy-core') : null);
+                if (policy?.normalizeMode) {
+                    return policy.normalizeMode(
+                        ctx.filmAudioEnhanceMode ?? out.filmAudioEnhanceMode,
+                        { filmAudioEnhance: out.filmAudioEnhance },
+                    );
+                }
+            } catch { /* optional */ }
+            const m = String(ctx.filmAudioEnhanceMode || out.filmAudioEnhanceMode || '').trim().toLowerCase();
+            if (m === 'on' || m === 'auto' || m === 'off') return m;
+            return out.filmAudioEnhance ? 'on' : 'off';
+        })();
         const hint = acoustic.hint
-            || (acoustic.musicLikely ? 'music' : acoustic.softSparse ? 'soft' : acoustic.noisyFloor ? 'noisy' : 'neutral');
-        if (hint === 'neutral' && !acoustic.musicLikely && !acoustic.softSparse && !acoustic.noisyFloor) {
+            || (acoustic.softSparse || acoustic.softDense ? 'soft'
+                : acoustic.musicLikely ? 'music'
+                    : acoustic.noisyFloor ? 'noisy' : 'neutral');
+        if (hint === 'neutral'
+            && !acoustic.musicLikely
+            && !acoustic.softSparse
+            && !acoustic.softDense
+            && !acoustic.noisyFloor) {
             return { overrides: out, notes, hint };
         }
-        if (hint === 'music' || acoustic.musicLikely) {
+        // Soft before music: remapped soft-AV beds may still carry a stale musicLikely flag.
+        if (hint === 'soft' || acoustic.softSparse || acoustic.softDense) {
+            if (profile === PROFILES.av_soft || profile === PROFILES.unknown || profile === PROFILES.talk) {
+                out.audioLightDenoise = false;
+                if (enhanceMode !== 'on') out.filmAudioEnhance = false;
+                const vadId = String(out.engineVadModel || '').trim().toLowerCase();
+                // Island VADs already tuned for soft AV — nudge threshold, do not swap to WhisperSeg.
+                const softLabel = acoustic.softDense && !acoustic.softSparse ? '软声连续' : '软声稀疏';
+                if (vadId.includes('ten')) {
+                    out.vadThreshold = 0.35;
+                    notes.push(`声学偏${softLabel} → TEN 阈值 0.35`);
+                } else if (vadId.includes('firered')) {
+                    out.vadThreshold = 0.30;
+                    notes.push(`声学偏${softLabel} → FireRed 阈值 0.30`);
+                } else if (!out.vadSensitive) {
+                    out.vadSensitive = true;
+                    out.engineVadModel = 'whisperseg-asmr';
+                    notes.push(`声学偏${softLabel} → 灵敏检出`);
+                } else {
+                    notes.push(`声学偏${softLabel}`);
+                }
+            }
+        } else if (hint === 'music' || acoustic.musicLikely) {
             if (profile === PROFILES.film || profile === PROFILES.unknown) {
-                // Sense path: never auto-enable Demucs (install friction); use light denoise + VAD.
-                out.filmAudioEnhance = false;
-                out.audioLightDenoise = true;
+                // Sense path: never auto-enable Demucs unless mode=on (user forced).
+                // mode=auto is resolved later by SNR policy.
+                if (enhanceMode === 'off') out.filmAudioEnhance = false;
+                else if (enhanceMode === 'auto') delete out.filmAudioEnhance;
+                else out.filmAudioEnhance = true;
+                if (enhanceMode !== 'on') out.audioLightDenoise = true;
                 out.engineVadModel = out.engineVadModel || 'silero-vad';
-                notes.push('声学偏配乐 → 轻度降噪（感知不自动启用 Demucs）');
+                if (enhanceMode === 'on') {
+                    notes.push('声学偏配乐 → 保留用户开启的人声分离');
+                } else if (enhanceMode === 'auto') {
+                    notes.push('声学偏配乐 → 轻度降噪（自动模式待 SNR 探测）');
+                } else {
+                    notes.push('声学偏配乐 → 轻度降噪（感知不自动启用 Demucs）');
+                }
                 // Tighten VAD against BGM pulses → punctuation-only ASR cues
                 const thr = Number(out.vadThreshold);
                 out.vadThreshold = Number.isFinite(thr) ? Math.max(thr, 0.58) : 0.58;
@@ -853,32 +911,22 @@
                 }
                 notes.push('配乐向 VAD 收紧');
             }
-        } else if (hint === 'soft' || acoustic.softSparse) {
-            if (profile === PROFILES.av_soft || profile === PROFILES.unknown || profile === PROFILES.talk) {
-                out.audioLightDenoise = false;
-                out.filmAudioEnhance = false;
-                const vadId = String(out.engineVadModel || '').trim().toLowerCase();
-                // Island VADs already tuned for soft AV — nudge threshold, do not swap to WhisperSeg.
-                if (vadId.includes('ten')) {
-                    out.vadThreshold = 0.35;
-                    notes.push('声学偏软声稀疏 → TEN 阈值 0.35');
-                } else if (vadId.includes('firered')) {
-                    out.vadThreshold = 0.30;
-                    notes.push('声学偏软声稀疏 → FireRed 阈值 0.30');
-                } else if (!out.vadSensitive) {
-                    out.vadSensitive = true;
-                    out.engineVadModel = 'whisperseg-asmr';
-                    notes.push('声学偏软声稀疏 → 灵敏检出');
-                } else {
-                    notes.push('声学偏软声稀疏');
-                }
-            }
         } else if (hint === 'noisy' || acoustic.noisyFloor) {
             if (profile !== PROFILES.av_soft) {
-                out.audioLightDenoise = true;
-                notes.push('声学偏底噪 → 轻度降噪');
+                if (enhanceMode !== 'on') out.audioLightDenoise = true;
+                notes.push(enhanceMode === 'on'
+                    ? '声学偏底噪 → 保留人声分离'
+                    : '声学偏底噪 → 轻度降噪');
             }
         }
+
+        try {
+            const policy = (typeof globalThis !== 'undefined' && globalThis.TransubFilmAudioAutoPolicy)
+                || (typeof require === 'function' ? require('./film-audio-auto-policy-core') : null);
+            if (policy?.protectFilmAudioEnhanceFromHints) {
+                Object.assign(out, policy.protectFilmAudioEnhanceFromHints(out, enhanceMode));
+            }
+        } catch { /* optional */ }
 
         return { overrides: out, notes, hint };
     }
@@ -953,8 +1001,8 @@
                 c?.known || isLikelyStandaloneAvCode(c, evidence.path || '')
             )));
         const hint = acoustic.hint
-            || (acoustic.musicLikely ? 'music'
-                : acoustic.softSparse ? 'soft'
+            || (acoustic.softSparse || acoustic.softDense ? 'soft'
+                : acoustic.musicLikely ? 'music'
                     : acoustic.noisyFloor ? 'noisy' : 'neutral');
 
         const next = {
@@ -971,14 +1019,14 @@
         if (avLikely) {
             promotedProfile = PROFILES.av_soft;
             promotedConf = APPLY_CONFIDENCE;
-            reason = hint === 'soft' || acoustic.softSparse
+            reason = hint === 'soft' || acoustic.softSparse || acoustic.softDense
                 ? '疑似编号 + 声学偏软声'
                 : '疑似编号优先';
         } else if (hint === 'music' || acoustic.musicLikely) {
             promotedProfile = PROFILES.film;
             promotedConf = APPLY_CONFIDENCE;
             reason = '声学偏配乐';
-        } else if (hint === 'soft' || acoustic.softSparse) {
+        } else if (hint === 'soft' || acoustic.softSparse || acoustic.softDense) {
             const clearNonJa = language
                 && language !== 'auto'
                 && !isJaLanguage(language)
@@ -1490,8 +1538,10 @@
 
     /** Fallback general LLM ids when managed catalog is unavailable (non-Sakura). */
     const GENERAL_LLM_MT_FALLBACK = Object.freeze([
-        'qwen25-7b', 'qwen25-3b', 'qwen25-1.5b',
-        'qwen3-4b', 'qwen3-1.7b',
+        'qwen3-4b-abliterated',
+        'qwen35-2b-abliterated',
+        'gemma4-e4b-abliterated',
+        'gemma4-e2b-abliterated',
     ]);
 
     function isSakuraMtId(id) {
@@ -1648,7 +1698,7 @@
         if (!entries.length) {
             entries = GENERAL_LLM_MT_FALLBACK.map((id) => ({
                 id,
-                recommended: id === 'qwen25-7b',
+                recommended: id === 'qwen3-4b-abliterated',
                 freePipelineTranslate: true,
                 proScale: false,
                 paramBillion: Number(String(id).match(/(\d+(?:\.\d+)?)b/i)?.[1]) || 0,
@@ -1717,7 +1767,7 @@
                 mode,
                 allowSakuraModels: !!cap.allowSakuraModels,
                 allowHybridMt: false,
-                defaultAutoFallbackId: 'qwen25-7b',
+                defaultAutoFallbackId: 'qwen3-4b-abliterated',
             };
         }
 
@@ -1755,7 +1805,7 @@
                 mode,
                 allowSakuraModels: !!cap.allowSakuraModels,
                 allowHybridMt: !!cap.allowHybridMt,
-                defaultAutoFallbackId: cap.defaultAutoFallbackId || 'qwen25-7b',
+                defaultAutoFallbackId: cap.defaultAutoFallbackId || 'qwen3-4b-abliterated',
             };
         }
 
@@ -1821,7 +1871,7 @@
                 defaultAutoFallbackId: llmHit,
             };
         }
-        const prefer = generalOrder[0] || 'qwen25-7b';
+        const prefer = generalOrder[0] || 'qwen3-4b-abliterated';
         return {
             id: prefer,
             preferId: prefer,
@@ -2457,6 +2507,7 @@
             'sakura-ln-korean-14b',
             'sakura-ln-korean-7b',
             'sakura-ln-ko2ja-14b',
+            'hy-mt2-7b-abliterated',
             'hy-mt2-7b',
             'hy-mt2-1.8b',
             'translategemma-4-sub-e4b',
@@ -2464,10 +2515,6 @@
             'translategemma-4b',
             'translategemma-12b',
             'translategemma-27b',
-            'hunyuan-mt-chimera-7b-abliterated',
-            'hunyuan-mt-7b-abliterated',
-            'hy-mt15-7b-abliterated',
-            'hy-mt15-1.8b-abliterated',
             ...listPreferredGeneralLlmMtIds(),
         ];
         if (!isSakuraMtId(mt)) {

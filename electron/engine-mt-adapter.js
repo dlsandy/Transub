@@ -784,6 +784,9 @@ async function translateExternalBatch(parsed, session) {
             engineLlmMtModel: options.engineLlmMtModel,
             engineMtModel: options.engineMtModel,
             hybridMtModelId: options.hybridMtModelId || options.engineLlmMtModel || options.engineMtModel,
+            hyMtWindowLines: options.hyMtWindowLines,
+            perfProfile: options.perfProfile,
+            windowLines: options.windowLines,
             language: (() => {
                 const fromOpts = String(options.language || options.sourceLanguage || '').trim().toLowerCase();
                 const fromParsed = String(parsed.language || '').trim().toLowerCase();
@@ -905,6 +908,8 @@ async function translateExternalBatch(parsed, session) {
             targetLanguage: targetFields.targetLanguage,
             language: sourceLang,
             sourceLanguage: sourceLang,
+            // Hy-MT3 compact setting from hybrid/smart film brief (disambiguation only).
+            filmBrief: session.filmBrief || options.filmBrief || null,
             // Prefer options.timeoutMs; else sakura uses 180s for engine external MT.
             timeoutMs: asNumber(options.timeoutMs, { min: 15000, max: 300000, fallback: 180000 }),
             signal,

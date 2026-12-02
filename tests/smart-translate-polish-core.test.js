@@ -366,12 +366,50 @@ describe('smart-translate-polish-core', () => {
         assert.strictEqual(applied.cues[1].endMs, applied.sourceCues[1].endMs);
         assert.strictEqual(applied.cues[2].startMs, applied.sourceCues[2].startMs);
     });
+
+    it('skips plot-polish LLM after Hy-MT when residual need is low', () => {
+        const mild = [
+            { index: 1, score: 3, neighborBleedScore: 0, multiSpeakerScore: 0 },
+            { index: 2, score: 4, neighborBleedScore: 0, multiSpeakerScore: 0 },
+            { index: 3, score: 5, neighborBleedScore: 0, multiSpeakerScore: 0 },
+        ];
+        const skip = polish.shouldSkipPlotPolishAfterSpecializedMt(mild, {
+            sentenceMtModel: 'hy-mt3-30b-a3b-abliterated-mini',
+        });
+        assert.strictEqual(skip.skip, true);
+        assert.strictEqual(skip.reason, 'hymt_low_need');
+
+        const hot = [
+            { index: 1, score: 12, neighborBleedScore: 0, multiSpeakerScore: 0 },
+            { index: 2, score: 11, neighborBleedScore: 0, multiSpeakerScore: 0 },
+            { index: 3, score: 10, neighborBleedScore: 0, multiSpeakerScore: 0 },
+            { index: 4, score: 3, neighborBleedScore: 6, multiSpeakerScore: 0 },
+            { index: 5, score: 3, neighborBleedScore: 0, multiSpeakerScore: 6 },
+        ];
+        const keep = polish.shouldSkipPlotPolishAfterSpecializedMt(hot, {
+            hyMtSentence: true,
+        });
+        assert.strictEqual(keep.skip, false);
+        assert.ok(keep.limit >= hot.length);
+
+        const dialog = polish.shouldSkipPlotPolishAfterSpecializedMt(mild, {
+            sentenceMtModel: 'qwen38-27b-abliterated-iq4xs',
+        });
+        assert.strictEqual(dialog.skip, false);
+    });
 });
 
-const verify = require('../src/js/smart-translate-verify-core');
-const address = require('../src/js/smart-translate-address-core');
+// verify / address cores are NEVER_GIT_TRACK — soft-skip on public Core checkout.
+let verify = null;
+let address = null;
+try {
+    verify = require('../src/js/smart-translate-verify-core');
+    address = require('../src/js/smart-translate-address-core');
+} catch {
+    /* Pro-only */
+}
 
-describe('smart-translate-verify-core filler recovery', () => {
+(verify ? describe : describe.skip)('smart-translate-verify-core filler recovery', () => {
     it('does not restore glued parent ZH into a multi-speaker split part', () => {
         const applied = verify.applyVerifyDecisions(
             [{ index: 1, action: 'revert' }],
@@ -413,7 +451,7 @@ describe('smart-translate-verify-core filler recovery', () => {
     });
 });
 
-describe('smart-translate-address-core senpai lock', () => {
+(address ? describe : describe.skip)('smart-translate-address-core senpai lock', () => {
     it('locks 先輩 to the majority ZH form', () => {
         const out = address.applyHeuristicAddressFixesToCues(
             [

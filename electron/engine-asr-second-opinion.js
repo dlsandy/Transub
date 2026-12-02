@@ -173,7 +173,7 @@ async function runAsrSecondOpinionPass(input = {}) {
     const onLogEarly = typeof input.onLog === 'function' ? input.onLog : null;
     const stats = planned.planStats || {};
     onLogEarly?.(
-        `ASR 二意见：低置信 ${stats.riskyLowCueCount ?? (planned.lowIndexes || []).length}`
+        `ASR 二次听写：低置信 ${stats.riskyLowCueCount ?? (planned.lowIndexes || []).length}`
         + ` · 幻觉 ${(stats.hallucCueCount ?? (planned.hallucIndexes || []).length) || 0}`
         + ` · 空洞 ${stats.gapWindowCount ?? planned.gapWindowCount ?? 0}`
         + ` · 实跑 ${planned.ranges.length}`,
@@ -182,7 +182,7 @@ async function runAsrSecondOpinionPass(input = {}) {
         const n = planned.skippedRanges.length;
         const reasons = [...new Set(planned.skippedRanges.map((r) => r.skipReason).filter(Boolean))];
         onLogEarly?.(
-            `ASR 二意见：跳过 ${n} 个过短/空窗${reasons.length ? `（${reasons.join(',')}）` : ''}`,
+            `ASR 二次听写：跳过 ${n} 个过短/空窗${reasons.length ? `（${reasons.join(',')}）` : ''}`,
         );
     }
 
@@ -198,8 +198,10 @@ async function runAsrSecondOpinionPass(input = {}) {
         candidates: rangePolicy.buildBatchAsrCandidates(primaryAsr),
         installedIds,
         gapFill: gapOnly,
-        reusePrimary: gapOnly ? false : undefined,
-    });
+        reusePrimary: false,
+        asrSecondOpinionModel: options.asrSecondOpinionModel,
+    }).filter((id) => String(id || '').trim().toLowerCase()
+        !== String(primaryAsr || '').trim().toLowerCase());
     if (!opinionModels.length) {
         return { ok: true, skipped: true, reason: 'no_sibling_model' };
     }
@@ -217,19 +219,42 @@ async function runAsrSecondOpinionPass(input = {}) {
     // re-decode with the primary still loaded; respawn if the engine child died.
 
     let siblingIdx = 0;
-    let sibling = core.pickSecondOpinionAsrModelForRange(
-        planned.ranges[0],
-        primaryAsr,
-        opinionModels,
-        { installedIds, gapFill: gapOnly },
-    ) || opinionModels[siblingIdx];
-    const reusePrimary = sibling.toLowerCase() === primaryAsr.toLowerCase();
+    const soModelOpts = {
+        installedIds,
+        gapFill: gapOnly,
+        reusePrimary: false,
+        asrSecondOpinionModel: options.asrSecondOpinionModel,
+    };
+    // Auto: lock to first ranked sibling for the whole job (gap windows keep that pick too
+    // when user pinned; only auto may still re-rank gaps via pickSecondOpinionAsrModelForRange).
+    const pinnedSo = typeof core.resolvePinnedSecondOpinionModel === 'function'
+        ? core.resolvePinnedSecondOpinionModel(primaryAsr, options.asrSecondOpinionModel, soModelOpts)
+        : '';
+    let sibling = pinnedSo
+        || core.pickSecondOpinionAsrModelForRange(
+            planned.ranges[0],
+            primaryAsr,
+            opinionModels,
+            soModelOpts,
+        )
+        || opinionModels[siblingIdx];
+    // Hard rule: never same-model second opinion.
+    if (String(sibling || '').toLowerCase() === String(primaryAsr || '').toLowerCase()) {
+        sibling = '';
+    }
+    if (!sibling) {
+        return { ok: true, skipped: true, reason: 'no_sibling_model' };
+    }
+    if (pinnedSo) {
+        opinionModels.length = 0;
+        opinionModels.push(sibling);
+    }
     onLogEarly?.(
         gapOnly
-            ? `ASR 对白空洞补听：${sibling}（Galgame 漏句窗，不依赖二意见开关）`
-            : (reusePrimary
-                ? `ASR 二意见：同模型重解码（${sibling}）`
-                : `ASR 二意见：兄弟模型 ${sibling}`),
+            ? `ASR 对白空洞补听：${sibling}（Galgame 漏句窗，不依赖二次听写开关）`
+            : (pinnedSo
+                ? `ASR 二次听写：指定模型 ${sibling}（不回退）`
+                : `ASR 二次听写：兄弟模型 ${sibling}`),
     );
     try {
         const ensure = await ensureEngineRunning({
@@ -242,7 +267,7 @@ async function runAsrSecondOpinionPass(input = {}) {
                 forceRestart: true,
             });
             if (again?.ok) {
-                onLog?.('ASR 二意见：引擎已重新拉起');
+                onLog?.('ASR 二次听写：引擎已重新拉起');
             }
         }
     } catch (_) { /* best-effort */ }
@@ -261,23 +286,74 @@ async function runAsrSecondOpinionPass(input = {}) {
             || /引擎未响应|连接被拒绝|ECONNREFUSED|fetch failed|引擎未运行|健康检查|进程退出/i.test(err);
     };
 
-    const advanceSibling = (reason) => {
-        if (siblingIdx >= opinionModels.length - 1) return false;
-        siblingIdx += 1;
-        sibling = opinionModels[siblingIdx];
-        onLog?.(`ASR 二意见：改用更稳模型 ${sibling}${reason ? `（${reason}）` : ''}`);
-        return true;
-    };
+    // Settings pick (or auto top-1) is sticky — never fall back to another sibling mid-job.
+    const advanceSibling = (_reason) => false;
 
-    for (let i = 0; i < planned.ranges.length; i += 1) {
-        const range = planned.ranges[i];
+    // Optional Laya path triage: skip redecode when primary already looks good enough.
+    let ranges = planned.ranges.slice();
+    try {
+        const { runAsrPathTriageGate } = require('./jev-laya-pipelines');
+        const cand = ranges.slice(0, 16).map((range, ri) => {
+            const primarySlice = (cues || []).filter((c) => {
+                const sm = Number(c?.startMs);
+                const em = Number(c?.endMs);
+                return Number.isFinite(sm) && Number.isFinite(em)
+                    && sm >= range.startMs - 20 && em <= range.endMs + 20;
+            });
+            const primary = primarySlice.map((c) => String(c?.text || '').trim()).filter(Boolean).join('\n');
+            return {
+                id: `a${ri}`,
+                index: ri,
+                primary,
+                startMs: range.startMs,
+                endMs: range.endMs,
+                range,
+                signals: range.reason || range.kind || '',
+            };
+        }).filter((c) => c.primary);
+        // Path triage only helps when some windows might still be "good enough".
+        // Hallucination / low_confidence ranges are already priority-picked — Laya
+        // almost always votes redecode (0 skips), so skip the round-trip.
+        const allPriorityFlagged = cand.length > 0 && cand.every((c) => (
+            /halluc|low_conf|gap|dialogue/i.test(String(c.signals || ''))
+        ));
+        if (cand.length >= 2 && !allPriorityFlagged) {
+            const triage = await runAsrPathTriageGate(cand, options, { onLog });
+            if (!triage.skipped && (triage.decided || 0) > 0) {
+                const skipIdx = new Set((triage.accept || []).map((x) => Number(x.index)));
+                if (skipIdx.size) {
+                    const before = ranges.length;
+                    ranges = ranges.filter((_, ri) => !skipIdx.has(ri));
+                    if (before !== ranges.length) {
+                        onLog?.(
+                            `ASR 二次听写：Laya 路径分流跳过 ${before - ranges.length} 段重解码`,
+                        );
+                    }
+                }
+            }
+        } else if (allPriorityFlagged && cand.length >= 2) {
+            onLog?.(
+                `ASR 二次听写：跳过 Laya 路径分流（${cand.length} 段均为优先坏窗）`,
+            );
+        }
+    } catch { /* soft */ }
+
+    for (let i = 0; i < ranges.length; i += 1) {
+        const range = ranges[i];
         attempted += 1;
-        sibling = core.pickSecondOpinionAsrModelForRange(
-            range,
-            primaryAsr,
-            opinionModels,
-            { installedIds, gapFill: true },
-        ) || sibling;
+        if (pinnedSo) {
+            sibling = pinnedSo;
+        } else {
+            sibling = core.pickSecondOpinionAsrModelForRange(
+                range,
+                primaryAsr,
+                opinionModels,
+                soModelOpts,
+            ) || sibling;
+        }
+        if (String(sibling || '').toLowerCase() === String(primaryAsr || '').toLowerCase()) {
+            continue;
+        }
         const kindLabel = range?.source === 'dialogue_gap'
             ? '对白空洞'
             : (range?.source === 'gap' || range?.kind === 'gap'
@@ -285,7 +361,7 @@ async function runAsrSecondOpinionPass(input = {}) {
                 : (range?.source === 'hallucination' || range?.kind === 'hallucination' ? '幻觉' : '低置信'));
         onProgress?.({
             stage: 'asr-second-opinion',
-            detail: `ASR二意见(${kindLabel}) ${i + 1}/${planned.ranges.length}（${sibling}）`,
+            detail: `ASR二次听写(${kindLabel}) ${i + 1}/${planned.ranges.length}（${sibling}）`,
             range: i + 1,
             totalRanges: planned.ranges.length,
         });
@@ -312,7 +388,7 @@ async function runAsrSecondOpinionPass(input = {}) {
                 options: rangeOpts,
                 onProgress: (info) => onProgress?.({
                     stage: 'asr-second-opinion',
-                    detail: info?.detail || info?.message || `二意见 ${i + 1}/${planned.ranges.length}`,
+                    detail: info?.detail || info?.message || `二次听写 ${i + 1}/${planned.ranges.length}`,
                 }),
             });
 
@@ -324,7 +400,7 @@ async function runAsrSecondOpinionPass(input = {}) {
                         forceRestart: true,
                     });
                     if (again?.ok) {
-                        onLog?.(`ASR 二意见：引擎崩溃后已重启（第 ${engineRestarts} 次）`);
+                        onLog?.(`ASR 二次听写：引擎崩溃后已重启（第 ${engineRestarts} 次）`);
                     }
                 } catch (_) { /* ignore */ }
                 advanceSibling('引擎异常');
@@ -377,9 +453,9 @@ async function runAsrSecondOpinionPass(input = {}) {
                             if (decided.accept?.length) {
                                 useOpinion = true;
                                 winnerCues = res.cues;
-                                onLog?.(`ASR 二意见：Laya 选用二票（窗 ${i + 1}）`);
+                                onLog?.(`ASR 二次听写：Laya 选用二票（窗 ${i + 1}）`);
                             } else if (decided.reject?.length) {
-                                onLog?.(`ASR 二意见：Laya 保留主票（窗 ${i + 1}）`);
+                                onLog?.(`ASR 二次听写：Laya 保留主票（窗 ${i + 1}）`);
                             }
                         }
                     }
@@ -408,7 +484,7 @@ async function runAsrSecondOpinionPass(input = {}) {
                 });
             } catch (_) { /* ignore */ }
         } catch (err) {
-            onLog?.(`ASR 二意见窗 ${i + 1} 跳过: ${err?.message || err}`);
+            onLog?.(`ASR 二次听写窗 ${i + 1} 跳过: ${err?.message || err}`);
             if (engineRestarts < 2) {
                 engineRestarts += 1;
                 try {
@@ -423,7 +499,7 @@ async function runAsrSecondOpinionPass(input = {}) {
         try {
             const { releaseGpuAfterQcRetranscribeBurst } = require('./engine-qc-retranscribe-options');
             await releaseGpuAfterQcRetranscribeBurst(options);
-            onLog?.('ASR 二意见：窗间保持显存，现已释放');
+            onLog?.('ASR 二次听写：窗间保持显存，现已释放');
         } catch (_) { /* llama afterAsr / next item will also try */ }
     }
 
@@ -476,16 +552,16 @@ async function runAsrSecondOpinionPass(input = {}) {
                 if (tw.ok) {
                     targetBlanked = blanked.blankedCount;
                     onLog?.(
-                        `ASR 二意见：译文档对齐清空 ${targetBlanked} 条为「${blanked.placeholder}」→ ${path.basename(targetPath)}`,
+                        `ASR 二次听写：译文档对齐清空 ${targetBlanked} 条为「${blanked.placeholder}」→ ${path.basename(targetPath)}`,
                     );
                 }
             }
         } catch (err) {
-            onLog?.(`ASR 二意见：译文档对齐跳过: ${err?.message || err}`);
+            onLog?.(`ASR 二次听写：译文档对齐跳过: ${err?.message || err}`);
         }
     }
 
-    onLog?.(`ASR 二意见：采纳 ${replacedWindows}/${attempted} 窗（${sibling}）`);
+    onLog?.(`ASR 二次听写：采纳 ${replacedWindows}/${attempted} 窗（${sibling}）`);
     return {
         ok: !!written.ok,
         skipped: false,

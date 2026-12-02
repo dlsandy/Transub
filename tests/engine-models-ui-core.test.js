@@ -153,18 +153,18 @@ describe('engine-models-ui-core', () => {
 
         const llmAsMt = ui.buildInstalledModelSelectOptionsHtml({
             models: [
-                { id: 'qwen25-7b', name: 'Qwen', kind: 'llm', installed: true },
+                { id: 'qwen3-4b-abliterated', name: 'Qwen', kind: 'llm', installed: true },
                 { id: 'sakura-1.5b', name: 'Sakura', kind: 'mt', installed: true },
             ],
             kind: 'mt',
             esc,
         });
-        assert.ok(llmAsMt.html.includes('qwen25-7b'));
+        assert.ok(llmAsMt.html.includes('qwen3-4b-abliterated'));
         assert.ok(llmAsMt.html.includes('sakura-1.5b'));
 
         const disabledIntl = ui.buildInstalledModelSelectOptionsHtml({
             models: [
-                { id: 'qwen25-7b', name: 'Qwen', kind: 'llm', installed: true },
+                { id: 'qwen3-4b-abliterated', name: 'Qwen', kind: 'llm', installed: true },
                 { id: 'sakura-1.5b', name: 'Sakura', kind: 'mt', installed: true },
             ],
             kind: 'mt',
@@ -205,12 +205,12 @@ describe('engine-models-ui-core', () => {
         const merged = ui.mergeManagedInstalledIntoEngineModels(
             [
                 { id: 'sakura-1.5b', kind: 'mt', installed: false, incomplete: true, name: 'Sakura' },
-                { id: 'qwen25-7b', kind: 'llm', installed: false, name: 'Qwen stale' },
+                { id: 'qwen3-4b-abliterated', kind: 'llm', installed: false, name: 'Qwen stale' },
                 { id: 'whisper-large', kind: 'asr', installed: true },
             ],
             [
                 { id: 'sakura-1.5b', name: 'Sakura 1.5B', kind: 'mt', installed: true },
-                { id: 'qwen25-7b', name: 'Qwen2.5 7B', kind: 'mt', installed: true },
+                { id: 'qwen3-4b-abliterated', name: 'Huihui Qwen3 4B Abliterated', kind: 'mt', installed: true },
                 { id: 'llama32-3b', name: 'Llama 3.2', kind: 'mt', installed: true },
             ],
         );
@@ -218,7 +218,7 @@ describe('engine-models-ui-core', () => {
         assert.strictEqual(sakura.installed, true);
         assert.strictEqual(sakura.incomplete, false);
         assert.strictEqual(sakura.kind, 'mt');
-        const qwen = merged.find((m) => m.id === 'qwen25-7b');
+        const qwen = merged.find((m) => m.id === 'qwen3-4b-abliterated');
         assert.strictEqual(qwen.installed, true);
         assert.strictEqual(qwen.kind, 'mt');
         assert.ok(merged.some((m) => m.id === 'llama32-3b' && m.installed && m.kind === 'mt'));
@@ -289,7 +289,7 @@ describe('engine-models-ui-core', () => {
         assert.ok(normalized.find((m) => m.id === 'opus-mt-ja-zh').ramHint.includes('GB'));
 
         const managed = ui.buildManagedLlmPickItems([
-            { id: 'qwen25-7b', name: 'Qwen', sizeHint: '4G', paramBillion: 7, ramHint: '建议 ≥8 GB 内存' },
+            { id: 'qwen3-4b-abliterated', name: 'Qwen', sizeHint: '4G', paramBillion: 7, ramHint: '建议 ≥8 GB 内存' },
         ], { isSakuraMtModelId: () => false });
         assert.strictEqual(managed[0].group, 'llm');
         assert.strictEqual(managed[0].ramHint, '建议 ≥8 GB 内存');
@@ -341,7 +341,7 @@ describe('engine-models-ui-core', () => {
         );
 
         const merged = ui.mergeManagedLlmIntoPickCatalog(normalized, managed);
-        assert.ok(merged.some((m) => m.id === 'qwen25-7b'));
+        assert.ok(merged.some((m) => m.id === 'qwen3-4b-abliterated'));
 
         const withDemucs = ui.mergeDemucsPickItem(merged, { status: 'ready', version: '4.0' }, 'demucs');
         const demucs = withDemucs.find((m) => m.id === 'demucs');

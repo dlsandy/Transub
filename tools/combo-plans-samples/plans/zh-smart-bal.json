@@ -1,0 +1,42 @@
+{
+  "id": "zh-smart-bal",
+  "version": 3,
+  "group": "zh",
+  "name": "华语片 · 混合 · 均衡",
+  "description": "华语片：SenseVoice 听写+ 混合翻译（Hy-MT2 7B 句级翻译，Huihui Qwen3 8B 剧情贴合润色）硬件档：均衡 · 8–12GB 显存。需 Pro。",
+  "language": "zh",
+  "subtitleTargetLang": "zh-Hans",
+  "translateMode": "smart",
+  "requiresPro": true,
+  "official": false,
+  "featured": false,
+  "hardware": {
+    "tier": "balanced",
+    "preferCuda": true,
+    "minVramGb": 8,
+    "minSystemRamGb": 16,
+    "label": "均衡 · 8–12GB 显存"
+  },
+  "models": [
+    "sensevoice-small",
+    "silero-vad",
+    "hy-mt2-7b",
+    "qwen3-8b-abliterated"
+  ],
+  "options": {
+    "language": "zh",
+    "subtitleTargetLang": "zh-Hans",
+    "device": "cuda",
+    "engineAsrModel": "sensevoice-small",
+    "engineVadModel": "silero-vad",
+    "contentProfile": "film",
+    "translateMode": "smart",
+    "engineLlmMtModel": "hy-mt2-7b",
+    "engineProfile": "balanced",
+    "activePresetId": "zh-sensevoice",
+    "vadEnabled": true,
+    "audioLightDenoise": true,
+    "beamSize": 5,
+    "smartTranslateModelId": "qwen3-8b-abliterated"
+  }
+}

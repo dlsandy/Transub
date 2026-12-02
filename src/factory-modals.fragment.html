@@ -415,12 +415,12 @@
         </div>
     </div>
 
-<div id="comboPlansModal" class="hidden fixed inset-0 z-[120] items-center justify-center p-3 sm:p-4 bg-black/40 backdrop-blur-[1px]" role="dialog" aria-modal="true" aria-labelledby="comboPlansTitle" hidden aria-hidden="true">
+<div id="comboPlansModal" class="combo-plans-mode-recommend hidden fixed inset-0 z-[120] items-center justify-center p-3 sm:p-4 bg-black/40 backdrop-blur-[1px]" role="dialog" aria-modal="true" aria-labelledby="comboPlansTitle" hidden aria-hidden="true">
         <div class="bg-white rounded-xl shadow-xl border border-gray-200 w-full max-w-6xl max-h-[min(92vh,48rem)] flex flex-col overflow-hidden">
             <div class="flex items-start justify-between gap-3 px-4 py-3 border-b border-gray-100 shrink-0">
                 <div class="min-w-0">
                     <h3 id="comboPlansTitle" class="font-semibold text-sm text-gray-900">模型组合推荐</h3>
-                    <p id="comboPlansStatus" class="text-[11px] text-gray-500 mt-0.5">识别 + 翻译推荐配方</p>
+                    <p id="comboPlansStatus" class="text-[11px] text-gray-500 mt-0.5">按片源与本机显存给出一条推荐</p>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
                     <button type="button" id="comboPlansRefreshBtn" class="px-2.5 py-1.5 rounded-lg text-xs border border-gray-200 text-gray-700 hover:bg-gray-50" title="从服务器刷新">刷新</button>
@@ -429,99 +429,145 @@
                     </button>
                 </div>
             </div>
-            <div class="combo-plans-split">
-                <aside id="comboPlansFilters" class="combo-plan-filters">
-                    <div class="combo-plan-filter-row">
-                        <span class="combo-plan-filter-kicker">片源</span>
-                        <div class="combo-plan-filter-chips" role="group" aria-label="片源语言">
-                            <button type="button" class="combo-plan-filter-chip is-active" data-filter-key="language" data-filter-value="">全部</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="language" data-filter-value="auto">自动</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="language" data-filter-value="ja">日语</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="language" data-filter-value="en">英语</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="language" data-filter-value="ko">韩语</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="language" data-filter-value="zh">中文</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="language" data-filter-value="yue">粤语</button>
+
+            <div id="comboPlansRecommendView" class="combo-plans-recommend flex-1 min-h-0 overflow-y-auto">
+                <div class="combo-plans-recommend-inner">
+                    <section class="combo-rec-q" aria-label="片源语言">
+                        <p class="combo-rec-q-label">1. 片源语言</p>
+                        <div id="comboRecLangChips" class="combo-rec-chips" role="group" data-rec-key="language">
+                            <button type="button" class="combo-rec-chip is-active" data-rec-value="ja">日语</button>
+                            <button type="button" class="combo-rec-chip" data-rec-value="en">英语</button>
+                            <button type="button" class="combo-rec-chip" data-rec-value="ko">韩语</button>
+                            <button type="button" class="combo-rec-chip" data-rec-value="yue">粤语</button>
+                            <button type="button" class="combo-rec-chip" data-rec-value="zh">华语</button>
                         </div>
-                    </div>
-                    <div class="combo-plan-filter-row">
-                        <span class="combo-plan-filter-kicker">目标</span>
-                        <div class="combo-plan-filter-chips" role="group" aria-label="目标语言">
-                            <button type="button" class="combo-plan-filter-chip is-active" data-filter-key="subtitleTargetLang" data-filter-value="">全部</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="subtitleTargetLang" data-filter-value="zh-Hans">简中</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="subtitleTargetLang" data-filter-value="zh-Hant">繁中</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="subtitleTargetLang" data-filter-value="en">英语</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="subtitleTargetLang" data-filter-value="ja">日语</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="subtitleTargetLang" data-filter-value="ko">韩语</button>
+                    </section>
+                    <section class="combo-rec-q" aria-label="成片取向">
+                        <p class="combo-rec-q-label">2. 成片取向 <span class="combo-rec-q-hint">硬件档由本机显存自动判定</span></p>
+                        <div id="comboRecQualityChips" class="combo-rec-chips" role="group" data-rec-key="qualityBias">
+                            <button type="button" class="combo-rec-chip" data-rec-value="auto">自动</button>
+                            <button type="button" class="combo-rec-chip" data-rec-value="fast">速度</button>
+                            <button type="button" class="combo-rec-chip" data-rec-value="balanced">平衡</button>
+                            <button type="button" class="combo-rec-chip is-active" data-rec-value="quality">质量</button>
                         </div>
-                    </div>
-                    <div class="combo-plan-filter-row">
-                        <span class="combo-plan-filter-kicker">硬件</span>
-                        <div class="combo-plan-filter-chips" role="group" aria-label="硬件档位">
-                            <button type="button" class="combo-plan-filter-chip is-active" data-filter-key="hardwareTier" data-filter-value="">全部</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="hardwareTier" data-filter-value="cpu">CPU</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="hardwareTier" data-filter-value="low" title="&lt;8GB 显存">性能</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="hardwareTier" data-filter-value="balanced" title="8–12GB 显存">均衡</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="hardwareTier" data-filter-value="quality" title="&gt;12GB 显存">质量</button>
+                    </section>
+                    <section class="combo-rec-q" aria-label="翻译深度">
+                        <p class="combo-rec-q-label">3. 翻译深度</p>
+                        <div id="comboRecDepthChips" class="combo-rec-chips" role="group" data-rec-key="translateDepth">
+                            <button type="button" class="combo-rec-chip is-active" data-rec-value="auto">按授权</button>
+                            <button type="button" class="combo-rec-chip" data-rec-value="free">免费推理</button>
+                            <button type="button" class="combo-rec-chip" data-rec-value="better" data-rec-pro="1">高质量◆</button>
                         </div>
+                    </section>
+                    <div id="comboRecCard" class="combo-rec-card" aria-live="polite">
+                        <p class="text-sm text-gray-500">正在生成推荐…</p>
                     </div>
-                    <div class="combo-plan-filter-row">
-                        <span class="combo-plan-filter-kicker">译法</span>
-                        <div class="combo-plan-filter-chips" role="group" aria-label="翻译方式">
-                            <button type="button" class="combo-plan-filter-chip is-active" data-filter-key="translateMode" data-filter-value="">全部</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="translateMode" data-filter-value="llm">推理</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="translateMode" data-filter-value="external">外部</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="translateMode" data-filter-value="dialog">智能◆</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="translateMode" data-filter-value="smart">混合◆</button>
-                        </div>
+                    <div class="combo-rec-actions">
+                        <button type="button" id="comboPlansBrowseToggleBtn" class="combo-rec-secondary-btn">浏览全部配方</button>
+                        <button type="button" id="comboPlansApplyBtn" class="px-4 py-2 rounded-lg text-sm font-medium bg-violet-600 hover:bg-violet-700 text-white disabled:opacity-50">应用并补齐模型</button>
                     </div>
-                    <div class="combo-plan-filter-row">
-                        <span class="combo-plan-filter-kicker">授权</span>
-                        <div class="combo-plan-filter-chips" role="group" aria-label="授权">
-                            <button type="button" class="combo-plan-filter-chip is-active" data-filter-key="pro" data-filter-value="all">全部</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="pro" data-filter-value="free">仅免费</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="pro" data-filter-value="pro">仅 Pro</button>
-                        </div>
-                    </div>
-                    <div class="combo-plan-filter-row">
-                        <span class="combo-plan-filter-kicker">分组</span>
-                        <div class="combo-plan-filter-chips" role="group" aria-label="场景分组">
-                            <button type="button" class="combo-plan-filter-chip is-active" data-filter-key="group" data-filter-value="">全部</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="group" data-filter-value="ja">日语</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="group" data-filter-value="ko">韩语</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="group" data-filter-value="western">欧美</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="group" data-filter-value="zh">中文</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="group" data-filter-value="talk">访谈</button>
-                            <button type="button" class="combo-plan-filter-chip" data-filter-key="group" data-filter-value="other">其他</button>
-                        </div>
-                    </div>
-                    <button type="button" id="comboPlansClearFiltersBtn" class="combo-plan-filter-clear">清除筛选</button>
-                </aside>
-                <div class="combo-plans-body">
-                    <div class="combo-plans-results">
-                        <label class="combo-plans-search">
-                            <span class="sr-only">查找</span>
-                            <input id="comboPlansSearch" type="search" placeholder="查找方案、模型或硬件" autocomplete="off">
-                        </label>
-                        <div id="comboPlansList" class="space-y-2"></div>
-                        <p id="comboPlansEmpty" class="hidden text-sm text-gray-500 px-1">无匹配方案</p>
-                    </div>
-                    <div class="combo-plans-detail-pane">
-                        <div id="comboPlansDetail" class="flex-1 min-h-0">
-                            <p class="text-sm text-gray-500">请选择一个组合方案</p>
-                        </div>
-                        <div id="comboPlansProgressWrap" class="hidden mt-3 rounded-lg border border-violet-100 bg-violet-50/50 px-3 py-2" hidden>
-                            <div class="flex items-center justify-between gap-2 text-[11px] text-violet-900 mb-1">
-                                <span id="comboPlansProgressText">正在下载模型…</span>
-                                <span id="comboPlansProgressPct" class="tabular-nums font-medium">0%</span>
-                            </div>
-                            <div class="h-1.5 rounded-full bg-violet-100 overflow-hidden">
-                                <span id="comboPlansProgressBar" class="block h-full bg-violet-500 transition-[width] duration-200" style="width:0%"></span>
+                </div>
+            </div>
+
+            <div id="comboPlansBrowseView" class="combo-plans-browse hidden" hidden>
+                <div class="combo-plans-browse-bar">
+                    <button type="button" id="comboPlansBackToRecommendBtn" class="combo-rec-secondary-btn">← 返回一键推荐</button>
+                </div>
+                <div class="combo-plans-split">
+                    <aside id="comboPlansFilters" class="combo-plan-filters">
+                        <div class="combo-plan-filter-row">
+                            <span class="combo-plan-filter-kicker">片源</span>
+                            <div class="combo-plan-filter-chips" role="group" aria-label="片源语言">
+                                <button type="button" class="combo-plan-filter-chip is-active" data-filter-key="language" data-filter-value="">全部</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="language" data-filter-value="auto">自动</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="language" data-filter-value="ja">日语</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="language" data-filter-value="en">英语</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="language" data-filter-value="ko">韩语</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="language" data-filter-value="zh">中文</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="language" data-filter-value="yue">粤语</button>
                             </div>
                         </div>
-                        <div class="mt-4 flex flex-wrap justify-end gap-2 shrink-0">
-                            <button type="button" id="comboPlansApplyBtn" class="px-4 py-2 rounded-lg text-sm font-medium bg-violet-600 hover:bg-violet-700 text-white disabled:opacity-50">应用此方案</button>
+                        <div class="combo-plan-filter-row">
+                            <span class="combo-plan-filter-kicker">目标</span>
+                            <div class="combo-plan-filter-chips" role="group" aria-label="目标语言">
+                                <button type="button" class="combo-plan-filter-chip is-active" data-filter-key="subtitleTargetLang" data-filter-value="">全部</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="subtitleTargetLang" data-filter-value="zh-Hans">简中</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="subtitleTargetLang" data-filter-value="zh-Hant">繁中</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="subtitleTargetLang" data-filter-value="en">英语</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="subtitleTargetLang" data-filter-value="ja">日语</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="subtitleTargetLang" data-filter-value="ko">韩语</button>
+                            </div>
+                        </div>
+                        <div class="combo-plan-filter-row">
+                            <span class="combo-plan-filter-kicker">硬件</span>
+                            <div class="combo-plan-filter-chips" role="group" aria-label="硬件档位">
+                                <button type="button" class="combo-plan-filter-chip is-active" data-filter-key="hardwareTier" data-filter-value="">全部</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="hardwareTier" data-filter-value="cpu">CPU</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="hardwareTier" data-filter-value="low" title="&lt;8GB 显存">性能</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="hardwareTier" data-filter-value="balanced" title="8–12GB 显存">均衡</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="hardwareTier" data-filter-value="quality" title="&gt;12GB 显存">质量</button>
+                            </div>
+                        </div>
+                        <div class="combo-plan-filter-row">
+                            <span class="combo-plan-filter-kicker">译法</span>
+                            <div class="combo-plan-filter-chips" role="group" aria-label="翻译方式">
+                                <button type="button" class="combo-plan-filter-chip is-active" data-filter-key="translateMode" data-filter-value="">全部</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="translateMode" data-filter-value="llm">推理</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="translateMode" data-filter-value="external">外部</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="translateMode" data-filter-value="dialog">智能◆</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="translateMode" data-filter-value="smart">混合◆</button>
+                            </div>
+                        </div>
+                        <div class="combo-plan-filter-row">
+                            <span class="combo-plan-filter-kicker">授权</span>
+                            <div class="combo-plan-filter-chips" role="group" aria-label="授权">
+                                <button type="button" class="combo-plan-filter-chip is-active" data-filter-key="pro" data-filter-value="all">全部</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="pro" data-filter-value="free">仅免费</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="pro" data-filter-value="pro">仅 Pro</button>
+                            </div>
+                        </div>
+                        <div class="combo-plan-filter-row">
+                            <span class="combo-plan-filter-kicker">分组</span>
+                            <div class="combo-plan-filter-chips" role="group" aria-label="场景分组">
+                                <button type="button" class="combo-plan-filter-chip is-active" data-filter-key="group" data-filter-value="">全部</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="group" data-filter-value="ja">日语</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="group" data-filter-value="ko">韩语</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="group" data-filter-value="western">欧美</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="group" data-filter-value="zh">中文</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="group" data-filter-value="talk">访谈</button>
+                                <button type="button" class="combo-plan-filter-chip" data-filter-key="group" data-filter-value="other">其他</button>
+                            </div>
+                        </div>
+                        <button type="button" id="comboPlansClearFiltersBtn" class="combo-plan-filter-clear">清除筛选</button>
+                    </aside>
+                    <div class="combo-plans-body">
+                        <div class="combo-plans-results">
+                            <label class="combo-plans-search">
+                                <span class="sr-only">查找</span>
+                                <input id="comboPlansSearch" type="search" placeholder="查找方案、模型或硬件" autocomplete="off">
+                            </label>
+                            <div id="comboPlansList" class="space-y-2"></div>
+                            <p id="comboPlansEmpty" class="hidden text-sm text-gray-500 px-1">无匹配方案</p>
+                        </div>
+                        <div class="combo-plans-detail-pane">
+                            <div id="comboPlansDetail" class="flex-1 min-h-0">
+                                <p class="text-sm text-gray-500">请选择一个组合方案</p>
+                            </div>
+                            <div class="mt-4 flex flex-wrap justify-end gap-2 shrink-0">
+                                <button type="button" id="comboPlansBrowseApplyBtn" class="px-4 py-2 rounded-lg text-sm font-medium bg-violet-600 hover:bg-violet-700 text-white disabled:opacity-50">应用此方案</button>
+                            </div>
                         </div>
                     </div>
+                </div>
+            </div>
+
+            <div id="comboPlansProgressWrap" class="hidden shrink-0 mx-4 mb-3 rounded-lg border border-violet-100 bg-violet-50/50 px-3 py-2" hidden>
+                <div class="flex items-center justify-between gap-2 text-[11px] text-violet-900 mb-1">
+                    <span id="comboPlansProgressText">正在下载模型…</span>
+                    <span id="comboPlansProgressPct" class="tabular-nums font-medium">0%</span>
+                </div>
+                <div class="h-1.5 rounded-full bg-violet-100 overflow-hidden">
+                    <span id="comboPlansProgressBar" class="block h-full bg-violet-500 transition-[width] duration-200" style="width:0%"></span>
                 </div>
             </div>
         </div>

@@ -1,4 +1,198 @@
-# Changelog
+# 对于Changelog
+
+## 3.3.5
+
+优化 Mel-Band 人声分离安装、权重下载与长片稳定性；优化 人声分离「自动」探测与译后口语观感。修复声学分带补听收尾假死与进度错觉。建议所有用户升级。
+
+> **注意：** 模型仓库内新增的 **Hy-MT3** 仍处于实验调教优化阶段，截止目前在字幕翻译方面质量仍远差于**Hy-MT2**，且消融版本模型仍处于未公开下载状态，如需尝试可手动下载模型（https://huggingface.co/orcarouter/Hy-MT3-30B-A3B-abliterated-GGUF）。约 10–16GB 显存优先 **Mix-12G**；**Mix-16G** 建议约 20GB+ 显存。并将GGUF模型文件存放至 Transub安装目录下的 **advanced-llm\models** 目录下
+
+**[推荐翻译组合]**
+- 翻译模式：混合翻译  （Pro版本）
+- 翻译模型：Hy-MT2 30B-A3B Uncensored Heretic APEX（Mini/Compact/Quality）  
+- 润色模型：Huihui Qwen3 8B Abliterated 及以上（视硬件）
+- 二次听写：自动或开启；日文环境建议 Whisper JA 1.5B
+- 人声分离：自动或 Mel-Band-RoFormer（需先在模型库下载）
+
+### 新增
+
+- **[Pro] HY-MT3 30B 翻译模型：** 官方宣称相对 Hy-MT2 30B：误译约 −43%、增删约 −74%、指令遵循约 −40%；语种 38→102。模型库提供 **Mix-12G**（约 10–16GB 显存推荐；10GB 卡优先本档）与 **Mix-16G**（建议约 20–24GB 显存）两档 GGUF。推荐 Pro 版本用户使用。（消融版本模型仍处于未公开下载状态，如需尝试可手动下载模型（https://huggingface.co/orcarouter/Hy-MT3-30B-A3B-abliterated-GGUF））
+- **针对HY-MT2/3的影片概要：** 在 **混合翻译** 模式下，由**推理模型**（入口： 设置 > Pro > 语境和理解重构 > 推理模型）生成影片概要并传递给**HY-MT2/3**，使翻译风格更贴合影片剧情。
+
+### 优化
+
+- **Mel-Band 安装与 CUDA 保护：** 应用内安装 `audio-separator` 采用 `--no-deps`，避免普通 pip 依赖把引擎 CUDA PyTorch 换成 CPU 版；安装人声分离组件时可按需串联 CUDA 运行库 / PyTorch 补齐。
+- **Mel-Band 权重下载：** 改用稳定的 ep_3005 人声权重与配置，下载增加镜像与重试；长片切块共用固定缓存目录，减少反复拉取。
+- **Mel-Band 长片分离：** 外层切块按显存收紧，降低 OOM 风险。
+- **引擎 FFmpeg 路径：** 引擎子进程优先注入捆绑或用户在设置中指定的 FFmpeg，减少系统 PATH 未配置导致的探测 / 转码失败。
+- **声学分带 / 访谈补听：** 合并过大间隙时断开，单段补听时长封顶（约 90 秒级）；过长区间截断后再补听，避免误把近全片时长当作一条 clip 重听。
+- **补听进度显示：** 补听阶段进度映射到约 82%–90%，减轻在约 97% 附近长时间无变化的错觉。
+- **词库包（TDP）：** 继续收紧称呼保留、假名音译与多句对白清洗；加强口语短句回填、省略号占位治理与成片欠译巡检，减少假空白、裸「…」与漏译残句（随安装包 / 热更新词库包下发）。
+
+### BUG修复
+
+- **Mel-Band 权重 404：** 修复旧 UVR 路径失效导致 Mel-Band 模型无法下载 / 安装的问题（现改 ep_3005 + 镜像重试）。
+- **声学分带补听假死：** 修复少数片源在收尾阶段长时间停在约 97%、实则在对近全片音频做补听的问题。
+
+----------------------------------------------------------------------------------------------
+
+Optimized Mel-Band vocal separation (including installation and weight downloads) and improved stability for long-form content. Refined the "Automatic" detection mode for vocal separation and enhanced the natural, conversational flow of translated subtitles. Fixed an issue where the "acoustic-band fill-in" (re-transcription) process would occasionally hang or display an incorrect progress status. All users are advised to upgrade.
+
+> **Note:** The newly added **Hy-MT3** model in the repository is still in an experimental tuning and optimization phase. As of now, its subtitle translation quality remains significantly inferior to **Hy-MT2**. Additionally, the "abliterated" (censorship-removed) version is not yet publicly available for download; however, it can be accessed manually here: https://huggingface.co/orcarouter/Hy-MT3-30B-A3B-abliterated-GGUF. For **Mix-12G**, 10–16GB of VRAM is recommended; for **Mix-16G**, 20GB+ of VRAM is suggested. Please place GGUF model files into the `advanced-llm\models` directory within your Transub installation folder.
+
+**[Recommended Translation Configuration]**
+- Translation Mode: Hybrid Translation (Pro version)
+- Translation Model: Hy-MT2 30B-A3B Uncensored Heretic APEX (Mini/Compact/Quality)
+- Polishing Model: Huihui Qwen3 8B Abliterated or higher (depending on hardware)
+- Secondary Transcription: Enabled (Automatic or manual); for Japanese content, Whisper JA 1.5B is recommended.
+- Vocal Separation: Automatic or Mel-Band-RoFormer (requires prior download from the model repository)
+
+### New Additions
+
+- **[Pro] HY-MT3 30B Translation Model:** Compared to Hy-MT2 30B, the developer reports a ~43% reduction in mistranslations, a ~74% reduction in unnecessary additions/omissions, and a ~40% improvement in instruction following. Supported languages ​​have expanded from 38 to 102. The model repository offers two GGUF versions: **Mix-12G** (recommended for ~10–16GB VRAM; 10GB cards are the primary target for this tier) and **Mix-16G** (recommended for ~20–24GB VRAM). These are intended for Pro-tier users. (The "abliterated" [de-aligned/unfiltered] version is not yet publicly available for download; if you wish to try it, you can download it manually here: https://huggingface.co/orcarouter/Hy-MT3-30B-A3B-abliterated-GGUF)
+- **Video Summarization for HY-MT2/3:** In **Hybrid Translation** mode, a **Reasoning Model** (accessible via: Settings > Pro > Context & Understanding Reconstruction > Reasoning Model) generates a video summary, which is then passed to **HY-MT2/3** to ensure the translation style aligns more closely with the video's plot.
+
+### Optimizations
+
+- **Mel-Band Installation & CUDA Protection:** The in-app installation of `audio-separator` now uses the `--no-deps` flag. This prevents standard `pip` dependencies from overwriting the engine's CUDA-enabled PyTorch with a CPU-only version. Additionally, the installation process for vocal separation components now includes logic to ensure the necessary CUDA runtime libraries and PyTorch dependencies are present.
+- **Mel-Band Weight Downloads:** Switched to the stable `ep_3005` vocal separation weights and configuration. Added mirror support and retry logic for downloads. A shared, persistent cache directory is now used for video segments, reducing redundant downloads.
+- **Mel-Band Long-Form Video Separation:** Segment processing is now more strictly constrained based on available VRAM to lower the risk of Out-of-Memory (OOM) errors.
+- **Engine FFmpeg Path:** The engine's sub-processes now prioritize using the bundled FFmpeg (or a user-specified path in the settings), preventing detection or transcoding failures caused by an unconfigured system PATH.
+- **Acoustic Banding / Interview Re-processing:** The system now breaks segments when encountering excessively large gaps, and caps the duration for any single re-processed segment (at approximately 90 seconds). Overly long intervals are truncated before re-processing, preventing the system from mistakenly treating nearly the entire video duration as a single clip. - **"Fill-in" Listening Progress Display:** The progress indicator for the "fill-in" listening phase has been re-mapped to the ~82%–90% range, preventing the misleading impression that progress has stalled when it remains stuck near 97%.
+- **Vocabulary/Term Packs (TDP):** Further refined the handling of character forms (names/titles), *kana* transliterations, and multi-sentence dialogue segments. Improved the restoration of short, colloquial phrases, addressed issues with placeholder ellipses, and conducted comprehensive checks for untranslated segments. This reduces the occurrence of "false" empty spaces, orphaned ellipses ("…"), and incomplete or missing translations (delivered via installation packages or hot-updated vocabulary packs).
+
+### Bug Fixes
+
+- **Mel-Band Weight 404 Error:** Resolved an issue where the Mel-Band model failed to download or install due to broken legacy UVR file paths (now updated to `ep_3005` with a retry mechanism via a mirror server).
+- **"Fill-in" Listening Hang (Acoustic Segmentation):** Fixed an issue where, for certain source files, the process would appear to hang at ~97% during the final stage—when, in reality, it was performing a "fill-in" listening pass across nearly the entire duration of the audio.
+
+## 3.3.4
+
+本次更新对软件的引擎、听写、翻译等内核进行大量优化，提速明显。增加了新的人声分离选项。详情请查看详细的更新日志。
+
+> **注意：** 为发挥新版本性能，请更新**llama-server 运行时**到1.0.0或以上版本（设置 > 运行环境 > 安装/更新运行时）
+
+### 新增
+
+- **[llama.cpp 版 Qwen3-ASR]：** 速度更快，系统资源占用更低，但质量略差于 HF 版 Qwen3-ASR。（设置入口：设置 → 任务处理 → **Qwen3 推理后端**）
+- **[Pro版本] 人声分离器可选：** 除原有 Demucs 外，新增 **Mel-Band-RoFormer**。请先在模型管理中下载对应项后再开启 **（会明显延长任务耗时并占用更多系统资源；在满足硬件条件前提下建议选择 Mel-Band-RoFormer 以获得更好的人声识别质量）** 。
+- **[Pro版本] 人声分离开关：** 字幕任务界面增加人声分离开关（关闭 / 开启 / 自动）。设为「自动」时会对任务做人声清晰度探测，人声不清晰则自动进行人声分离。推荐 Pro 用户设为自动。
+- **[Pro版本] Qwen3.8 27B 推理模型：** 模型库补充 huihui Qwen3.8 27B系列模型（适合约 10GB 及以上显存尝试）。
+
+**人声分离参考（约 2 小时片长 / 人声岛约 2000 段；RTX 3080 10GB 显存 + 64GB RAM）：**
+
+| 方案 | 硬件要求 | 相对耗时 | 备注 |
+| --- | --- | --- | --- |
+| Demucs | 建议 **≥6 GB** 显存；**8 GB** 级可舒适运行 | 约 5 分钟 | 3.3.4 前推荐；较轻、较稳 |
+| Mel-Band-RoFormer **[推荐]** | 建议 **≥8～10 GB** 显存；**12 GB+** 更稳 | 约 10 分钟 | 3.3.4 新增；耗时增加，人声分离质量更好 |
+
+> 表内相对耗时为同档硬件上的经验区间，实际随片源、切块与同卡是否还被其它进程占用而波动。  
+> 人声分离的作用：在 ASR 识别前分离出更干净的人声再送入识别，提升准确率与精度。
+
+### 优化
+
+- **ASR ↔ 翻译显存生命周期：** 批次 / 单项 / 区间听写前停止闲置的 llama；进入翻译前做任务交接。关闭字幕编辑器后回收编辑器占用的本机 LLM，避免回主页再跑 Whisper / Qwen 时显存占满直到重启。
+- **决策辅助加载机制调整：** Laya决策辅助与ASR并行加载，缩短首次任务等待（旧版为先加载决策辅助成功，再加载 ASR）；可缩短任务时长约1.5分钟。
+- **词库包（TDP）：** 词库热更新对所有用户开放（不再要求 Pro）；可设置检查间隔；每次版本更新安装包会附带当期最新词库包。
+- **字幕清洗与词库：** 继续收紧软对白译后清洗、口语短句回填与 opaque / D01 域修正，减少假空白与误改。
+- **人声分离进度文案：** 短句合并等清理步骤改为「净减 N 条」等可读表述，避免与成片条数混淆。
+- **引擎日志简化：** 对引擎日志进行格式调整，减少重复内容使日志内容更易阅读。
+
+### BUG修复
+
+- **关编辑器后 ASR OOM：** 软闲置保活不再在编辑器全部关闭后继续占满 GPU；关闭后回收，降低主页听写无故 OOM。
+- **省略号直译进度回退：** 译后扫尾里句级模型批次本地 0–100% 不再直接写成整任务进度，避免「97%→10%」回跳。
+
+## 3.3.3
+
+修复更新v3.3.2版本后带来的 Hy-MT / MoE 推理无法启动的 `--decode-overlap` 参数问题（[#100](https://github.com/dlsandy/Transub/issues/100)）；以及其它一些BUG修复。**受 #100 影响及其它BUG影响的用户请尽快升级。** 已正常使用的可忽略此次版本升级。
+
+**[推荐翻译组合]（需Pro版本）**  
+
+- 翻译模式：混合翻译  （Pro版本）
+- 翻译模型：Hy-MT2 30B-A3B Uncensored Heretic APEX（Mini/Compact/Quality）  
+- 润色模型：Huihui Qwen3 8B Abliterated以上（视你的硬件配置决定，越大越好）
+- 二次听写：自动或开启，二次听写ASR模型可根据自己实际需求填写，日文环境建议设置为：Whisper JA 1.5B
+
+本版本较3.3.1版本在处理同任务时（按上述推荐组合），任务提速明显（耗时缩短约30%）
+
+### 优化
+
+- **ASR → LLM 显存交接：** 识别结束后先主动释放引擎 ASR 显存，再等待 GPU 空闲并启动 llama-server；交接未就绪时并行槽压为 1，减少「显存还没腾出来就开 MoE」的超时 / 重试。进度文案区分「正在释放」「已释放，等待就绪」。
+- **转录语义校正模型纠偏：** 语境 / 原文校正位若误选 Hy-MT、Sakura 等句级专训，启动前改用润色对话模型，避免白等数分钟加载后再被拒绝。
+- **语义校正后闲置回收：** 校正结束后调度 llama-server 闲置停止，少占 GPU。
+
+### BUG修复
+
+- **llama-server 启动失败** `invalid argument: --decode-overlap`**（[#100](https://github.com/dlsandy/Transub/issues/100)）：** 3.3.2 对llama.cpp [b12359] 运行时误开了其不支持的 `--decode-overlap`，导致 Hy-MT2 等 MoE 模型加载超时失败。
+- **探测 llama-server 版本导致假死：** 已安装构建号优先读 `runtime.json` / 缓存，不再默认 `spawnSync llama-server --version`（CUDA 冷启动或 Smart App Control / WDAC 拦截时可能卡住整窗）。
+
+## 3.3.2
+
+相对 3.3.1：长片 ASR 中途会话刷新与 Qwen 岛吞吐加固；二次听写可指定模型且禁止同模空转；Hy-MT 多句窗 / 漏翻错翻质量重译提速提质；成片合并残留「…」与中文语气粘连继续收紧；llama.cpp 建议升至 b12359（含 FP8 KV）。推荐升级。
+
+### 新增
+
+- **[Pro] Laya 决策调参：** 设置 → 决策辅助新增楔子档位（完整 / 平衡）、置信度预设（宽松 / 平衡 / 严格 / 自定义）、Score 并发（1 / 2）。平衡档只保留高杠杆门控以提速。
+- **二次听写 ASR 模型：** 设置 → 任务处理在二次听写为「自动 / 始终开启」时可指定兄弟听写模型；「自动」按安全排序挑选。指定后则只使用该模型；与主 ASR 相同或未安装则跳过二次听写。
+- **Hy-MT 多句窗：** 设置 → 智能翻译可选手动 1–4 句/窗或「自动」（质量档约 3、术语高压 2、速度档 1）；有助跨句称呼 / 指代一致，错位时回退逐句。
+
+### 优化
+
+- **长片 ASR 会话刷新：** Qwen / Whisper / Anime Whisper 等路径按累计有效人声时长做软/硬 GPU 会话刷新（空缓存或卸权重懒重载），减轻数小时任务越跑越慢；吞吐明显掉速时可提前硬刷新。
+- **Qwen 岛吞吐：** 弱识别岛二次组批（一轮并发生成，不再串行单岛空转）；按岛时长分桶组批；片尾 leftover 重听有人声秒预算。中途 RTFx 掉速不再缩小批大小（避免墙钟被拉长），吞吐塌陷改走软清缓存 / 硬刷新。
+- **二次听写（原 ASR 二意见）：** 过短 / 空窗 / 碎片窗直接跳过。由 Laya 分流：主听写已够好的窗不再重解。
+- **Hy-MT 混合翻译吞吐：** 混合 / 智能句级路径的 Hy-MT 不再钉死 1 条/窗，改走与推理翻译相同的多句窗解析，显著减少逐条推理开销。
+- **Hy-MT 漏翻 / 错翻质量重译：** 主译后对空白欠译、胡编 / 跑题等槽位自动单条再译一次（速度档跳过；软声可只盯欠译），减少「窗译糊过去」的残缺句。
+- **访谈 / 取材分带：** 声学嗅探「访=0」时跳过台词启发式补听，减少ですます误判空转；气声片头否决访谈分；多段访谈按人声岛轮询封顶。
+- **空白重译路径：** 已选定句级专训（Sakura / GalTransl / Hy-MT）时，空白补译跟句级模型，不再误用对话 LLM 把成片刷成「…」。GalTransl 空白窗改为编辑器同款连续邻句窗，避免散条打包塌缩。无确定性回填的长实词空槽默认少空烧 LLM；合并残留「…」直接跳过。
+- **成片合并残留省略号：** 邻条日文已被吸收进上一中文条、本条只剩裸「…」时删对并延长上条结束时间（无源轨也可清），避免假空白占位与空白重译空转。
+- **中文语气助词粘连：** 译后拆开「吗我」「呢啊」「吧啊」一类软对白粘连（如「要剪掉吗我？」→「要剪掉吗？我？」）。
+- **llama.cpp：** 建议运行时更新到 **b12359**（对齐 llama.cpp v1.0.0）。CUDA 上显存偏紧 / 多并行槽 / 长上下文时，可自动启用 FP8 KV（`f8_e4m3`）以省显存。
+- **QC 波形时轴：** 优先一次抽出音频代理 WAV 后进程内切片 PCM（避免每窗起 ffmpeg）；扫描硬墙钟预算，减少长片/4K 卡在收尾；贴边复用同一份 PCM。
+- **气声 / 拟声条时长上限：** 纯「ん」类与短语气条显示时长封顶缩短，减少成片「嗯」挂太久。
+- **省略号 / 口语回填：** 继续收紧假空白占位与短句确定性回填，少把能直填的对白留给省略号槽。
+
+### BUG修复
+
+- **QC 波形贴边错窗：** 修复 PCM 缓冲被后续读取覆盖，导致多条字幕被贴到同一错误能量窗的问题。
+- **智能翻译空白重译省略号风暴：** 句级专训成片后，空白补译误走对话模型时不再大批洗回「…」。
+- **成片裸「…」删不掉：** 合并吸收后的残留省略号条，即使缺少原文轨也可清理，不再依赖源轨才能删对。
+
+## 3.3.1
+
+继续优化字幕清洗规则和词库，优化了模型库（移除了一些过于陈旧的模型以及模型的归类整合显示）。新增「帮我选模型」与 Qwen3 批大小调度，并修复一些小BUG。推荐升级。
+
+**[推荐翻译组合]（需Pro版本）**  
+
+- 翻译模式：混合翻译  （Pro版本）
+- 翻译模型：Hy-MT2 30B-A3B Uncensored Heretic APEX（Mini/Compact/Quality）  
+- 润色模型：Huihui Qwen3 8B Abliterated以上（视你的硬件配置决定，越大越好）
+
+**[Nvidia用户推荐升级显卡驱动]**  
+Nvidia显卡已推出Nvidia Studio 621.14版本驱动程序（Nvidia更新描述称：llama.cpp为MoE专家模型在主机内存中引入了 GPU缓存，解码速度最高可提升约2.2倍。）；在Transub 3.3.1版本实机测试，完整字幕流程节省时间约20-30%（提速仅对进入翻译流程且使用MoE模型时有效）。
+
+### 新增
+
+- **帮我选模型：** 参数区一键入口；先回答片源 / 目标语 / 偏好三问，按本机显存匹配硬件档并给出官方推荐配方卡；也可再浏览全部组合方案。（在熟悉软件各项设置与模型搭配后，仍建议大家根据实际情况自行搭配模型组合）
+
+### 优化
+
+- **Qwen 声学断句节拍器：** 对话粘句在能量谷切不开时，Qwen（text-first）可借 `whisper-tiny` 段起点拆条。
+- **Qwen3 批大小调整：** 设置 → 识别可选手动「自动 / 保守 / 激进」；按可用显存估算 TEN 人声帧段/批，显存不足回退，OOM 自动拆批。
+- **ForcedAligner collapse 回退：** 词级戳堆成高 CPS / 极窄 spread 时丢弃对齐结果，保留 VAD/PCM 岛时间。
+- **短句时长约束：** TEN 默认最小时长提到 0.20s（Qwen/anime 仍丢弃短于约 0.22s 的组）。
+- **访谈 / 取材分带补听：** 主听写后按提问、取材开场等启发式划出访谈带，用更灵敏 VAD 做区间补听；软声片头相对稀疏时也会封顶划一段访谈形带。
+- **短气声 / 占位废条：** ASR 清理丢弃裸「…」占位与极短纯气声碎片，减少废条进入翻译流程。
+- **成片省略号交付：** 实词日文无法确定性回填时仍保留「…」；纯拟声 / 拉长拟声叠字 / 短假名碎音 / ASR 碎片删对，避免假空白占位。纯气声「ん」类不再确定性回填成大量「嗯」。
+- **口语短句确定性回填：** 常见应答 / 截断展开等覆盖加宽，少把能直填的短句留给省略号槽。
+- **省略号直译与空白重译：** 先落确定性回填再 LLM；省略号直译默认只跑 1 轮，后续由空白重译收尾，避免同一批槽叠烤。有库存填 / 应答桥等仅走确定性，不空烧模型。
+- **空白重译 ↔ 智能 QC：** 空条 / 省略号优先交给空白重译（或推理直译）；智能 QC 语义审阅默认不再对同一批二次 LLM。
+- **模型管理：** 移除大量陈旧的模型，并优化模型显示（按模型系列卡片显示，在卡片中可选择版本、量化尺寸等）
+
+### BUG修复
+
+- **AMD ROCm 环境 numpy 冷修复死循环（[#96](https://github.com/dlsandy/Transub/issues/96)）：** 冷安装验证通过后不再反复 heal，避免 `exit 75` 循环导致引擎起不来、Qwen3-ASR 无法识别。
+- **清洗误杀短对白：** 短句中文译文不再被后处理洗回「…」，减少「已译好又变省略号」与空白重译空转。
 
 ## 3.3.0
 
@@ -676,7 +870,7 @@
 ### 优化
 
 - **Anime Whisper TEN 路径：** 复用 VAD 阶段已解码的 16 kHz PCM，逐帧直接切片送入缓存 Whisper 模型，去掉每帧 ffmpeg 重解码与磁盘 WAV（时间轴仍由 VAD 帧边界决定）
-- **Anime Whisper TEN 推理：** 岛路径强制 `beam_size=1`（greedy，对齐 litagin / WhisperJAV）；预设同步为 1，减少短帧 beam search 开销
+- **Anime Whisper TEN 推理：** 岛路径强制 `beam_size=1`（greedy，对齐 litagin）；预设同步为 1，减少短帧 beam search 开销
 - **Anime Whisper 听写（零加时）：** 同步并扩充 `ja-asr-domain-fixes`（软 AV / 动画常见误听：おっぱい・ビキニ・気持ちいい・バイト等）；仍禁 prompt；不默认 Demucs/双模型/加长帧；内置 TDP 更新至 **1.0.7**（D01 含 adult ASR）
 - **精简纯语气词（可选）：** 设置 → 任务处理 →「完成后精简纯语气词（成对删除）」；开启后日中两侧均为纯语气/拟声的条目成对删除并重编号；默认关闭
 - **杂音清理改为真删除：** 不再把译文杂音置空为「…」；有原文+译文且条数一致时，从两侧成对删除以保持 JA↔ZH 对齐

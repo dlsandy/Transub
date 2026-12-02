@@ -48,6 +48,8 @@ const QC_RETRANSCRIBE_OPTION_KEYS = [
     'filmDemucsChunkMinutes',
     'perfProfile',
     'qwenAsrBatchMode',
+    'qwenAsrRuntime',
+    'qwenAsrFallbackHf',
     'asrTiming',
     'ffmpegPath',
     'castNames',
@@ -90,8 +92,12 @@ function resolveQcRetranscribeEngineContext(input = {}) {
             input.primaryAsr || input.engineOptions.engineAsrModel || '',
         ).trim();
         if (primaryAsr) {
+            // Batch sakura/smart options often carry releaseGpuAfter:true — force false
+            // during multi-window bursts so Qwen weights stay warm across QC clips.
             return {
-                options: input.engineOptions,
+                options: burstMode
+                    ? { ...input.engineOptions, releaseGpuAfter: false }
+                    : input.engineOptions,
                 primaryAsr,
                 burstMode,
             };

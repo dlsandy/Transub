@@ -53,6 +53,7 @@ describe('engine-progress-emit', () => {
             percent: 20,
         });
         assert.strictEqual(logs.length, 1);
+        assert.ok(logs[0].includes('听写进度'), logs[0]);
         t += 13000;
         emitter.sendProgress(null, {
             file: 'a.mp4',
@@ -63,6 +64,134 @@ describe('engine-progress-emit', () => {
             percent: 30,
         });
         assert.strictEqual(logs.length, 2);
+    });
+
+    it('sendProgress formats cleanup and QC progress ticks', () => {
+        const logs = [];
+        let t = 1000;
+        const emitter = createProgressEmitter({
+            progressCoalesceMs: 0,
+            getWindowManager: () => ({
+                getMainWindow: () => null,
+                sendToRenderer: () => {},
+            }),
+            appendEngineLogLine: (line) => logs.push(line),
+            now: () => t,
+        });
+        emitter.sendProgress(null, {
+            file: 'F:/vids/DSOD-141.mp4',
+            index1: 2,
+            total: 15,
+            stage: 'cleanup',
+            detail: 'Hy-MT2 翻译 1/24 · 第 461 条（推理中…）',
+            percent: 96,
+        });
+        t += 1000;
+        emitter.sendProgress(null, {
+            file: 'F:/vids/DSOD-141.mp4',
+            index1: 2,
+            total: 15,
+            stage: 'cleanup',
+            detail: 'Hy-MT2 翻译 1/24 · 第 461 条 完成',
+            percent: 96,
+        });
+        assert.strictEqual(logs.length, 1);
+        assert.strictEqual(logs[0], '[engine] #2/15 校正进度 · 1/24 · 第 461 条');
+
+        t += 9000;
+        emitter.sendProgress(null, {
+            file: 'F:/vids/DSOD-141.mp4',
+            index1: 2,
+            total: 15,
+            stage: 'qc_fix',
+            detail: '超长句静音分割 1/48…',
+            percent: 98,
+        });
+        assert.strictEqual(logs[1], '[engine] #2/15 QC进度 · 超长句静音分割 1/48');
+    });
+
+    it('sendProgress formats hybrid translate chunk ticks', () => {
+        const logs = [];
+        let t = 1000;
+        const emitter = createProgressEmitter({
+            progressCoalesceMs: 0,
+            getWindowManager: () => ({
+                getMainWindow: () => null,
+                sendToRenderer: () => {},
+            }),
+            appendEngineLogLine: (line) => logs.push(line),
+            now: () => t,
+        });
+        emitter.sendProgress(null, {
+            file: 'F:/vids/SNOS-422.mp4',
+            index1: 1,
+            total: 1,
+            stage: 'translate',
+            detail: '混合句级（Hy-MT2 30B）：分块 1/3 · 第 1–3 条（推理中…）',
+            percent: 72,
+        });
+        t += 1000;
+        emitter.sendProgress(null, {
+            file: 'F:/vids/SNOS-422.mp4',
+            index1: 1,
+            total: 1,
+            stage: 'translate',
+            detail: '混合句级（Hy-MT2 30B）：分块 1/3 · 第 1–3 条 完成',
+            percent: 73,
+        });
+        assert.strictEqual(logs.length, 1);
+        assert.strictEqual(logs[0], '[engine] #1/1 翻译进度 · 分块 1/3 · 第 1–3 条');
+        t += 9000;
+        emitter.sendProgress(null, {
+            file: 'F:/vids/SNOS-422.mp4',
+            index1: 1,
+            total: 1,
+            stage: 'translate',
+            detail: '混合句级（Hy-MT2 30B）：分块 2/3 · 第 4–6 条（推理中…）',
+            percent: 80,
+        });
+        assert.strictEqual(logs[1], '[engine] #1/1 翻译进度 · 分块 2/3 · 第 4–6 条');
+    });
+
+    it('sendProgress formats TEN plan vs tick log lines', () => {
+        const logs = [];
+        let t = 1000;
+        const emitter = createProgressEmitter({
+            progressCoalesceMs: 0,
+            getWindowManager: () => ({
+                getMainWindow: () => null,
+                sendToRenderer: () => {},
+            }),
+            appendEngineLogLine: (line) => logs.push(line),
+            now: () => t,
+        });
+        emitter.sendProgress(null, {
+            file: 'F:/vids/SNOS-473.mp4',
+            index1: 1,
+            total: 1,
+            stage: 'transcribe',
+            detail: 'TEN 人声帧 3102 段 · 批 10 (aggressive) | Qwen3-ASR',
+            percent: 12,
+            asrThroughput: { rtfx: 6.5 },
+        });
+        t += 15000;
+        emitter.sendProgress(null, {
+            file: 'F:/vids/SNOS-473.mp4',
+            index1: 1,
+            total: 1,
+            stage: 'transcribe',
+            detail: 'TEN 1–10/3102 · 0:10',
+            percent: 15,
+            processedSec: 10,
+        });
+        assert.strictEqual(
+            logs[0],
+            '[engine] #1/1 原文听写 SNOS-473.mp4 · TEN 人声帧 3102 段 · 批 10 (aggressive) | Qwen3-ASR',
+        );
+        assert.strictEqual(
+            logs[1],
+            '[engine] #1/1 听写进度 · TEN 1–10/3102 · 0:10 · RTFx 6.50',
+        );
     });
 
     it('sendProgress coalesces high-frequency running IPC', async () => {

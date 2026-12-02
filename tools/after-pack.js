@@ -176,7 +176,7 @@ module.exports = async function afterPack(context) {
                 role: 'first-install',
                 label: '标准版',
                 autoUpdateUses: version ? standardZipName(version) : 'Transub-*-win.zip',
-                note: 'Automatic updates always download the standard (slim) zip; local ASR/GPU libs are preserved.',
+                note: 'Automatic updates compare block digests then download the standard win.zip; local ASR/GPU libs are preserved.',
             }, null, 2)}\n`,
             'utf8',
         );

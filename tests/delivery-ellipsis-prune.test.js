@@ -161,6 +161,37 @@ describe('removeEllipsisOnlyDeliveryPair', () => {
         assert.strictEqual(countCues(zhOut), 2);
     });
 
+    it('unpaired: keeps substantive unrecovered lexical as … (no false wipe)', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'transub-ellipsis-unpaired-lex-'));
+        const zhPath = path.join(dir, 'clip.zh.srt');
+        const jaPath = path.join(dir, 'clip.src.srt');
+        const bodyJa = [
+            '1\n00:00:01,000 --> 00:00:01,500\nこんにちは\n',
+            '2\n00:00:02,000 --> 00:00:02,500\nちゃんと洗えてますか?\n',
+            '3\n00:00:03,000 --> 00:00:03,500\nさよなら\n',
+            '4\n00:00:04,000 --> 00:00:04,500\nありがとう\n',
+        ].join('\n');
+        const bodyZh = [
+            '1\n00:00:01,000 --> 00:00:01,500\n你好\n',
+            '2\n00:00:02,000 --> 00:00:02,500\n…\n',
+            '3\n00:00:03,000 --> 00:00:03,500\n再见\n',
+        ].join('\n');
+        fs.writeFileSync(jaPath, bodyJa, 'utf8');
+        fs.writeFileSync(zhPath, bodyZh, 'utf8');
+        const res = removeEllipsisOnlyDeliveryPair(zhPath, jaPath, { backupMode: 'off' });
+        assert.strictEqual(res.ok, true, res.error || res.reason);
+        const zhOut = fs.readFileSync(zhPath, 'utf8');
+        assert.ok(
+            Number(res.keptLexicalBlank) >= 1
+            || Number(res.detFilled) >= 1
+            || /洗|干净|\.\.\.|…/.test(zhOut),
+            `expected keep/fill lexical blank, got ${JSON.stringify(res)}\n${zhOut}`,
+        );
+        assert.ok(zhOut.includes('你好'));
+        assert.ok(zhOut.includes('再见'));
+        assert.ok(countCues(zhOut) >= 3, `must not wipe lexical slot: ${zhOut}`);
+    });
+
     it('last-chance fills lexical JA blanks when possible — never pair-deletes substantive JA', () => {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'transub-ellipsis-keep-'));
         const zhPath = path.join(dir, 'clip.zh.srt');

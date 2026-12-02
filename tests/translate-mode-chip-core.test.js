@@ -33,15 +33,14 @@ describe('translate-mode-chip-core', () => {
         assert.strictEqual(chip.shortMtModelChipLabel('translategemma-4b'), 'TG·4');
         assert.strictEqual(chip.shortMtModelChipLabel('translategemma-4-sub-e2b'), 'TGSub·E2');
         assert.strictEqual(chip.shortMtModelChipLabel('translategemma-4-sub-e4b'), 'TGSub·E4');
-        assert.strictEqual(chip.shortMtModelChipLabel('hunyuan-mt-chimera-7b-abliterated'), 'HyChimera·A');
-        assert.strictEqual(chip.shortMtModelChipLabel('hunyuan-mt-7b-abliterated'), 'HyMT·A');
-        assert.strictEqual(chip.shortMtModelChipLabel('hy-mt15-7b-abliterated'), 'HyMT15·A');
-        assert.strictEqual(chip.shortMtModelChipLabel('hy-mt15-1.8b-abliterated'), 'HyMT15·1.8A');
+        assert.strictEqual(chip.shortMtModelChipLabel('hy-mt2-7b-abliterated'), 'Hy-MT2·7');
         assert.strictEqual(chip.shortMtModelChipLabel('hy-mt2-7b'), 'Hy-MT2·7');
         assert.strictEqual(chip.shortMtModelChipLabel('hy-mt2-1.8b'), 'Hy-MT2·1.8');
         assert.strictEqual(chip.shortMtModelChipLabel('hy-mt2-30b-a3b-heretic'), 'Hy-MT2·30A');
         assert.strictEqual(chip.shortMtModelChipLabel('hy-mt2-30b-a3b-heretic-mini'), 'Hy-MT2·30M');
         assert.strictEqual(chip.shortMtModelChipLabel('hy-mt2-30b-a3b-heretic-quality'), 'Hy-MT2·30Q');
+        assert.strictEqual(chip.shortMtModelChipLabel('hy-mt3-30b-a3b-abliterated'), 'Hy-MT3·30A');
+        assert.strictEqual(chip.shortMtModelChipLabel('hy-mt3-30b-a3b-abliterated-mini'), 'Hy-MT3·30M');
         assert.strictEqual(chip.shortMtModelChipLabel('index-translate-2b'), 'Index·2');
         assert.strictEqual(chip.shortMtModelChipLabel('index-translate-9b'), 'Index·9');
         assert.strictEqual(chip.shortMtModelChipLabel('index-translate-35b-a3b-mini'), 'Index·35M');
@@ -49,7 +48,7 @@ describe('translate-mode-chip-core', () => {
         assert.strictEqual(chip.shortMtModelChipLabel('index-translate-35b-a3b-quality'), 'Index·35Q');
         assert.strictEqual(chip.shortMtModelChipLabel('index-translate-35b-a3b-q4km'), 'Index·35Q4');
         assert.strictEqual(chip.shortMtModelChipLabel('translategemma-12b'), 'TG·12');
-        assert.strictEqual(chip.shortMtModelChipLabel('qwen25-7b'), 'Qwen7');
+        assert.strictEqual(chip.shortMtModelChipLabel('qwen3-4b-abliterated'), 'Qwen4·A');
         assert.strictEqual(chip.shortMtModelChipLabel('qwen3-8b-abliterated'), 'Qwen8·A');
         assert.strictEqual(chip.shortMtModelChipLabel('qwen3-8b-abliterated-q5'), 'Qwen8·A5');
         assert.strictEqual(chip.shortMtModelChipLabel('qwen35-9b-abliterated'), 'Q35·9A');
@@ -99,9 +98,9 @@ describe('translate-mode-chip-core', () => {
             hybridMt: true,
             auto: false,
             llmId: 'sakura-7b',
-            smartId: 'qwen25-7b',
+            smartId: 'qwen3-4b-abliterated',
         });
-        assert.strictEqual(dualManual.label, '混合 · Sakura7+Qwen7');
+        assert.strictEqual(dualManual.label, '混合 · Sakura7+Qwen4·A');
         assert.ok(dualManual.title.includes('润色'));
         assert.ok(dualManual.title.includes('翻译 sakura-7b'));
         assert.ok(dualManual.title.includes('混合翻译（翻译 + 剧情贴合润色）'));
@@ -110,17 +109,17 @@ describe('translate-mode-chip-core', () => {
             mode: 'smart',
             hybridMt: false,
             auto: false,
-            smartId: 'qwen25-7b',
+            smartId: 'qwen3-4b-abliterated',
         });
-        assert.strictEqual(smartDialogManual.label, '混合翻译 · Qwen7');
+        assert.strictEqual(smartDialogManual.label, '混合翻译 · Qwen4·A');
 
         const dialogManual = chip.buildTranslateChipViewModel({
             task: 'translate',
             mode: 'dialog',
             auto: false,
-            smartId: 'qwen25-7b',
+            smartId: 'qwen3-4b-abliterated',
         });
-        assert.strictEqual(dialogManual.label, '智能翻译 · Qwen7');
+        assert.strictEqual(dialogManual.label, '智能翻译 · Qwen4·A');
 
         const follow = chip.buildTranslateChipViewModel({
             task: 'dual',

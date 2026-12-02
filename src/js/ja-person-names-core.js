@@ -21,6 +21,14 @@
     } catch (_) {
         avGlossary = null;
     }
+    let kanaPhonetic = null;
+    try {
+        kanaPhonetic = (typeof module !== 'undefined' && module.exports)
+            ? require('./ja-kana-zh-phonetic-core')
+            : (global && global.TransubJaKanaZhPhonetic);
+    } catch (_) {
+        kanaPhonetic = null;
+    }
     /**
      * @typedef {{ kana: string[], kanji?: string[], zh: string[] }} JaNameEntry
      */
@@ -96,6 +104,7 @@
         { kana: ['ななみ', 'ナナミ'], kanji: ['七海', '菜々美'], zh: ['七海', '菜菜美'] },
         { kana: ['なお', 'ナオ'], kanji: ['奈緒', '直', '尚'], zh: ['奈绪', '直', '尚'] },
         { kana: ['なおこ', 'ナオコ'], kanji: ['直子', '尚子'], zh: ['直子', '尚子'] },
+        { kana: ['なつめ', 'ナツメ'], kanji: ['夏目', '棗'], zh: ['夏目', '枣'] },
         { kana: ['なつき', 'ナツキ'], kanji: ['夏希', '菜月'], zh: ['夏希', '菜月'] },
         { kana: ['なつみ', 'ナツミ'], kanji: ['夏美', '菜摘'], zh: ['夏美', '菜摘'] },
         { kana: ['にこ', 'ニコ', 'ニコる'], kanji: ['仁子'], zh: ['妮可', '尼可', '仁子'] },
@@ -121,9 +130,11 @@
         { kana: ['まり', 'マリ'], kanji: ['真理', '麻里', '鞠'], zh: ['真理', '麻里', '鞠'] },
         { kana: ['まりあ', 'マリア'], kanji: ['真莉亜', '麻里亜'], zh: ['玛丽亚', '真莉亚'] },
         { kana: ['まりこ', 'マリコ'], kanji: ['真理子', '麻里子', '鞠子'], zh: ['真理子', '麻里子', '鞠子'] },
+        { kana: ['みりこ', 'ミリコ'], kanji: ['美莉子', '美里子'], zh: ['美莉子', '美里子'] },
         { kana: ['みお', 'ミオ'], kanji: ['美緒', '澪'], zh: ['美绪', '澪'] },
         { kana: ['みく', 'ミク'], kanji: ['美久', '未来'], zh: ['美久', '未来'] },
         { kana: ['みさき', 'ミサキ'], kanji: ['美咲', '実咲'], zh: ['美咲', '实咲'] },
+        { kana: ['みさと', 'ミサト'], kanji: ['美里', '美郷'], zh: ['美里', '美乡'] },
         { kana: ['みつき', 'ミツキ'], kanji: ['美月', '光希'], zh: ['美月', '光希'] },
         { kana: ['みどり', 'ミドリ'], kanji: ['緑'], zh: ['绿', '绿子'] },
         { kana: ['みなみ', 'ミナミ'], kanji: ['南', '美波'], zh: ['南', '美波'] },
@@ -135,8 +146,21 @@
         { kana: ['ももこ', 'モモコ'], kanji: ['桃子', '百子'], zh: ['桃子', '百子'] },
         { kana: ['ももか', 'モモカ'], kanji: ['桃花', '百花'], zh: ['桃花', '百花'] },
 
+        { kana: ['ひな', 'ヒナ'], kanji: ['雛', '日奈', '陽菜'], zh: ['雏', '日奈', '阳菜'], ambiguousKana: true },
+        { kana: ['まお', 'マオ'], kanji: ['真央', '真緒', '茉央'], zh: ['真央', '真绪', '茉央'] },
+        { kana: ['まこ', 'マコ'], kanji: ['真子', '麻子'], zh: ['真子', '麻子'], ambiguousKana: true },
+        { kana: ['すみれ', 'スミレ'], kanji: ['菫', '澄玲'], zh: ['堇', '澄玲'] },
+        { kana: ['ことね', 'コトネ'], kanji: ['琴音', '言音'], zh: ['琴音', '言音'] },
+        { kana: ['しずく', 'シズク'], kanji: ['雫', '静久'], zh: ['雫', '静久'] },
+        { kana: ['つむぎ', 'ツムギ'], kanji: ['紬', '紡'], zh: ['紬', '纺'] },
+        { kana: ['ひより', 'ヒヨリ'], kanji: ['日和', '緋依'], zh: ['日和', '绯依'] },
+        { kana: ['みう', 'ミウ'], kanji: ['美羽', '未羽'], zh: ['美羽', '未羽'] },
+        { kana: ['みおな', 'ミオナ'], kanji: ['美緒奈', '澪奈'], zh: ['美绪奈', '澪奈'] },
+        { kana: ['りおな', 'リオナ'], kanji: ['理緒奈', '莉緒奈'], zh: ['理绪奈', '莉绪奈'] },
+
         { kana: ['ゆい', 'ユイ'], kanji: ['結衣', '唯', '由衣', '優衣'], zh: ['结衣', '唯', '由衣', '优衣'], ambiguousKana: true },
         { kana: ['ゆいな', 'ユイナ'], kanji: ['結菜', '優奈', '友菜'], zh: ['结菜', '优奈', '友菜'] },
+        { kana: ['ゆうな', 'ユウナ'], kanji: ['優奈', '結奈', '悠奈'], zh: ['优奈', '结奈', '悠奈'] },
         { kana: ['ゆか', 'ユカ'], kanji: ['由香', '優香', '夕夏'], zh: ['由香', '优香', '夕夏'] },
         { kana: ['ゆかり', 'ユカリ'], kanji: ['由香里', '縁'], zh: ['由香里', '缘'] },
         { kana: ['ゆき', 'ユキ'], kanji: ['雪', '幸', '由紀'], zh: ['雪', '幸', '由纪'], ambiguousKana: true },
@@ -163,7 +187,10 @@
         { kana: ['あつし', 'アツシ'], kanji: ['篤', '淳', '厚'], zh: ['笃', '淳', '厚'] },
         { kana: ['かずき', 'カズキ'], kanji: ['一輝', '和希', '一樹'], zh: ['一辉', '和希', '一树'] },
         { kana: ['けんた', 'ケンタ'], kanji: ['健太', '賢太'], zh: ['健太', '贤太'] },
-        { kana: ['けんじ', 'ケンジ'], kanji: ['健二', '賢治', '研二'], zh: ['健二', '贤治', '研二'] },
+        // Soft-AV: ASR often invents 剣丞/剣士 for けんじ → canonical ZH 健二
+        { kana: ['けんじ', 'ケンジ'], kanji: ['健二', '賢治', '研二', '剣丞', '剣士'], zh: ['健二', '贤治', '研二'] },
+        { kana: ['けんいち', 'ケンイチ'], kanji: ['健一', '賢一'], zh: ['健一', '贤一'] },
+        { kana: ['けんぞう', 'ケンゾウ'], kanji: ['健蔵'], zh: ['健藏'] },
         { kana: ['こうき', 'コウキ'], kanji: ['光希', '幸輝', '航輝'], zh: ['光希', '幸辉', '航辉'] },
         { kana: ['こうじ', 'コウジ'], kanji: ['浩二', '幸二', '剛志'], zh: ['浩二', '幸二', '刚志'] },
         { kana: ['しょうた', 'ショウタ'], kanji: ['翔太', '章太'], zh: ['翔太', '章太', '奏翔'] },
@@ -172,6 +199,7 @@
         { kana: ['たけし', 'タケシ'], kanji: ['武', '毅', '猛'], zh: ['武', '毅', '猛'] },
         { kana: ['たろう', 'タロウ'], kanji: ['太郎'], zh: ['太郎'] },
         { kana: ['だいき', 'ダイキ'], kanji: ['大輝', '大樹', '大希'], zh: ['大辉', '大树', '大希'] },
+        { kana: ['だいすけ', 'ダイスケ'], kanji: ['大輔', '大介'], zh: ['大辅', '大介'] },
         { kana: ['つよし', 'ツヨシ'], kanji: ['剛', '毅'], zh: ['刚', '毅'] },
         { kana: ['ひろし', 'ヒロシ'], kanji: ['浩', '博', '弘'], zh: ['浩', '博', '弘'] },
         { kana: ['ひろと', 'ヒロト'], kanji: ['陽翔', '大翔', '紘人'], zh: ['阳翔', '大翔', '纮人'] },
@@ -179,6 +207,7 @@
         { kana: ['まさと', 'マサト'], kanji: ['正人', '真人', '雅人'], zh: ['正人', '真人', '雅人'] },
         { kana: ['ゆうき', 'ユウキ'], kanji: ['勇気', '悠希', '優希', '結城'], zh: ['勇气', '悠希', '优希', '结城'] },
         { kana: ['ゆうた', 'ユウタ'], kanji: ['悠太', '雄太', '優太'], zh: ['悠太', '雄太', '优太'] },
+        { kana: ['ゆうと', 'ユウト'], kanji: ['優人', '悠斗', '勇人'], zh: ['优人', '悠斗', '勇人', '优斗'] },
         { kana: ['りく', 'リク'], kanji: ['陸', '璃空'], zh: ['陆', '璃空'] },
         { kana: ['りゅう', 'リュウ'], kanji: ['龍', '竜', '琉'], zh: ['龙', '琉'] },
         { kana: ['りょう', 'リョウ'], kanji: ['涼', '亮', '凌'], zh: ['凉', '亮', '凌'] },
@@ -186,10 +215,12 @@
 
         // —— Katakana western / nickname forms often in JA AV ASR ——
         { kana: ['トミー', 'トミ'], zh: ['汤米', '托米', 'tommy', 'Tommy'] },
+        { kana: ['ルカ', 'るか'], zh: ['露卡', '卢卡', '鲁卡'] },
         { kana: ['ジャック'], zh: ['杰克', 'Jack'] },
         { kana: ['マイク'], zh: ['麦克', 'Mike'] },
         { kana: ['ケン'], zh: ['肯', 'Ken'] },
         { kana: ['ジョー'], zh: ['乔', 'Joe'] },
+        { kana: ['アリス', 'ありす'], zh: ['爱丽丝', 'Alice'] },
         { kana: ['キャプテン'], zh: ['队长', '船长'] },
     ]);
 
@@ -203,6 +234,7 @@
         '真理', '美咲', '结衣', '阳菜', '春奈', '桃子', '环奈',
         '明日香', '飞鸟', '花音', '惠梨香', '绘里', '理子', '莉子',
         '麻衣', '真希', '七海', '奈奈', '铃音', '日奈子', '穗香',
+        '美里', '真子', '真央', '真绪', '堇', '日和', '美羽', '优人', '悠斗', '优斗',
         '仓木', '北野', '喜多野',
         // Whisper AV filler often misheard as these stems
         '琴音', '黄奈', '雏子', '真寻', '圣音',
@@ -400,6 +432,8 @@
         '俺', '僕', '私', 'あたし', 'わたし', 'お前', 'あんた', '君',
         'お', 'おばあ', 'おじい', 'おと', 'ねえ', 'にい',
         'お兄', 'お姉', '伯父', '叔父', '伯母', '叔母',
+        // 坊っちゃん — lexical young-master address, not a cast given name
+        '坊', '坊っ', 'ぼっ', 'お坊', 'お坊っ',
         '主人', '旦那', '嫁', '婿', '家内', '奥さん', '奥',
         '何', '誰', '皆', 'みんな', '方', '人',
     ]);
@@ -537,8 +571,115 @@
     }
 
     /**
+     * Lexicon / pollution stems usable as greedy name-mash tokens (longest first).
+     * Built once — BGM Whisper often concatenates many distinct cast names with no grammar.
+     * @returns {string[]}
+     */
+    function buildCastNameMashTokenList() {
+        const set = new Set();
+        for (const form of LEXICON.kana) {
+            const s = String(form || '').trim();
+            // Skip ultra-short / ambiguous hiragana (まい/かな ⊂ ordinary words)
+            if (!s || s.length < 3) continue;
+            if (LEXICON.ambiguousKana.has(s)) continue;
+            set.add(s);
+        }
+        for (const form of LEXICON.kanji) {
+            const s = String(form || '').trim();
+            if (s && Array.from(s).length >= 1 && Array.from(s).length <= 4) set.add(s);
+        }
+        for (const form of POLLUTION_NAME_STEMS) {
+            const s = String(form || '').trim();
+            if (!s || /^[A-Za-z]/.test(s)) continue;
+            const n = Array.from(s).length;
+            if (n >= 1 && n <= 4) set.add(s);
+        }
+        // Traditional↔simplified variants that appear in mixed ASR/MT debris
+        for (const [trad, simp] of [
+            ['結衣', '结衣'], ['結菜', '结菜'], ['結奈', '结奈'], ['優奈', '优奈'],
+            ['美咲', '美咲'], ['眞尋', '真寻'], ['真尋', '真寻'],
+        ]) {
+            set.add(trad);
+            set.add(simp);
+        }
+        return [...set].sort((a, b) => Array.from(b).length - Array.from(a).length
+            || b.localeCompare(a, 'ja'));
+    }
+
+    const CAST_NAME_MASH_TOKENS = buildCastNameMashTokenList();
+
+    /**
+     * Opening-BGM / silence Whisper invents a run of distinct cast names with no
+     * particles, honorifics, or predicates — e.g. 舞トミーーさつき真寻美咲桃子結衣結菜.
+     * Cue-shape only (not title-gated). Single/dual vocatives stay.
+     * @param {string} text
+     * @returns {boolean}
+     */
+    function isCastNameMashSoup(text) {
+        const raw = String(text || '').trim();
+        if (!raw) return false;
+        // Real address / dialogue veto
+        if (/(?:さん|ちゃん|くん|君|様|氏|小姐|先生|酱|老师|同学|大人)/.test(raw)) return false;
+        if (/(?:です|ます|だよ|だね|だわ|だぞ|ください|して|してる|ない|ある|いる|申し?ます|と言)/.test(raw)) {
+            return false;
+        }
+        // ZH discourse / pronouns ⇒ real line (names alone rarely contain these)
+        if (/[的了吗呢是在我你他她好不很还要会能对吧啊哦原如]/.test(raw)) return false;
+        if (/(?:和|跟|与)[\u4e00-\u9fff]/.test(raw)) return false;
+        // Mid-cue JA particles ⇒ dialogue (ignore inside katakana loans / kanji name chunks)
+        const particleProbe = raw
+            .replace(/[ァ-ヶー]{2,}/g, '・')
+            .replace(/[一-龯]{2,4}/g, '・');
+        if (/[はがをにでのもへやと]/.test(particleProbe)) return false;
+
+        const compact = raw.replace(/[\s、，,·・.。！？!?…⋯~～'"]+/g, '');
+        const compactLen = Array.from(compact).length;
+        if (compactLen < 6) return false;
+
+        let pos = 0;
+        /** @type {string[]} */
+        const matched = [];
+        let unmatchedChars = 0;
+        while (pos < compact.length) {
+            let hit = null;
+            for (const tok of CAST_NAME_MASH_TOKENS) {
+                if (!tok) continue;
+                if (compact.startsWith(tok, pos)) {
+                    hit = tok;
+                    break;
+                }
+            }
+            if (!hit) {
+                // Allow prolonged-mark debris between tokens
+                if (compact[pos] === 'ー' || compact[pos] === '-') {
+                    pos += 1;
+                    continue;
+                }
+                unmatchedChars += 1;
+                pos += 1;
+                continue;
+            }
+            matched.push(hit);
+            pos += hit.length;
+            while (pos < compact.length && (compact[pos] === 'ー' || compact[pos] === '-')) {
+                pos += 1;
+            }
+        }
+
+        const distinct = new Set(matched.map((m) => m.replace(/ー+$/g, '')));
+        if (distinct.size < 3) return false;
+        const covered = matched.reduce((n, m) => n + Array.from(m).length, 0);
+        const coverRatio = covered / Math.max(1, compactLen);
+        // ≥3 distinct names covering most of the cue, little leftover junk
+        if (distinct.size >= 4 && coverRatio >= 0.7 && unmatchedChars <= 3) return true;
+        if (distinct.size >= 3 && coverRatio >= 0.85 && unmatchedChars <= 2) return true;
+        return false;
+    }
+
+    /**
      * Strip Whisper-style consecutive name/filler loops from JA (or ZH) cue text.
      * e.g. 玲奈玲奈玲奈 → '' ; あ葵葵葵葵 → あ ; 美咲さん stays.
+     * Also blanks cast-name mash soup (BGM multi-name hallucination).
      * @param {string} text
      * @returns {{ text: string, changed: boolean, stripped: string[] }}
      */
@@ -546,6 +687,12 @@
         const raw = String(text ?? '');
         let cur = raw;
         const stripped = [];
+
+        // Multi-distinct-name mash (opening BGM) — wipe whole cue before loop peel
+        if (isCastNameMashSoup(cur)) {
+            return { text: '', changed: true, stripped: ['cast_name_mash'] };
+        }
+
         const tokens = new Set([
             ...POLLUTION_NAME_STEMS,
             ...ASR_LOOP_EXTRA_TOKENS,
@@ -584,6 +731,12 @@
                 .replace(/^[…⋅・.。～〜ー\s-]+|[…⋅・.。～〜ー\s-]+$/g, '')
                 .trim();
             if (/^[…⋅・.\s。！？!?～〜ー\-'"]*$/.test(cur)) cur = '';
+        }
+
+        // Residual after loop peel may still be a multi-name mash
+        if (cur && isCastNameMashSoup(cur)) {
+            stripped.push('cast_name_mash');
+            cur = '';
         }
 
         // Keep single name-call cues (理沙 / 玲奈…). Whisper debris is the *loop*
@@ -752,8 +905,76 @@
             if (zhForms.some((z) => z === stem || stem.includes(z) || z.includes(stem))) {
                 return true;
             }
+            // Lexicon / kept-kana ZH for kana ちゃん/さん stems (みさと → 美里 / カキ → カキ)
+            if (/^[ぁ-んァ-ヴー]{2,10}$/u.test(r.stem)) {
+                const canon = resolveCanonicalZhPersonName(r.stem, { allowPhonetic: false });
+                if (canon && (canon === stem || canon === token || stem.includes(canon) || token.includes(canon))) {
+                    return true;
+                }
+                if (stem === r.stem || token === r.stem || token.startsWith(r.stem)) return true;
+            }
+        }
+        // Non-lexicon hira nicknames may be filtered from extractJaPersonRefs;
+        // still justify when ZH kept the kana (or lexicon reading) before ちゃん/さん/くん.
+        {
+            const re = /([ぁ-んァ-ヴー]{2,8})(?:さん|くん|ちゃん|君)/gu;
+            let hm = re.exec(src);
+            while (hm) {
+                const kana = hm[1];
+                if (
+                    !/^(?:ここ|そこ|あの|この|もの|こと|やつ|なに|なん|どこ|だれ|いま|まえ|あと|うち|ぼく|おれ|みんな|わたし|あなた|たくさん)$/u
+                        .test(kana)
+                ) {
+                    const canon = resolveCanonicalZhPersonName(kana, { allowPhonetic: false });
+                    if (canon && (canon === stem || canon === token || stem.includes(canon) || token.includes(canon))) {
+                        return true;
+                    }
+                    // Unknown kana nick → phonetic ZH (みりこ → 美莉子 / セブサツキ → 塞布萨兹基)
+                    {
+                        const moraLen = Array.from(String(
+                            kanaPhonetic?.normalizeKanaStem?.(kana) || kana,
+                        ).replace(/ー/g, '')).length;
+                        if (moraLen >= 2 && moraLen <= 8) {
+                            const ph = resolveCanonicalZhPersonName(kana, { allowPhonetic: true });
+                            if (
+                                ph
+                                && !/[ぁ-んァ-ン]/u.test(ph)
+                                && (ph === stem || ph === token || stem === ph || token === ph)
+                            ) {
+                                return true;
+                            }
+                        }
+                    }
+                    if (stem === kana || token === kana || token.startsWith(kana)) return true;
+                    // Mixed kana+kanji ZH reading of the same nick (わた日 ↔ わたひ)
+                    if (zhMixedNickStemMatchesJaKana(stem, kana) || zhMixedNickStemMatchesJaKana(token, kana)) {
+                        return true;
+                    }
+                }
+                hm = re.exec(src);
+            }
         }
         return false;
+    }
+
+    /**
+     * わた日 ↔ わたひ / みき菜 ↔ みきな — ZH kept kana prefix + kanji for remaining mora.
+     * @param {string} zhStem
+     * @param {string} kanaStem
+     * @returns {boolean}
+     */
+    function zhMixedNickStemMatchesJaKana(zhStem, kanaStem) {
+        const zh = String(zhStem || '').trim()
+            .replace(/(?:同学|小姐|先生|桑|君|酱|大人|老师)$/u, '');
+        const kana = String(kanaStem || '').trim();
+        if (!zh || !kana || zh === kana) return zh === kana;
+        if (!/[ぁ-んァ-ンー]/.test(zh) || !/[一-龯]/.test(zh)) return false;
+        if (!/^[ぁ-んァ-ヴー]{2,10}$/u.test(kana)) return false;
+        const prefix = zh.match(/^[ぁ-んァ-ンー]+/u)?.[0] || '';
+        if (!prefix || !kana.startsWith(prefix)) return false;
+        const zhRest = zh.slice(prefix.length);
+        const kanaRest = kana.slice(prefix.length);
+        return /^[一-龯]{1,2}$/u.test(zhRest) && /^[ぁ-んァ-ヴー]{1,4}$/u.test(kanaRest);
     }
 
     function isPollutionNameStem(token) {
@@ -773,13 +994,81 @@
         アリス: '爱丽丝',
         ありす: '爱丽丝',
         クロ: '小黑',
+        // Soft-AV ASR hallucination → canonical ZH 健二
+        剣丞: '健二',
+        剑丞: '健二',
+        剣士: '健二',
+        剑士: '健二',
+        健二: '健二',
+        けんじ: '健二',
+        ケンジ: '健二',
+        健蔵: '健藏',
+        健藏: '健藏',
+        けんぞう: '健藏',
+        ケンゾウ: '健藏',
     });
+
+    /**
+     * Map JA honorific → ZH fansub suffix. Never 小姐/先生 for さん.
+     * @param {string} [honorific]
+     * @returns {string}
+     */
+    function mapJaHonorificToZh(honorific) {
+        const h = String(honorific || '').trim();
+        if (!h || h === 'さん') return '桑';
+        if (h === 'ちゃん') return '酱';
+        if (h === 'くん' || h === '君') return '君';
+        if (h === '様' || h === 'さま') return '大人';
+        if (h === '氏') return '氏';
+        return '桑';
+    }
+
+    /**
+     * Long unknown kana cast stem = unknown prefix + known given-name tail
+     * (セブサツキ → 塞布 + 皐月, not blind「塞布萨兹基」).
+     * @param {string} stem
+     * @returns {string} combined ZH, or ''
+     */
+    function peelKnownGivenNameSuffixZh(stem) {
+        const raw = String(stem || '').trim();
+        if (!raw || !/^[ぁ-んァ-ヴー]{4,12}$/u.test(raw)) return '';
+        const norm = String(kanaPhonetic?.normalizeKanaStem?.(raw) || raw)
+            .replace(/ー/g, '');
+        if (norm.length < 4) return '';
+        // Whole stem already listed — caller handles lexicon hit
+        if (LEXICON.byKana.has(raw) || LEXICON.byKana.has(norm)) return '';
+
+        /** @type {string[]} */
+        const suffixes = [];
+        for (const [kana, zhForms] of LEXICON.byKana.entries()) {
+            if (!/^[ぁ-ん]{3,6}$/u.test(kana)) continue;
+            if (LEXICON.ambiguousKana?.has?.(kana)) continue;
+            const zh0 = zhForms?.[0];
+            if (!zh0 || /[ぁ-んァ-ン]/u.test(zh0)) continue;
+            suffixes.push(kana);
+        }
+        suffixes.sort((a, b) => b.length - a.length || a.localeCompare(b, 'ja'));
+
+        for (const suf of suffixes) {
+            if (!norm.endsWith(suf)) continue;
+            const prefix = norm.slice(0, -suf.length);
+            // Need a real unknown head (セブ); avoid み|りこ over-peel on short heads
+            if (prefix.length < 2 || prefix.length > 6) continue;
+            const suffixZh = String(LEXICON.byKana.get(suf)?.[0] || '');
+            if (!suffixZh || /[ぁ-んァ-ン]/u.test(suffixZh)) continue;
+            const prefixZh = kanaPhonetic?.kanaStemToPhoneticZh?.(prefix);
+            if (!prefixZh || /[ぁ-んァ-ン]/u.test(prefixZh)) continue;
+            return `${prefixZh}${suffixZh}`;
+        }
+        return '';
+    }
 
     /**
      * Preferred ZH surface for a JA person stem (cast table → lexicon → stem).
      * 「さん」is gender-neutral — do NOT append 小姐/先生 (fansub anti-pattern).
+     * Default: no mora phonetic. Pass allowPhonetic:true only for explicit opt-in.
      * @param {string} stem
-     * @param {{ honorific?: string }} [options]
+     * @param {{ honorific?: string, allowPhonetic?: boolean }} [options]
      * @returns {string}
      */
     function resolveCanonicalZhPersonName(stem, options = {}) {
@@ -790,6 +1079,12 @@
         if (actorZh) return actorZh;
         const fromKana = LEXICON.byKana.get(s);
         if (fromKana?.length) return String(fromKana[0]);
+        // Also try hiragana fold of katakana stem (カキ → かき if ever listed)
+        if (/^[ァ-ヴー]+$/u.test(s) && kanaPhonetic?.normalizeKanaStem) {
+            const hira = kanaPhonetic.normalizeKanaStem(s).replace(/ー/g, '');
+            const fromHira = LEXICON.byKana.get(hira);
+            if (fromHira?.length) return String(fromHira[0]);
+        }
         if (LEXICON.kanji.has(s)) {
             // Prefer cast / first hint that lists this kanji
             for (const hint of SOURCE_NAME_HINTS) {
@@ -797,8 +1092,105 @@
             }
             return s;
         }
-        // さん/くん/ちゃん/君/様 → bare ZH name (様 may stay as-is; caller prompts handle 大人)
+        // Opt-in only: unknown kana → peel known given-name tail, else mora phonetic.
+        if (/^[ぁ-んァ-ヴー]{2,12}$/u.test(s) && options.allowPhonetic === true) {
+            const peeled = peelKnownGivenNameSuffixZh(s);
+            if (peeled) return peeled;
+            const ph = kanaPhonetic?.kanaStemToPhoneticZh?.(s);
+            if (ph && !/[ぁ-んァ-ン]/.test(ph)) return ph;
+        }
         return s;
+    }
+
+    /**
+     * Vocative Name+honorific stem → ZH name card (no suffix yet).
+     * Lexicon/actor first. For さん→桑 / ちゃん→酱, short unknown kana uses mora
+     * phonetic (ルカ桑 / みりこ酱→美莉子酱). Brand ちゃん nicks may keep kana (グマ酱).
+     * @param {string} stem
+     * @param {{ honorific?: string, bare?: boolean }} [options]
+     * @returns {{ text: string, honorificZh: string, withSanHonorific: boolean }}
+     */
+    /**
+     * Peel already-attached ZH/JA honorifics so formatVocativeSanZh('铃木桑')
+     * never stacks to「铃木桑桑」(SAN-511 self-intro collapse).
+     * @param {string} stem
+     * @returns {string}
+     */
+    function stripAttachedHonorificStem(stem) {
+        return String(stem || '')
+            .trim()
+            .replace(/(?:同学|小姐|先生|桑|君|酱|大人|老师)+$/u, '')
+            .replace(/(?:さん|くん|ちゃん|さま|様|氏)+$/u, '')
+            .trim();
+    }
+
+    function localizeVocativeSanStemZh(stem, options = {}) {
+        const rawStem = String(stem || '').trim();
+        const s = stripAttachedHonorificStem(rawStem) || rawStem;
+        if (!s) return { text: '', honorificZh: '', withSanHonorific: false };
+
+        let name = resolveCanonicalZhPersonName(s, { allowPhonetic: false }) || s;
+        // If resolve kept a honorific-glued form, peel again before appending.
+        name = stripAttachedHonorificStem(name) || name;
+        if (options.bare) {
+            return { text: name, honorificZh: '', withSanHonorific: false };
+        }
+        const honorificZh = mapJaHonorificToZh(options.honorific ?? 'さん');
+        const norm = String(kanaPhonetic?.normalizeKanaStem?.(s) || s)
+            .replace(/ー/g, '');
+        // Brand-like / ambiguous ちゃん nicks that intentionally keep kana
+        // (グマ酱 / まこ酱 — ambiguousKana lexicon must not force 真子酱).
+        const KEEP_KANA_CHAN = new Set(['グマ', 'ぐま']);
+        let ambiguousLex = false;
+        if (honorificZh === '酱') {
+            for (const e of JA_GIVEN_NAME_ENTRIES) {
+                if (e.ambiguousKana && (e.kana || []).some((k) => k === s || k === norm)) {
+                    ambiguousLex = true;
+                    break;
+                }
+            }
+        }
+        const keepChanKana = honorificZh === '酱' && (
+            KEEP_KANA_CHAN.has(norm)
+            || KEEP_KANA_CHAN.has(s)
+            || ambiguousLex
+        );
+        if (keepChanKana && /^[ぁ-んァ-ヴー]{2,12}$/u.test(s)) {
+            name = s;
+        }
+        // さん / ちゃん cards: unknown kana → phonetic (never leftover「セブサツキ桑」).
+        // ちゃん stays tight (≤3; さくらん/グマ keep kana); さん allows longer cast loans.
+        if (
+            !keepChanKana
+            && (honorificZh === '桑' || honorificZh === '酱')
+            && /^[ぁ-んァ-ヴー]{2,12}$/u.test(name)
+        ) {
+            const moraLen = Array.from(norm).length;
+            const maxMora = honorificZh === '桑' ? 8 : 3;
+            if (moraLen > 0 && moraLen <= maxMora) {
+                const ph = resolveCanonicalZhPersonName(s, { allowPhonetic: true });
+                if (ph && !/[ぁ-んァ-ン]/.test(ph)) name = ph;
+            }
+        }
+        return {
+            text: name,
+            honorificZh,
+            withSanHonorific: honorificZh === '桑',
+        };
+    }
+
+    /**
+     * Format vocative ZH card with honorific retained.
+     * Default honorific = さん → 桑 when only stem is passed (legacy さん path).
+     * @param {string} stem
+     * @param {{ honorific?: string, bare?: boolean }} [options]
+     * @returns {string}
+     */
+    function formatVocativeSanZh(stem, options = {}) {
+        const hit = localizeVocativeSanStemZh(stem, options);
+        if (!hit.text) return '';
+        if (options.bare || !hit.honorificZh) return hit.text;
+        return `${hit.text}${hit.honorificZh}`;
     }
 
     /**
@@ -827,7 +1219,7 @@
         for (const [stem, info] of tallies) {
             if (info.count < minCount) continue;
             if (!isPlausibleHonorificStem(stem)) continue;
-            const zh = resolveCanonicalZhPersonName(stem, { honorific: info.honorific });
+            const zh = resolveCanonicalZhPersonName(stem, { allowPhonetic: false, honorific: info.honorific });
             if (!zh) continue;
             // Reject glossary rows that still look like JA debris + honorific
             if (/[ぁ-んァ-ン]/.test(zh) && zh !== stem) continue;
@@ -863,11 +1255,18 @@
         buildPollutionNameStems,
         extractJaPersonRefs,
         isPlausibleHonorificStem,
+        mapJaHonorificToZh,
         resolveCanonicalZhPersonName,
+        peelKnownGivenNameSuffixZh,
+        stripAttachedHonorificStem,
+        localizeVocativeSanStemZh,
+        formatVocativeSanZh,
         harvestHonorificCastTerms,
         stripAsrHallucinationLoops,
         stripAsrHallucinationLoopsInCues,
+        isCastNameMashSoup,
         sourceJustifiesZhName,
+        zhMixedNickStemMatchesJaKana,
         sourceStronglyJustifiesZhName,
         isPollutionNameStem,
         isNameOnlyDebris,

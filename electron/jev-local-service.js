@@ -916,8 +916,7 @@ async function startLocalLaya(opts = {}) {
         }
         if (Date.now() - lastPing > 20000) {
             lastPing = Date.now();
-            const leftMin = Math.max(1, Math.ceil((deadline - Date.now()) / 60000));
-            emitLayaLog(onLog, `仍在等待服务就绪（加载模型中…约剩 ${leftMin} 分钟超时）`);
+            emitLayaLog(onLog, '仍在等待服务就绪（正在加载模型…请耐心等候）');
         }
     }
     return {

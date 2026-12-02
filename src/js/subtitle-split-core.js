@@ -860,20 +860,40 @@
         if (!sorted.length) return [];
 
         const textBreaks = getSilenceTextBreakIndices(text, options);
-        if (!textBreaks.length) return sorted;
-
-        const idealTimes = idealTimesForTextBreaks(start, end, text, textBreaks);
-        const targetSplitCount = textBreaks.length;
-
-        if (sorted.length > targetSplitCount || silences.length) {
-            return pickScoredSplitPointsNearIdeals(sorted, idealTimes, silences, {
-                cueStartMs: start,
-                cueEndMs: end,
-                maxCount: targetSplitCount,
-            });
+        const maxSplitsOpt = Math.max(0, Math.round(Number(options.maxSplits) || 0));
+        if (!textBreaks.length) {
+            // QC audio-first: keep silence points even with no punctuation / break-words
+            return maxSplitsOpt > 0 ? sorted.slice(0, maxSplitsOpt) : sorted;
         }
 
-        return sorted;
+        const idealTimes = idealTimesForTextBreaks(start, end, text, textBreaks);
+        const targetSplitCount = options.allowAudioRatioSplit && maxSplitsOpt > 0
+            ? Math.max(textBreaks.length, maxSplitsOpt)
+            : textBreaks.length;
+
+        if (sorted.length > textBreaks.length || silences.length) {
+            const nearIdeals = pickScoredSplitPointsNearIdeals(sorted, idealTimes, silences, {
+                cueStartMs: start,
+                cueEndMs: end,
+                maxCount: Math.min(targetSplitCount, textBreaks.length),
+            });
+            if (!options.allowAudioRatioSplit || nearIdeals.length >= targetSplitCount) {
+                return nearIdeals.slice(0, targetSplitCount);
+            }
+            // Top up with remaining silence points for over-long cues
+            const used = new Set(nearIdeals);
+            const out = nearIdeals.slice();
+            for (const ms of sorted) {
+                if (out.length >= targetSplitCount) break;
+                if (used.has(ms)) continue;
+                if (out.some((p) => Math.abs(p - ms) < 120)) continue;
+                used.add(ms);
+                out.push(ms);
+            }
+            return out.sort((a, b) => a - b).slice(0, targetSplitCount);
+        }
+
+        return maxSplitsOpt > 0 ? sorted.slice(0, maxSplitsOpt) : sorted;
     }
 
     function silenceDurationNearPoint(ms, silences) {
@@ -949,8 +969,20 @@
                 Math.floor(cueDur * 0.2),
             ),
         );
-        const minSilenceMs = Math.max(40, Math.round(Number(options.minSilenceMs) || 120));
-        const minSpeechMs = Math.max(80, Math.round(Number(options.minSpeechMs) || 120));
+        const audioRatio = options.allowAudioRatioSplit === true;
+        // QC / audio-first cuts: ignore micro-breaths; require clearer pauses.
+        const minSilenceFloor = audioRatio ? 280 : 120;
+        const minSpeechFloor = audioRatio ? 280 : 120;
+        const minSilenceMs = Math.max(
+            40,
+            Math.round(Number(options.minSilenceMs) || minSilenceFloor),
+            audioRatio ? 280 : 0,
+        );
+        const minSpeechMs = Math.max(
+            80,
+            Math.round(Number(options.minSpeechMs) || minSpeechFloor),
+            audioRatio ? 280 : 0,
+        );
         const idealBreakMs = (options.idealBreakMs || [])
             .map((ms) => Math.round(Number(ms) || 0))
             .filter((ms) => ms > cueStart && ms < cueEnd);
@@ -1001,12 +1033,14 @@
 
         if (idealBreakMs.length) {
             const maxFromOpts = Math.round(Number(options.maxSplits) || 0);
+            // QC audio-first (allowAudioRatioSplit): may need more cuts than text ideals
+            // so over-long continuous CJK can still split at real pauses.
+            const want = maxFromOpts > 0 ? maxFromOpts : idealBreakMs.length;
             const maxCount = Math.max(
                 1,
                 Math.min(
-                    idealBreakMs.length,
                     candidates.length,
-                    maxFromOpts > 0 ? maxFromOpts : idealBreakMs.length,
+                    options.allowAudioRatioSplit ? want : Math.min(want, idealBreakMs.length),
                 ),
             );
             const picked = pickScoredSplitPointsNearIdeals(
@@ -1016,10 +1050,10 @@
                 {
                     cueStartMs: cueStart,
                     cueEndMs: cueEnd,
-                    maxCount,
+                    maxCount: Math.min(maxCount, idealBreakMs.length),
                 },
             );
-            // Only top up with extra silences when we still need more cuts and they are real pauses
+            // Top up with longest real pauses (near ideals first, then any interior silence)
             if (picked.length < maxCount) {
                 const used = new Set(picked);
                 const ranked = [...candidates]
@@ -1042,6 +1076,15 @@
                     if (best != null) {
                         used.add(best);
                         picked.push(best);
+                    }
+                }
+                if (options.allowAudioRatioSplit && picked.length < maxCount) {
+                    for (const c of ranked) {
+                        if (picked.length >= maxCount) break;
+                        if (used.has(c.ms)) continue;
+                        if (picked.some((ms) => Math.abs(ms - c.ms) < dedupeMinGap)) continue;
+                        used.add(c.ms);
+                        picked.push(c.ms);
                     }
                 }
             }
@@ -1423,7 +1466,9 @@
             }
         }
 
-        if (trailingStart == null) {
+        // Mid-cue longest-silence fallback: useful for editor duration snap, but QC
+        // silence-split already edged boundaries — interior pauses must not chop the end early.
+        if (trailingStart == null && options.allowInteriorTrailingTrim !== false) {
             const midpoint = start + (end - start) * 0.35;
             let bestDur = 0;
             for (const s of silences) {
@@ -1625,6 +1670,7 @@
             includePunctuation: timingOptions.includePunctuation !== false,
             // Default on: never bisect a complete sentence (。！？) without spaces
             respectSentenceBoundaries: timingOptions.respectSentenceBoundaries !== false,
+            allowAudioRatioSplit: timingOptions.allowAudioRatioSplit === true,
         };
 
         const spaceBreaks = allowsWhitespaceBreak(raw)
@@ -1636,6 +1682,7 @@
         const alignOpts = {
             ...breakOpts,
             maxSplits: timingOptions.maxSplits,
+            allowAudioRatioSplit: breakOpts.allowAudioRatioSplit,
         };
         let sorted = alignSilenceSplitPointsToText(raw, start, end, splitPointsMs, intervals, alignOpts);
         if (!sorted.length) return null;
@@ -1667,7 +1714,10 @@
             if (!boundaries) return null;
         }
 
-        const minMergeChars = 2;
+        const minMergeChars = Math.max(
+            2,
+            Math.round(Number(timingOptions.minMergeChars) || (breakOpts.allowAudioRatioSplit ? 6 : 2)),
+        );
         const merged = mergeTinyTextSegments(texts, boundaries, minMergeChars);
         texts = merged.texts;
         boundaries = merged.boundaries;
@@ -1687,12 +1737,45 @@
         if (cues.length < 2) return null;
 
         if (intervals?.length) {
-            cues = applySilenceEdgeBoundaries(cues, intervals, start, end, timingOptions);
+            const refineOpts = {
+                ...timingOptions,
+                // After edge snap, do not chop ends on interior breath pauses.
+                allowInteriorTrailingTrim: timingOptions.allowInteriorTrailingTrim === true,
+            };
+            cues = applySilenceEdgeBoundaries(cues, intervals, start, end, refineOpts);
             if (!cues || cues.length < 2) return null;
-            const refined = refineSilenceSplitCueTimings(cues, intervals, start, end, timingOptions);
+            const refined = refineSilenceSplitCueTimings(cues, intervals, start, end, refineOpts);
             return refined.length >= 2 ? refined : null;
         }
         return cues;
+    }
+
+    /**
+     * Map silence times → character cut indexes. When allowAudioRatioSplit (QC),
+     * fall back to duration-proportional cuts if punctuation/break-words are absent.
+     */
+    function resolveAudioRatioSplitIndex(text, preferAt, breakWords = DEFAULT_BREAK_WORDS) {
+        const raw = String(text || '');
+        const len = raw.length;
+        if (len < 4) return -1;
+        let idx = Math.max(2, Math.min(len - 2, Math.round(Number(preferAt) || 0)));
+        const alpha = findAlphabeticWordSafeBreak(raw, idx, 2);
+        if (alpha > 0) idx = alpha;
+        if (isMidWordZhBreakIndex(raw, idx)) {
+            for (const delta of [-1, 1, -2, 2, -3, 3]) {
+                const alt = idx + delta;
+                if (alt >= 2 && alt <= len - 2 && !isMidWordZhBreakIndex(raw, alt)
+                    && passesBasicBreakChecks(raw, alt, 2)) {
+                    idx = alt;
+                    break;
+                }
+            }
+        }
+        if (!passesBasicBreakChecks(raw, idx, 2)) return -1;
+        // Prefer a nearby punctuation / break-word / space when one exists
+        const near = findNearestSafeBreakIndex(raw, idx, 10, breakWords);
+        if (near != null && passesBasicBreakChecks(raw, near, 2)) return near;
+        return idx;
     }
 
     function buildTextsFromTimeBoundaries(text, startMs, endMs, splitPointsMs, snapRadius = 16, options = {}) {
@@ -1712,43 +1795,154 @@
         if (boundaries.length < 3) return null;
 
         const breakWords = resolveBreakWords(options);
+        const allowAudio = options.allowAudioRatioSplit === true;
         const textBreaks = getSilenceTextBreakIndices(raw, {
             breakWords,
             includePunctuation: options.includePunctuation !== false,
         });
         const len = raw.length;
-        const indices = boundaries.map((ms, i) => {
-            if (i === 0) return 0;
-            if (i === boundaries.length - 1) return len;
+        const minPart = 2;
+        // QC: keep cuts far enough apart so we do not shred into single chars
+        const minCutGap = allowAudio
+            ? Math.max(minPart, Math.min(10, Math.floor((Number(options.maxChars) || 15) * 0.45) || minPart))
+            : minPart;
+        const rawCuts = [];
+        for (let i = 1; i < boundaries.length - 1; i += 1) {
+            const ms = boundaries[i];
+            if (textBreaks.length === 1 && boundaries.length === 3 && !allowAudio) {
+                const only = textBreaks[0];
+                if (isValidTextBreakIndex(raw, only, minPart, breakWords)) rawCuts.push(only);
+                continue;
+            }
+            // Prefer sole text break when silence lands near it (even in QC mode)
             if (textBreaks.length === 1 && boundaries.length === 3) {
                 const only = textBreaks[0];
-                return isValidTextBreakIndex(raw, only, 2, breakWords) ? only : -1;
+                if (isValidTextBreakIndex(raw, only, minPart, breakWords)) {
+                    const idealMs = start + (only / Math.max(1, len)) * totalDur;
+                    if (Math.abs(ms - idealMs) <= Math.max(700, totalDur * 0.28)) {
+                        rawCuts.push(only);
+                        continue;
+                    }
+                }
             }
             const ratio = (ms - start) / totalDur;
-            return snapSplitIndexNearPunctuation(
+            const preferAt = Math.round(ratio * len);
+            let snapped = snapSplitIndexNearPunctuation(
                 raw,
-                Math.round(ratio * len),
+                preferAt,
                 snapRadius,
                 breakWords,
             );
-        });
-
-        for (let i = 1; i < indices.length; i += 1) {
-            if (i < indices.length - 1) {
-                if (indices[i] < 0 || !isValidTextBreakIndex(raw, indices[i], 2, breakWords)) {
-                    return null;
-                }
+            if (snapped >= 0 && isValidTextBreakIndex(raw, snapped, minPart, breakWords)) {
+                rawCuts.push(snapped);
+                continue;
             }
-            indices[i] = Math.max(indices[i], indices[i - 1] + 1);
+            if (allowAudio) {
+                const audioIdx = resolveAudioRatioSplitIndex(raw, preferAt, breakWords);
+                if (audioIdx >= 0) rawCuts.push(audioIdx);
+            }
         }
-        indices[indices.length - 1] = len;
 
+        // Dedupe / enforce min gap so adjacent silences do not invent 1-char fragments
+        const cuts = [];
+        for (const c of rawCuts.sort((a, b) => a - b)) {
+            if (c <= 0 || c >= len) continue;
+            if (!allowAudio && !isValidTextBreakIndex(raw, c, minPart, breakWords)) continue;
+            if (allowAudio && !passesBasicBreakChecks(raw, c, minPart)) continue;
+            const prev = cuts.length ? cuts[cuts.length - 1] : 0;
+            if (c - prev < minCutGap) continue;
+            if (len - c < minCutGap) continue;
+            cuts.push(c);
+        }
+        while (cuts.length && len - cuts[cuts.length - 1] < minCutGap) cuts.pop();
+        if (!cuts.length) return null;
+
+        const indices = [0, ...cuts, len];
         const texts = [];
         for (let i = 0; i < indices.length - 1; i += 1) {
             const chunk = stripLeadingCuePunctuation(raw.slice(indices[i], indices[i + 1]).trim());
             if (chunk) texts.push(chunk);
         }
-        return texts.length >= 2 ? texts : null;
+        const collapsed = collapseOrphanParticleSegments(texts);
+        return collapsed.length >= 2 ? collapsed : null;
+    }
+
+    /**
+     * Build peer-track cues that share timing with already-split source parts
+     * (JA silence-split → mirror onto ZH without drifting cue counts).
+     */
+    function buildPeerCuesMatchingParts(peerText, sourceParts, options = {}) {
+        const parts = Array.isArray(sourceParts) ? sourceParts : [];
+        if (parts.length < 2) return null;
+        const start = Math.round(Number(parts[0]?.startMs) || 0);
+        const end = Math.round(Number(parts[parts.length - 1]?.endMs) || 0);
+        if (!(end > start)) return null;
+        const splitPoints = [];
+        for (let i = 1; i < parts.length; i += 1) {
+            const prevEnd = Math.round(Number(parts[i - 1]?.endMs) || 0);
+            const nextStart = Math.round(Number(parts[i]?.startMs) || 0);
+            const mid = Math.round((prevEnd + nextStart) / 2);
+            if (mid > start && mid < end) splitPoints.push(mid);
+            else if (nextStart > start && nextStart < end) splitPoints.push(nextStart);
+        }
+        if (!splitPoints.length) return null;
+
+        const built = buildCuesFromSilenceSplits(
+            peerText,
+            start,
+            end,
+            splitPoints,
+            Math.max(12, Math.round(Number(options.snapRadius) || 20)),
+            options.intervals || null,
+            {
+                ...options,
+                allowAudioRatioSplit: true,
+                includePunctuation: options.includePunctuation !== false,
+                maxSplits: splitPoints.length,
+                minDurMs: Math.max(80, Math.round(Number(options.minDurMs) || 200)),
+                gapMs: Number(options.gapMs) >= 0 ? Number(options.gapMs) : 1,
+            },
+        );
+        if (built && built.length === parts.length) {
+            return built.map((c, i) => ({
+                startMs: parts[i].startMs,
+                endMs: parts[i].endMs,
+                text: c.text ?? '',
+            }));
+        }
+
+        // Fallback: proportional character slices (prefer whitespace for spaced ZH)
+        const raw = String(peerText || '').trim();
+        if (!raw) return null;
+        const breakWords = resolveBreakWords(options);
+        const totalDur = Math.max(1, end - start);
+        const cuts = [];
+        for (const ms of splitPoints) {
+            const preferAt = Math.round(((ms - start) / totalDur) * raw.length);
+            let idx = -1;
+            if (allowsWhitespaceBreak(raw)) {
+                idx = snapSplitIndexAtWhitespace(raw, preferAt, Math.max(24, raw.length), breakWords);
+                if (idx === preferAt || !passesBasicBreakChecks(raw, idx, 2)) idx = -1;
+            }
+            if (idx < 0) {
+                idx = resolveAudioRatioSplitIndex(raw, preferAt, breakWords);
+            }
+            if (idx < 0) return null;
+            cuts.push(idx);
+        }
+        cuts.sort((a, b) => a - b);
+        const uniq = [];
+        for (const c of cuts) {
+            if (!uniq.length || c > uniq[uniq.length - 1]) uniq.push(c);
+        }
+        if (uniq.length !== splitPoints.length) return null;
+        const texts = splitTextAtBreakIndices(raw, uniq, breakWords);
+        if (!texts || texts.length !== parts.length) return null;
+        return parts.map((p, i) => ({
+            startMs: p.startMs,
+            endMs: p.endMs,
+            text: texts[i] || '',
+        }));
     }
 
     return {
@@ -1804,6 +1998,8 @@
         snapSplitIndexNearPunctuation,
         buildCuesFromTexts,
         buildTextsFromTimeBoundaries,
+        buildPeerCuesMatchingParts,
+        resolveAudioRatioSplitIndex,
         buildCuesFromSilenceSplits,
         summarizeSplitCues,
     };

@@ -177,9 +177,54 @@
 
         h.persistFormOptionsQuiet = async function persistFormOptionsQuiet() {
             try {
-                const opts = typeof h.buildSavedOptionsFromForm === 'function'
+                const snap = typeof h.getSavedOptionsSnapshot === 'function'
+                    ? (h.getSavedOptionsSnapshot() || {})
+                    : (h.savedOptionsSnapshot || {});
+                const formBuilt = typeof h.buildSavedOptionsFromForm === 'function'
                     ? h.buildSavedOptionsFromForm()
                     : {};
+                // Lazy settings DOM: buildSavedOptionsFromForm fills hard defaults for
+                // missing controls. Never let those wipe the last good snapshot on chip saves.
+                const opts = (snap && typeof snap === 'object' && Object.keys(snap).length)
+                    ? { ...snap, ...formBuilt }
+                    : formBuilt;
+                // Prefer snapshot for keys whose live control is not mounted yet.
+                const els = h.els || {};
+                const preferSnapIfMissing = (key, elPresent) => {
+                    if (elPresent) return;
+                    if (Object.prototype.hasOwnProperty.call(snap, key)) opts[key] = snap[key];
+                };
+                preferSnapIfMissing('engineHfEndpoint', !!els.engineHfEndpointInput);
+                preferSnapIfMissing('engineHfToken', !!els.engineHfTokenInput);
+                preferSnapIfMissing('githubMirrorsText', !!els.githubMirrorsInput);
+                preferSnapIfMissing('githubMirrorUrls', !!els.githubMirrorsInput);
+                preferSnapIfMissing('engineAsrModel', !!els.engineAsrModelSelect);
+                preferSnapIfMissing('engineVadModel', !!els.engineVadModelSelect);
+                preferSnapIfMissing('engineProfile', !!els.engineProfileSelect);
+                preferSnapIfMissing('outputWriteSource', !!els.outputWriteSourceCheck);
+                preferSnapIfMissing('insertSoftwareCredit', !!els.insertSoftwareCreditCheck);
+                preferSnapIfMissing('postBatchViewingPunctMode', !!els.postBatchViewingPunctModeSelect);
+                preferSnapIfMissing('postBatchInterjectionMode', !!els.postBatchInterjectionModeSelect);
+                preferSnapIfMissing('postBatchOnomatopoeiaMode', !!els.postBatchOnomatopoeiaModeSelect);
+                preferSnapIfMissing('vadSensitive', !!els.vadSensitiveCheck);
+                // Pro film separator lives only in settings fragment — chip quiet-saves
+                // must not default demucs over a snapshot written by the settings window.
+                const liveFilmSep = typeof document !== 'undefined'
+                    ? document.getElementById('filmSeparatorBackendSelect')
+                    : null;
+                preferSnapIfMissing(
+                    'filmSeparatorBackend',
+                    !!(liveFilmSep || els.filmSeparatorBackendSelect),
+                );
+                preferSnapIfMissing(
+                    'filmAudioEnhanceMode',
+                    !!(
+                        (typeof document !== 'undefined'
+                            ? document.getElementById('filmAudioEnhanceModeSelect')
+                            : null)
+                        || els.filmAudioEnhanceModeSelect
+                    ),
+                );
                 const res = await h.electron?.transWithAiSaveOptions?.(opts);
                 if (res?.ok) {
                     if (typeof h.setSavedOptionsSnapshot === 'function') h.setSavedOptionsSnapshot(opts);
@@ -207,7 +252,26 @@
                 state.historyEntries = entries;
                 const device = els.deviceSelect?.value || 'cuda';
                 const task = typeof h.readTaskFromForm === 'function' ? h.readTaskFromForm() : '';
-                state.etaRate = etaApi.rateFromHistory(entries, { device, task })
+                const snap = typeof h.getSavedOptionsSnapshot === 'function'
+                    ? (h.getSavedOptionsSnapshot() || {})
+                    : {};
+                const asrModel = String(
+                    els.engineAsrModelSelect?.value
+                    || snap.engineAsrModel
+                    || '',
+                ).trim();
+                const mtModel = String(
+                    els.engineMtModelSelect?.value
+                    || snap.engineMtModel
+                    || snap.sakuraMtModel
+                    || '',
+                ).trim();
+                state.etaRate = etaApi.rateFromHistory(entries, {
+                    device,
+                    task,
+                    asrModel,
+                    mtModel,
+                })
                     ?? (task === 'dual'
                         ? (etaApi.DEFAULT_WALL_FACTOR ?? 0.35) * 2
                         : (etaApi.DEFAULT_WALL_FACTOR ?? 0.35));
@@ -342,12 +406,20 @@
             try {
                 const optsRes = await h.electron?.transWithAiGetOptions?.();
                 if (optsRes?.options) {
+                    // Stash disk first so lazy-form defaults (e.g. qwenAsrRuntime→hf) cannot
+                    // wipe persist keys when rebuild runs before/without the live control.
+                    if (typeof h.setSavedOptionsSnapshot === 'function') {
+                        h.setSavedOptionsSnapshot(optsRes.options);
+                    } else {
+                        h.savedOptionsSnapshot = optsRes.options;
+                    }
                     if (typeof h.applyOptionsToForm === 'function') await h.applyOptionsToForm(optsRes.options);
-                    const snap = typeof h.buildSavedOptionsFromForm === 'function'
-                        ? h.buildSavedOptionsFromForm()
-                        : optsRes.options;
-                    if (typeof h.setSavedOptionsSnapshot === 'function') h.setSavedOptionsSnapshot(snap);
-                    else h.savedOptionsSnapshot = snap;
+                    // Keep disk snapshot — do not merge form rebuild (lazy DOM hard-defaults).
+                    if (typeof h.setSavedOptionsSnapshot === 'function') {
+                        h.setSavedOptionsSnapshot(optsRes.options);
+                    } else {
+                        h.savedOptionsSnapshot = optsRes.options;
+                    }
                     if (typeof h.updateParamsSummary === 'function') h.updateParamsSummary();
                     return optsRes.options;
                 }

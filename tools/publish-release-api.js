@@ -154,12 +154,24 @@ function createCommit(message, treeSha, parents) {
 }
 
 function updateRef(sha) {
-    return ghApi([
-        '--method', 'PATCH',
-        `repos/${OWNER}/${REPO}/git/refs/heads/main`,
-        '-f', `sha=${sha}`,
-        '-F', 'force=false',
-    ]);
+    // 3.3.5 release: publish onto branch 3.3.5 (do not move main).
+    const branch = process.env.TRANSUB_RELEASE_BRANCH || '3.3.5';
+    const refPath = `repos/${OWNER}/${REPO}/git/refs/heads/${branch}`;
+    try {
+        return ghApi([
+            '--method', 'PATCH',
+            refPath,
+            '-f', `sha=${sha}`,
+            '-F', 'force=false',
+        ]);
+    } catch (_) {
+        return ghApi([
+            '--method', 'POST',
+            `repos/${OWNER}/${REPO}/git/refs`,
+            '-f', `ref=refs/heads/${branch}`,
+            '-f', `sha=${sha}`,
+        ]);
+    }
 }
 
 function shouldDropRemoteOnly(relPath) {
@@ -256,7 +268,7 @@ function findDistZip() {
 }
 
 function resolveReleaseAssets() {
-    // Zip-only: *-win.zip + manifest + delta/block zips.
+    // Zip-only: *-win.zip + manifest (+ optional delta/block zips if present).
     // CPU/CUDA first-install editions are no longer published.
     const { standardZipName, legacyStandardZipName } = require('./win-edition-wheels');
     const zip = findDistZip();

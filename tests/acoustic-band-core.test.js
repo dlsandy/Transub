@@ -24,11 +24,55 @@ describe('acoustic-band-core', () => {
         assert.ok(bands[0].endSec > 200);
     });
 
-    it('maps soft TEN/FireRed patches to 0.35/0.30', () => {
+    it('does not merge same-hint windows across large gaps into a mega-band', () => {
+        const windows = [
+            { startSec: 60, durationSec: 12, hint: 'soft' },
+            { startSec: 100, durationSec: 12, hint: 'soft' },
+            { startSec: 3000, durationSec: 12, hint: 'soft' },
+            { startSec: 3040, durationSec: 12, hint: 'soft' },
+            { startSec: 5400, durationSec: 12, hint: 'soft' },
+        ];
+        const bands = band.mergeWindowsToBands(windows, {
+            minBandSec: 20,
+            maxMergeGapSec: 150,
+            maxBandSec: 300,
+        });
+        assert.ok(bands.length >= 2, `expected ≥2 islands, got ${bands.length}`);
+        for (const b of bands) {
+            assert.ok(
+                b.durationSec <= 320,
+                `band too long: ${b.startSec}-${b.endSec} (${b.durationSec}s)`,
+            );
+        }
+        assert.ok(!bands.some((b) => b.startSec < 120 && b.endSec > 2900));
+    });
+
+    it('caps relisten selection so one soft island cannot re-ASR a whole film', () => {
+        const selected = band.selectRelistenBands([
+            { hint: 'soft', startSec: 60, endSec: 5541, durationSec: 5481 },
+            { hint: 'noisy', startSec: 200, endSec: 260, durationSec: 60 },
+        ], { primaryHint: 'music', maxBands: 3, maxRelistenSec: 180 });
+        assert.ok(selected.length >= 1);
+        for (const b of selected) {
+            assert.ok(
+                b.durationSec <= 185,
+                `relisten span too long: ${b.durationSec}s`,
+            );
+        }
+        assert.strictEqual(selected[0].hint, 'soft');
+        assert.ok(selected[0].endSec - selected[0].startSec <= 185);
+    });
+
+    it('maps soft TEN/FireRed patches to ≤0.35/≤0.30 without raising base', () => {
         const ten = band.resolveBandPatch('soft', { engineVadModel: 'ten-vad', vadThreshold: 0.4 });
         assert.strictEqual(ten.overrides.vadThreshold, 0.35);
         const fire = band.resolveBandPatch('soft', { engineVadModel: 'firered-vad' });
         assert.strictEqual(fire.overrides.vadThreshold, 0.30);
+        const keep = band.resolveBandPatch('soft', {
+            engineVadModel: 'ten-vad',
+            vadThreshold: 0.20,
+        });
+        assert.strictEqual(keep.overrides.vadThreshold, 0.20);
         const music = band.resolveBandPatch('music', { vadThreshold: 0.3 });
         assert.ok(music.overrides.vadThreshold >= 0.55);
         assert.strictEqual(music.overrides.audioLightDenoise, true);
@@ -67,5 +111,12 @@ describe('acoustic-band-core', () => {
             acousticBandAdapt: 'on',
         }), true);
         assert.strictEqual(band.shouldRunAcousticBandAdapt({ acousticBandAdapt: 'off' }), false);
+    });
+
+    it('prefers softDense over musicLikely and remaps music→soft on av_soft', () => {
+        assert.strictEqual(band.hintFromProbe({ softDense: true, musicLikely: true }), 'soft');
+        assert.strictEqual(band.remapHintForContentProfile('music', 'av_soft'), 'soft');
+        assert.strictEqual(band.remapHintForContentProfile('music', 'film'), 'music');
+        assert.strictEqual(band.remapHintForContentProfile('soft', 'av_soft'), 'soft');
     });
 });

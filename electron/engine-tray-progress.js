@@ -6,6 +6,9 @@
  *   rate: number,
  *   trayProgressEnabled: boolean,
  *   windowManager: object | null,
+ *   mtModelId?: string,
+ *   asrModel?: string,
+ *   progressWeights?: object,
  * } | null} */
 let activeBatchTrayCtx = null;
 
@@ -36,6 +39,8 @@ function resolveHistoryRate(merged = {}) {
         return rateFromHistory(loadTaskHistory().entries, {
             device: merged.device,
             task,
+            asrModel: merged.engineAsrModel || merged.asrModel,
+            mtModel: merged.engineMtModel || merged.sakuraMtModel || merged.llmMtModel,
         }) ?? fallback;
     } catch {
         return String(merged.task || 'dual') === 'dual' ? 0.7 : 0.35;
@@ -44,7 +49,7 @@ function resolveHistoryRate(merged = {}) {
 
 /**
  * @param {object | null} windowManager
- * @param {{ list?: any[], merged?: object }} [opts]
+ * @param {{ list?: any[], merged?: object, progressWeights?: object }} [opts]
  */
 function beginBatchTrayProgress(windowManager, opts = {}) {
     const merged = opts.merged || {};
@@ -53,8 +58,11 @@ function beginBatchTrayProgress(windowManager, opts = {}) {
         items: buildTrayItems(opts.list),
         rate: resolveHistoryRate(merged),
         mtModelId: String(merged.engineMtModel || merged.sakuraMtModel || '').trim(),
+        asrModel: String(merged.engineAsrModel || merged.asrModel || '').trim(),
+        progressWeights: opts.progressWeights || null,
         trayProgressEnabled: enabled,
         windowManager: windowManager || null,
+        lastRtfx: null,
     };
     try {
         windowManager?.setTrayProgressEnabled?.(enabled);
@@ -90,6 +98,8 @@ function updateBatchTrayFromProgress(progress = {}) {
                 break;
             }
         }
+        const rtfxN = Number(progress.rtfx);
+        if (Number.isFinite(rtfxN) && rtfxN > 0) ctx.lastRtfx = rtfxN;
         const etaSec = eta.estimateEtaSec({
             items: ctx.items,
             activePath: phase === 'running' ? fullPath : '',
@@ -100,6 +110,10 @@ function updateBatchTrayFromProgress(progress = {}) {
             itemDetail: progress.itemDetail || progress.detail || '',
             mtModelId: ctx.mtModelId,
             engineMtModel: ctx.mtModelId,
+            asrModel: ctx.asrModel,
+            stageWeights: ctx.progressWeights,
+            progressBands: ctx.progressWeights?.bands || null,
+            rtfx: ctx.lastRtfx,
             rate: ctx.rate,
         });
         ctx.windowManager.setTrayProgressEnabled?.(true);
@@ -129,10 +143,12 @@ function _testGetCtx() {
 }
 
 module.exports = {
+    itemPath,
+    buildTrayItems,
+    resolveHistoryRate,
     beginBatchTrayProgress,
     updateBatchTrayFromProgress,
     endBatchTrayProgress,
-    buildTrayItems,
     _testReset,
     _testGetCtx,
 };

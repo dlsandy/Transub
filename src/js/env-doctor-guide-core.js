@@ -70,7 +70,7 @@
         return /未检测到可用独立 GPU|不能以 CPU 模式|不支持仅 CPU/i.test(blob);
     }
 
-    function estimateDownloadTip(fix) {
+    function estimateDownloadTip(fix, result = null) {
         if (!fix || typeof fix !== 'object') return '';
         if (fix.ensureTorchCuda || fix.ensureTorchRocm || fix.ensureTorchXpu) {
             return '可能需要下载约 2～4 GB，请预留时间和磁盘空间，期间请勿关闭窗口。';
@@ -79,6 +79,10 @@
             return '可能需要下载数百 MB 到数 GB 的加速组件，请保持网络畅通。';
         }
         if (fix.ensureLlamaRuntime) {
+            const llama = itemById(result, 'llamaServerRuntime');
+            if (llama?.outdated || llama?.updateAvailable || fix.llamaOutdated) {
+                return '建议更新到最新建议版 llama.cpp，以启用 FP8 KV / MoE 缓存等加速；体积因机型而异。';
+            }
             return '需要下载 AI 运行时，体积因机型而异，请耐心等待。';
         }
         if (Array.isArray(fix.modelIds) && fix.modelIds.length) {
@@ -153,6 +157,12 @@
         }
 
         if (fixable) {
+            const llama = itemById(result, 'llamaServerRuntime');
+            const llamaOnlyOutdated = !!(llama?.outdated || llama?.updateAvailable)
+                && (llama?.status === 'warn' || llama?.status === 'fail')
+                && !(fix.ensureGpu || fix.ensureTorchCuda || fix.ensureTorchRocm || fix.ensureTorchXpu
+                    || fix.openVcRedist
+                    || (Array.isArray(fix.modelIds) && fix.modelIds.length));
             const vendorTip = vendor === 'amd'
                 ? ' 本机是 AMD 显卡，将安装 ROCm 加速'
                 : (vendor === 'intel'
@@ -160,6 +170,22 @@
                     : (vendor === 'nvidia'
                         ? ' 本机是 NVIDIA 显卡，将安装 CUDA 加速组件。'
                         : ''));
+            if (llamaOnlyOutdated) {
+                const tag = String(llama.catalogTag || '').trim();
+                return {
+                    tone: 'warn',
+                    headline: 'AI 运行时可更新',
+                    nextStep: doctor
+                        ? (tag
+                            ? `本次升级建议更新 llama.cpp 至 ${tag}。请点「一键修复」自动安装建议版。`
+                            : '本次升级建议更新 llama.cpp。请点「一键修复」自动安装建议版。')
+                        : '请点「一键修复」更新 AI 运行时（llama.cpp 建议版）。',
+                    primaryAction: 'fix',
+                    tip: estimateDownloadTip(fix, result),
+                    vendor,
+                    driverUrl: '',
+                };
+            }
             return {
                 tone: 'warn',
                 headline: '运行环境待修复',
@@ -167,7 +193,7 @@
                     ? '点击下方「一键修复」 按钮，然后等待进度完成。'
                     : '点击「一键修复」（或「自动修复」），保持网络畅通并耐心等待。',
                 primaryAction: 'fix',
-                tip: (estimateDownloadTip(fix) + vendorTip).trim(),
+                tip: (estimateDownloadTip(fix, result) + vendorTip).trim(),
                 vendor,
                 driverUrl: '',
             };

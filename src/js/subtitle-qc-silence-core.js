@@ -10,7 +10,7 @@
         global.TransubSubtitleQcSilence = api;
     }
 }(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this, function subtitleQcSilenceFactory() {
-    const DEFAULT_QC_SILENCE_SPLIT_CHARS = 15;
+    const DEFAULT_QC_SILENCE_SPLIT_CHARS = 22;
     /** Cap ffmpeg silence-detect passes per QC run (each cue may try several). */
     const DEFAULT_MAX_QC_SILENCE_SPLIT_TARGETS = 48;
 
@@ -92,6 +92,7 @@
                 ? ((cue) => canSilenceSplitCue(cue, deps))
                 : ((cue) => canQcSilenceSplitCue(cue, deps)));
         const out = [];
+        const peerList = Array.isArray(options.peerCues) ? options.peerCues : null;
         for (let i = 0; i < list.length; i += 1) {
             const cue = list[i];
             const text = String(cue?.text || '').trim();
@@ -103,7 +104,12 @@
                     : (typeof globalThis !== 'undefined' ? globalThis.TransubSubtitleSoftwareCredit : null);
                 if (creditCore?.isSoftwareCreditText?.(text)) continue;
             } catch { /* optional */ }
-            if (charCount(text) <= maxChars) continue;
+            const peerText = peerList && peerList[i] != null
+                ? String(peerList[i]?.text || '').trim()
+                : '';
+            const overPrimary = charCount(text) > maxChars;
+            const overPeer = peerText ? charCount(peerText) > maxChars : false;
+            if (!overPrimary && !overPeer) continue;
             if (!canSplit(cue, i, deps)) continue;
             out.push(i);
         }
@@ -127,6 +133,7 @@
             if (stats.reason === 'disabled') return '已跳过超长句静音分割';
             if (stats.reason === 'no_media') return '未关联视频，跳过超长句静音分割';
             if (stats.reason === 'no_targets') return '无需超长句静音分割';
+            if (stats.reason === 'pair_count_mismatch') return '原文译文条数不一致，跳过超长句静音分割';
             return '已跳过超长句静音分割';
         }
         const split = Number(stats.splitCount) || 0;
@@ -168,102 +175,154 @@
             endMs: c?.endMs,
             text: c?.text ?? '',
         }));
-        const matched = selectQcSilenceSplitIndexes(working, { maxChars }, deps);
-        if (!matched.length) {
-            return {
-                cues: working,
-                stats: {
-                    skipped: true,
-                    reason: 'no_targets',
-                    matched: 0,
-                    splitCount: 0,
-                    added: 0,
-                },
-            };
-        }
+        // Optional peer track (e.g. ZH) kept index-aligned with source working cues
+        let peerWorking = Array.isArray(options.peerCues)
+            ? options.peerCues.map((c) => ({
+                startMs: c?.startMs,
+                endMs: c?.endMs,
+                text: c?.text ?? '',
+            }))
+            : null;
+        const peerAligned = !!(peerWorking && peerWorking.length === working.length);
 
-        const indexes = matched.slice().sort((a, b) => b - a);
-        const total = indexes.length;
+        const maxRounds = Math.max(1, Math.min(6, Math.round(Number(options.maxRounds) || 2)));
         let splitCount = 0;
         let added = 0;
         let skipNoSilence = 0;
+        let matchedTotal = 0;
         const silenceOpts = {
             silenceDb: options.silenceDb != null ? options.silenceDb : -35,
             silenceDur: options.silenceDur != null ? options.silenceDur : 0.25,
             padMs: options.padMs,
             breakWords: options.breakWords,
             maxChars,
+            allowAudioRatioSplit: true,
         };
 
-        for (let i = 0; i < indexes.length; i += 1) {
-            if (typeof deps.isCancelled === 'function' && deps.isCancelled()) {
-                return {
-                    cues: working,
-                    stats: {
-                        skipped: false,
-                        cancelled: true,
-                        matched: total,
-                        splitCount,
-                        added,
-                        skipNoSilence,
-                        processed: i,
-                    },
-                };
+        for (let round = 0; round < maxRounds; round += 1) {
+            const matched = selectQcSilenceSplitIndexes(working, {
+                maxChars,
+                peerCues: peerAligned ? peerWorking : undefined,
+            }, deps);
+            if (!matched.length) {
+                if (round === 0) {
+                    return {
+                        cues: working,
+                        peerCues: peerAligned ? peerWorking : undefined,
+                        stats: {
+                            skipped: true,
+                            reason: 'no_targets',
+                            matched: 0,
+                            splitCount: 0,
+                            added: 0,
+                        },
+                    };
+                }
+                break;
             }
-            const idx = indexes[i];
-            if (typeof deps.onProgress === 'function') {
-                deps.onProgress({
-                    current: i + 1,
-                    total,
-                    index: idx,
-                });
-            }
-            const cue = working[idx];
-            if (!cue) continue;
-            // Re-check after prior splices may have changed neighbors only; index still valid (desc order)
-            const chars = (deps.textCharCount || defaultTextCharCount)(cue.text);
-            if (chars <= maxChars) continue;
+            matchedTotal += matched.length;
+            const indexes = matched.slice().sort((a, b) => b - a);
+            let roundSplits = 0;
 
-            let planned;
-            try {
-                planned = await deps.planSilenceCueSplit(cue, silenceOpts);
-            } catch (err) {
-                skipNoSilence += 1;
-                continue;
+            for (let i = 0; i < indexes.length; i += 1) {
+                if (typeof deps.isCancelled === 'function' && deps.isCancelled()) {
+                    return {
+                        cues: working,
+                        peerCues: peerAligned ? peerWorking : undefined,
+                        stats: {
+                            skipped: false,
+                            cancelled: true,
+                            matched: matchedTotal,
+                            splitCount,
+                            added,
+                            skipNoSilence,
+                            rounds: round + 1,
+                        },
+                    };
+                }
+                const idx = indexes[i];
+                if (typeof deps.onProgress === 'function') {
+                    deps.onProgress({
+                        current: i + 1,
+                        total: indexes.length,
+                        index: idx,
+                        round: round + 1,
+                    });
+                }
+                const cue = working[idx];
+                if (!cue) continue;
+                const chars = (deps.textCharCount || defaultTextCharCount)(cue.text);
+                if (chars <= maxChars) continue;
+
+                let planned;
+                try {
+                    planned = await deps.planSilenceCueSplit(cue, silenceOpts);
+                } catch (err) {
+                    skipNoSilence += 1;
+                    continue;
+                }
+                if (planned?.cancelled) {
+                    return {
+                        cues: working,
+                        peerCues: peerAligned ? peerWorking : undefined,
+                        stats: {
+                            skipped: false,
+                            cancelled: true,
+                            matched: matchedTotal,
+                            splitCount,
+                            added,
+                            skipNoSilence,
+                            rounds: round + 1,
+                        },
+                    };
+                }
+                if (!planned?.cues || planned.cues.length < 2) {
+                    skipNoSilence += 1;
+                    continue;
+                }
+                const nextParts = planned.cues.map((c) => ({
+                    startMs: c.startMs,
+                    endMs: c.endMs,
+                    text: c.text ?? '',
+                }));
+
+                if (peerAligned && peerWorking?.[idx]) {
+                    let peerParts = null;
+                    if (typeof deps.buildPeerParts === 'function') {
+                        try {
+                            peerParts = deps.buildPeerParts(peerWorking[idx], nextParts, silenceOpts);
+                        } catch { /* fall through */ }
+                    }
+                    if (!peerParts || peerParts.length !== nextParts.length) {
+                        // Keep timing lockstep even if peer text could not be sliced cleanly
+                        const peerText = String(peerWorking[idx].text || '');
+                        peerParts = nextParts.map((p, pi) => ({
+                            startMs: p.startMs,
+                            endMs: p.endMs,
+                            text: pi === 0 ? peerText : '',
+                        }));
+                    }
+                    peerWorking.splice(idx, 1, ...peerParts.map((c) => ({
+                        startMs: c.startMs,
+                        endMs: c.endMs,
+                        text: c.text ?? '',
+                    })));
+                }
+
+                working.splice(idx, 1, ...nextParts);
+                splitCount += 1;
+                added += nextParts.length - 1;
+                roundSplits += 1;
             }
-            if (planned?.cancelled) {
-                return {
-                    cues: working,
-                    stats: {
-                        skipped: false,
-                        cancelled: true,
-                        matched: total,
-                        splitCount,
-                        added,
-                        skipNoSilence,
-                        processed: i,
-                    },
-                };
-            }
-            if (!planned?.cues || planned.cues.length < 2) {
-                skipNoSilence += 1;
-                continue;
-            }
-            const nextParts = planned.cues.map((c) => ({
-                startMs: c.startMs,
-                endMs: c.endMs,
-                text: c.text ?? '',
-            }));
-            working.splice(idx, 1, ...nextParts);
-            splitCount += 1;
-            added += nextParts.length - 1;
+            if (!roundSplits) break;
         }
 
         return {
             cues: working,
+            peerCues: peerAligned ? peerWorking : undefined,
             stats: {
                 skipped: false,
-                matched: total,
+                matched: matchedTotal,
                 splitCount,
                 added,
                 skipNoSilence,

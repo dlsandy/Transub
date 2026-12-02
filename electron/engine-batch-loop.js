@@ -129,7 +129,10 @@ function createEngineBatchLoop(host) {
     };
     // Editor LLM idle keep-alive can still hold VRAM; free it before ASR.
     try {
-        await require('./local-llm-reclaim').reclaimLocalLlmBeforeEngineJob(appendEngineLogLine);
+        await require('./local-llm-reclaim').prepareForAsr({
+            appendLog: appendEngineLogLine,
+            releaseEngineGpu: false,
+        });
     } catch (_) { /* ignore */ }
     // Restart only when env/PATH/version changed; otherwise reuse a healthy engine.
     let ensure = await ensureEngineRunning({
@@ -243,32 +246,67 @@ function createEngineBatchLoop(host) {
         device: merged.device || 'auto',
         backend: 'transub',
     }, invokeSender);
+    // Load once per batch — item loop reuses this (avoid sync disk read per media).
+    let batchHistoryEntries = [];
     try {
+        batchHistoryEntries = require('./task-history').loadTaskHistory()?.entries || [];
+    } catch { /* ignore */ }
+    try {
+        const {
+            buildProgressWeightsForOptions,
+            setProgressWeights,
+            beginBatchStageWallTracking,
+        } = require('./engine-job-progress');
+        const engineTaskForWeights = typeof mapTaskToEngineTask === 'function'
+            ? mapTaskToEngineTask(merged.task || 'dual')
+            : (merged.task || 'dual');
+        const batchWeights = buildProgressWeightsForOptions(merged, {
+            task: engineTaskForWeights,
+            historyEntries: batchHistoryEntries,
+        });
+        setProgressWeights(batchWeights);
+        beginBatchStageWallTracking();
         require('./engine-tray-progress').beginBatchTrayProgress(engineUiWindowManager, {
             list,
             merged,
+            progressWeights: batchWeights,
         });
-    } catch { /* ignore */ }
+    } catch (err) {
+        try {
+            require('./engine-tray-progress').beginBatchTrayProgress(engineUiWindowManager, {
+                list,
+                merged,
+            });
+        } catch { /* ignore */ }
+        try {
+            appendEngineLogLine(
+                `[engine] 进度权重初始化失败：${err?.message || err}`,
+                invokeSender,
+            );
+        } catch { /* ignore */ }
+    }
     appendEngineLogLine(
         `[engine] 开始批次 · ${paths.length} 个文件 · ASR=${merged.engineAsrModel || 'sensevoice-small'} · 档位=${merged.engineProfile || 'balanced'}`,
         invokeSender,
     );
 
-    // After job-start UI (dismisses「引擎启动中…」). Soft: timeout / failure does not block ASR.
+    // After job-start UI (dismisses「引擎启动中…」). Fire-and-forget: overlap with ASR.
+    // Wedges join the same inFlight ensure via prepareJevDecideReady.
     try {
         const { ensureLocalLayaForProTask } = require('./jev-laya-ensure');
-        appendEngineLogLine('[laya] 检查本机决策辅助（自动）…', invokeSender);
-        const laya = await ensureLocalLayaForProTask(merged, {
+        appendEngineLogLine('[laya] 检查本机决策辅助（自动，与 ASR 并行）…', invokeSender);
+        void ensureLocalLayaForProTask(merged, {
             onLog: (line) => appendEngineLogLine(`[laya] ${line}`, invokeSender),
-        });
-        if (laya?.ok && (laya.installed || laya.started) && !laya.already && !laya.cached) {
-            appendEngineLogLine('[laya] 已自动安装/启动本机 Laya（决策辅助）', invokeSender);
-        } else if (laya && !laya.ok && !laya.skipped) {
-            appendEngineLogLine(
-                `[laya] 自动安装/启动未成功：${laya.error || 'unknown'}（任务继续，决策辅助可能回退）`,
-                invokeSender,
-            );
-        }
+        }).then((laya) => {
+            if (laya?.ok && (laya.installed || laya.started) && !laya.already && !laya.cached) {
+                appendEngineLogLine('[laya] 已自动安装/启动本机 Laya（决策辅助）', invokeSender);
+            } else if (laya && !laya.ok && !laya.skipped) {
+                appendEngineLogLine(
+                    `[laya] 自动安装/启动未成功：${laya.error || 'unknown'}（任务继续，决策辅助可能回退）`,
+                    invokeSender,
+                );
+            }
+        }).catch(() => { /* soft */ });
     } catch (_) { /* soft */ }
 
     const results = [];
@@ -307,20 +345,7 @@ function createEngineBatchLoop(host) {
                 invokeSender,
             );
         } else if (batchWantsSakura && !batchWantsSmart && byokSentenceMt) {
-            try {
-                // BYOK needs no local GGUF; make sure orphan llama is gone before ASR.
-                const llama = require('./advanced-llama-server');
-                const stop = typeof llama.stopLlamaServerAsync === 'function'
-                    ? llama.stopLlamaServerAsync
-                    : llama.stopLlamaServer;
-                const stopped = await stop();
-                if (stopped?.stopped || stopped?.orphanCleared) {
-                    appendEngineLogLine(
-                        '[engine] BYOK 推理翻译 · 已停止本机 llama-server（腾出显存给识别）',
-                        invokeSender,
-                    );
-                }
-            } catch { /* optional */ }
+            // Desktop llama already stopped via prepareForAsr at batch start / per-item.
             try {
                 const { readAdvancedDoc } = require('./advanced-license-data');
                 const {
@@ -355,12 +380,7 @@ function createEngineBatchLoop(host) {
                 onProgress: (info) => {
                     if (host.batchCancelled) return;
                     const detail = info?.message || info?.detail || info?.phase || '翻译中';
-                    appendEngineLogLine(
-                        `[engine-translate] ${detail}`,
-                        invokeSender,
-                    );
-                    // Adapter ticks never reach engine SSE until the HTTP batch returns —?
-                    // push them to the UI so translate % / status keep moving.
+                    // Prefer sendProgress ([engine] 翻译/翻译进度); avoid duplicate [engine-translate].
                     if (!mtUiProgress.file) {
                         const cur = liveBatch.getCurrent?.() || '';
                         if (cur) {
@@ -374,6 +394,11 @@ function createEngineBatchLoop(host) {
                     const mapped = mapAdapterMtProgress(info, mtUiProgress);
                     if (mapped) {
                         sendProgress(invokeSender, mapped);
+                    } else if (!info?.logOnly && detail) {
+                        appendEngineLogLine(
+                            `[engine-translate] ${detail}`,
+                            invokeSender,
+                        );
                     }
                 },
             });
@@ -705,6 +730,59 @@ function createEngineBatchLoop(host) {
                         invokeSender,
                     );
                 }
+                // Auto film-audio: SNR clarity probe before Demucs / ASR.
+                try {
+                    const mode = String(fileMerged.filmAudioEnhanceMode || '').trim().toLowerCase();
+                    if (mode === 'auto' || mode === 'on' || mode === 'off') {
+                        const { resolveAutoFilmAudioEnhance } = require('./engine-acoustic-bands');
+                        let filmEntitledForAuto = false;
+                        try {
+                            const { requireFilmAudioEnhance } = require('./advanced-gates');
+                            filmEntitledForAuto = !!requireFilmAudioEnhance()?.ok;
+                        } catch {
+                            filmEntitledForAuto = false;
+                        }
+                        if (mode === 'auto') {
+                            sendProgress(invokeSender, {
+                                stage: 'transcribe',
+                                index1,
+                                total: list.length,
+                                file: mediaPath,
+                                detail: '人声清晰度探测…',
+                            });
+                        }
+                        const autoHit = await resolveAutoFilmAudioEnhance({
+                            mediaPath,
+                            durationSec: Number(item.durationSec || item.duration) || 0,
+                            options: fileMerged,
+                            acoustic: itemAcousticPrep?.senseAcoustic || fileMerged.senseAcoustic,
+                            entitled: filmEntitledForAuto,
+                            modelReady: true,
+                            onLog: (line) => appendEngineLogLine(`[engine] ${line}`, invokeSender),
+                        });
+                        if (autoHit?.options) {
+                            fileMerged = autoHit.options;
+                        }
+                        // Surfacing the resolved flag lets the task card show the sep icon
+                        // (including auto→enable) before the Demucs stage begins.
+                        if (mode === 'auto' || mode === 'on') {
+                            sendProgress(invokeSender, {
+                                stage: fileMerged.filmAudioEnhance ? 'separate' : 'starting',
+                                index1,
+                                total: list.length,
+                                file: mediaPath,
+                                detail: autoHit?.decision?.note
+                                    || (fileMerged.filmAudioEnhance ? '已启用人声分离' : '人声分离未启用'),
+                                filmAudioEnhance: !!fileMerged.filmAudioEnhance,
+                            });
+                        }
+                    }
+                } catch (err) {
+                    appendEngineLogLine(
+                        `[engine] 人声分离自动决策跳过: ${err?.message || err}`,
+                        invokeSender,
+                    );
+                }
             }
 
             if (!fileMerged.overwrite) {
@@ -861,7 +939,7 @@ function createEngineBatchLoop(host) {
             if (useSakuraMt) {
                 const llmLabel = sakuraCatalog.translateModeLabel?.('llm') || '推理翻译';
                 appendEngineLogLine(
-                    `[engine] #${index1}/${list.length} 翻译后端 · ${llmLabel}：${fileMerged.engineMtModel}）`,
+                    `[engine] #${index1}/${list.length} 翻译后端 · ${llmLabel} · ${fileMerged.engineMtModel}`,
                     invokeSender,
                 );
             } else if (useSmartTranslate) {
@@ -887,7 +965,7 @@ function createEngineBatchLoop(host) {
                     const hybridOn = liteHybrid
                         || (fileMerged.smartTranslateHybridMt !== false
                             && fileMerged.smartTranslateHybridMt !== 0);
-                    smartBackend = `智能翻译：${llmSourceLabel(src)} · ${hybridOn ? '混合句级' : '对话按行'}）`;
+                    smartBackend = `智能翻译 · ${llmSourceLabel(src)} · ${hybridOn ? '混合句级' : '对话按行'}`;
                 } catch (_) { /* keep default */ }
                 appendEngineLogLine(
                     `[engine] #${index1}/${list.length} 翻译后端 · ${smartBackend}`,
@@ -896,7 +974,9 @@ function createEngineBatchLoop(host) {
             }
 
             // Film flags were gated before job-start; only apply when requested.
-            const filmEntitled = !!(fileMerged.filmAudioEnhance || fileMerged.filmVadPreset);
+            const filmMode = String(fileMerged.filmAudioEnhanceMode || '').trim().toLowerCase();
+            const filmEntitled = !!(fileMerged.filmAudioEnhance || fileMerged.filmVadPreset
+                || filmMode === 'on' || filmMode === 'auto');
 
             const { subFormats, dualAss } = resolveEngineSubFormats(fileMerged);
             const jobFlags = buildEngineJobFlags(fileMerged, {
@@ -912,10 +992,9 @@ function createEngineBatchLoop(host) {
                 && !releaseGpuAfter
                 && list.length > 1
                 && isQwenAsrModelId(fileMerged.engineAsrModel)
-                && !useExternalMt
-                && !useLlamaMt
                 && fileMerged.releaseGpuAfter == null
             ) {
+                // Keep ASR resident across items even when MT follows (avoid reload thrash).
                 batchQwenGpuHold = true;
             }
             if (batchQwenGpuHold && !batchQwenGpuHoldLogged) {
@@ -1045,6 +1124,46 @@ function createEngineBatchLoop(host) {
                     return v === 'speed' ? 'speed' : 'quality';
                 })(),
                 qwenAsrBatchMode: resolveQwenAsrBatchModeForJob(fileMerged),
+                ...((() => {
+                    try {
+                        const { normalizeQwenAsrRuntime } = require('../src/js/qwen-asr-runtime-core');
+                        const runtime = normalizeQwenAsrRuntime(fileMerged.qwenAsrRuntime);
+                        if (runtime !== 'llamacpp') return { qwenAsrRuntime: 'hf' };
+                        const built = require('./engine-qwen-llama').buildQwenLlamaJobFields({
+                            ...fileMerged,
+                            qwenAsrRuntime: runtime,
+                            engineAsrModel: fileMerged.engineAsrModel || fileMerged.asrModel,
+                        });
+                        if (!built.ok) {
+                            try {
+                                appendEngineLogLine(
+                                    `[engine] llama.cpp Qwen3-ASR 不可用，回退 HF：${built.error || built.code || ''}`,
+                                    invokeSender,
+                                );
+                            } catch (_) { /* ignore */ }
+                            return { qwenAsrRuntime: 'hf' };
+                        }
+                        try {
+                            appendEngineLogLine(
+                                '[engine] Qwen3-ASR 本任务 generate 内核：llama.cpp（mtmd）',
+                                invokeSender,
+                            );
+                        } catch (_) { /* ignore */ }
+                        return {
+                            qwenAsrRuntime: 'llamacpp',
+                            qwenAsrFallbackHf: built.qwenAsrFallbackHf !== false,
+                            qwenLlama: built.qwenLlama,
+                        };
+                    } catch (err) {
+                        try {
+                            appendEngineLogLine(
+                                `[engine] qwenAsrRuntime 解析失败，回退 HF：${err?.message || err}`,
+                                invokeSender,
+                            );
+                        } catch (_) { /* ignore */ }
+                        return { qwenAsrRuntime: 'hf' };
+                    }
+                })()),
                 ...(fileMerged.asrTiming != null
                     && String(fileMerged.asrTiming).trim() !== ''
                     ? { asrTiming: String(fileMerged.asrTiming).trim() }
@@ -1114,6 +1233,29 @@ function createEngineBatchLoop(host) {
                 sync: false,
             };
 
+            try {
+                const {
+                    buildProgressWeightsForOptions,
+                    setProgressWeights,
+                    toProgressBandsPayload,
+                    getProgressWeights,
+                } = require('./engine-job-progress');
+                const itemWeights = buildProgressWeightsForOptions(fileMerged, {
+                    task: engineTask,
+                    asrModel: fileMerged.engineAsrModel || fileMerged.asrModel,
+                    mtModelId: jobMtModel || fileMerged.engineMtModel,
+                    historyEntries: batchHistoryEntries,
+                });
+                setProgressWeights(itemWeights);
+                jobBody.progressBands = toProgressBandsPayload(itemWeights);
+            } catch {
+                try {
+                    const { getProgressWeights, toProgressBandsPayload } = require('./engine-job-progress');
+                    const locked = getProgressWeights();
+                    if (locked) jobBody.progressBands = toProgressBandsPayload(locked);
+                } catch { /* ignore */ }
+            }
+
             // Fail before ASR if dual/translate job still lacks mtLlama/mtExternal
             // (engine defaults empty mtBackend→llama and only errors at开译).
             try {
@@ -1145,18 +1287,26 @@ function createEngineBatchLoop(host) {
 
             // Item-1 MT/QC can leave llama warm; item-2 Demucs then OOMs. Free before each job.
             // Demucs always needs engine VRAM cleared; otherwise honor releaseGpuAfter keep-warm.
+            // Qwen llama.cpp ASR also needs Torch VRAM cleared before GGUF+mmproj load.
+            // After ASR, MT re-enters via prepareForMt / ensureLlamaServer({ afterAsr: true }).
             try {
                 const needsDemucs = !!(fileMerged.filmAudioEnhance);
+                let wantsQwenLlama = false;
+                try {
+                    const { normalizeQwenAsrRuntime } = require('../src/js/qwen-asr-runtime-core');
+                    wantsQwenLlama = normalizeQwenAsrRuntime(fileMerged.qwenAsrRuntime) === 'llamacpp';
+                } catch (_) { /* optional */ }
                 const releaseEngineGpu = needsDemucs
+                    || wantsQwenLlama
                     || (i > 0 && fileMerged.releaseGpuAfter !== false);
-                await require('./local-llm-reclaim').reclaimComputeBeforeBatchItem(
-                    (line) => appendEngineLogLine(line, invokeSender),
-                    {
-                        baseUrl: ensure.baseUrl,
-                        releaseEngineGpu,
-                        reason: needsDemucs ? 'pre_demucs_batch_item' : 'pre_batch_item',
-                    },
-                );
+                await require('./local-llm-reclaim').prepareForAsr({
+                    appendLog: (line) => appendEngineLogLine(line, invokeSender),
+                    baseUrl: ensure.baseUrl,
+                    releaseEngineGpu,
+                    reason: needsDemucs
+                        ? 'pre_demucs_batch_item'
+                        : (wantsQwenLlama ? 'pre_qwen_llamacpp_asr' : 'pre_batch_item'),
+                });
             } catch (_) { /* optional */ }
 
             sendProgress(invokeSender, {
@@ -1164,7 +1314,9 @@ function createEngineBatchLoop(host) {
                 index1,
                 total: list.length,
                 file: mediaPath,
-                detail: `创建引擎任务（${primaryAsr}）…`,
+                detail: jobBody.qwenAsrRuntime === 'llamacpp'
+                    ? `创建引擎任务（${primaryAsr} / llama.cpp）…`
+                    : `创建引擎任务（${primaryAsr}）…`,
                 ...remapBridgeProgress(engineTask, { stage: 'model', percent: 20 }),
             });
 
@@ -1563,11 +1715,13 @@ function createEngineBatchLoop(host) {
                         primaryAcousticHint: itemAcousticPrep?.primaryHint || 'neutral',
                         durationSec: Number(item.durationSec || item.duration) || 0,
                         onProgress: (info) => {
+                            const pct = Number(info?.percent);
                             sendProgress(invokeSender, {
                                 stage: 'transcribe',
                                 index1,
                                 total: list.length,
                                 file: mediaPath,
+                                percent: Number.isFinite(pct) && pct > 0 ? pct : 85,
                                 detail: info?.detail || 'ASR 定稿…',
                             });
                         },
@@ -2565,6 +2719,14 @@ function createEngineBatchLoop(host) {
         } catch { /* ignore */ }
         try {
             require('./engine-tray-progress').endBatchTrayProgress();
+        } catch { /* ignore */ }
+        try {
+            const {
+                clearProgressWeights,
+                endBatchStageWallTracking,
+            } = require('./engine-job-progress');
+            endBatchStageWallTracking();
+            clearProgressWeights();
         } catch { /* ignore */ }
     }
 

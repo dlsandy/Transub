@@ -32,10 +32,10 @@ function openAboutWindow(app, { parent: _parent } = {}) {
         backgroundColor = MAIN_BG[getAppTheme()] || backgroundColor;
     } catch (_) { /* ignore */ }
     const win = new BrowserWindow({
-        width: 420,
-        height: 460,
-        minWidth: 360,
-        minHeight: 380,
+        width: 460,
+        height: 560,
+        minWidth: 380,
+        minHeight: 420,
         resizable: true,
         maximizable: false,
         title: '关于 Transub 字幕工厂',

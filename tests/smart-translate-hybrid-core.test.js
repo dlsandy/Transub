@@ -122,7 +122,7 @@ describe('smart-translate-hybrid-core', () => {
         }), 'sakura-1.5b');
         // Explicit general LLM must NOT be silently remapped to GalTransl.
         assert.strictEqual(core.pickHybridMtModelId({
-            preferredId: 'qwen25-7b',
+            preferredId: 'qwen3-4b-abliterated',
             installedIds: ['sakura-1.5b', 'sakura-galtransl-7b'],
         }), '');
         assert.strictEqual(core.pickHybridMtModelId({
@@ -135,7 +135,7 @@ describe('smart-translate-hybrid-core', () => {
         }), 'sakura-7b');
         assert.strictEqual(core.pickHybridMtModelId({
             preferredId: 'sakura-7b',
-            installedIds: ['qwen25-7b'],
+            installedIds: ['qwen3-4b-abliterated'],
         }), '');
         assert.strictEqual(core.pickHybridMtModelId({
             preferredId: '',
@@ -166,7 +166,7 @@ describe('smart-translate-hybrid-core', () => {
             subtitleTargetLang: 'zh-Hans',
         }).reason, 'not_ja');
         assert.strictEqual(core.shouldUseHybridChunkMt({
-            enabled: true, language: 'ja', cues: ja, modelId: 'qwen25-7b',
+            enabled: true, language: 'ja', cues: ja, modelId: 'qwen3-4b-abliterated',
         }).reason, 'not_translate_only');
     });
 
@@ -280,13 +280,13 @@ describe('smart-translate-hybrid-core', () => {
         assert.strictEqual(out.engineLlmMtModel, 'translategemma-4-sub-e4b');
 
         const chat = core.applySmartTranslateLiteOptions({
-            smartTranslateModelId: 'qwen25-7b',
+            smartTranslateModelId: 'qwen3-4b-abliterated',
             smartTranslatePlotPolish: true,
         });
         assert.strictEqual(chat._smartTranslateLite, undefined);
         assert.strictEqual(chat.smartTranslatePlotPolish, true);
 
-        assert.ok(core.isTranslateOnlyLike('hunyuan-mt-chimera-7b-abliterated'));
+        assert.ok(core.isTranslateOnlyLike('hy-mt2-7b-abliterated'));
         assert.ok(core.isTranslateOnlyLike('translategemma-4-sub-e4b'));
         assert.strictEqual(core.shouldUseHybridChunkMt({
             enabled: true,
@@ -310,10 +310,36 @@ describe('smart-translate-hybrid-core', () => {
             _blankRetry: true,
         }), 1);
         assert.strictEqual(core.resolveHybridWindowLines({
-            modelId: 'hy-mt2-7b',
-        }), 1);
-        assert.strictEqual(core.resolveHybridWindowLines({
             modelId: 'sakura-galtransl-7b-q6k',
         }), 8);
+    });
+
+    it('resolveHybridWindowLines uses Hy-MT auto window (not serial 1)', () => {
+        assert.strictEqual(core.resolveHybridWindowLines({
+            modelId: 'hy-mt2-7b',
+        }), 3);
+        assert.strictEqual(core.resolveHybridWindowLines({
+            modelId: 'hy-mt2-30b-a3b-heretic',
+            contentProfile: 'general',
+        }), 3);
+        assert.strictEqual(core.resolveHybridWindowLines({
+            modelId: 'hy-mt2-30b-a3b-heretic-mini',
+            perfProfile: 'speed',
+        }), 1);
+        assert.strictEqual(core.resolveHybridWindowLines({
+            modelId: 'hy-mt2-30b-a3b-heretic',
+            hyMtWindowLines: '2',
+        }), 2);
+        assert.strictEqual(core.resolveHybridWindowLines({
+            modelId: 'hy-mt2-7b',
+            windowLines: 4,
+        }), 4, 'explicit override kept');
+        assert.strictEqual(core.resolveHybridWindowLines({
+            modelId: 'hy-mt2-7b',
+            _blankRetry: true,
+        }), 1);
+        assert.strictEqual(core.resolveHybridWindowLines({
+            modelId: 'translategemma-4-sub-e4b',
+        }), 1, 'TranslateGemma stays serial');
     });
 });

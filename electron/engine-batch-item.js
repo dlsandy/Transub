@@ -175,7 +175,7 @@ function progressFieldsFromWaitEvent(ev = {}) {
     const stage = progress.stage || ev.status || 'running';
     const detail = progress.detail
         || (ev.status === 'queued' ? '排队中…'
-            : ev.status === 'running' ? '引擎提取原文中…'
+            : ev.status === 'running' ? '引擎听写中…'
                 : String(ev.status || '处理中'));
     const percent = Number.isFinite(Number(progress.percent))
         ? Number(progress.percent)
@@ -187,6 +187,8 @@ function progressFieldsFromWaitEvent(ev = {}) {
         processedSec: progress.processedSec,
         mediaDurationSec: progress.mediaDurationSec ?? progress.audioDurationSec,
     };
+    if (progress.asrThroughput != null) out.asrThroughput = progress.asrThroughput;
+    if (progress.rtfx != null) out.rtfx = progress.rtfx;
     return out;
 }
 
@@ -202,7 +204,7 @@ function looksLikeEngineCompletionDetail(detail) {
 
 /** ASR-only job end (split before MT) — not post-MT polish. */
 function looksLikeAsrOnlyCompletionDetail(detail) {
-    return /转写完成|原文提取完成|提取原文完成/i.test(String(detail || '').trim());
+    return /转写完成|原文提取完成|提取原文完成|原文听写完成|听写完成/i.test(String(detail || '').trim());
 }
 
 /** Desktop post-task ticks — never remap to save@收尾 (that caused QC 闭环 log spam). */
@@ -227,12 +229,13 @@ function sanitizeBatchEngineSseProgress(fields = {}) {
         return fields;
     }
     // Intermediate ASR-only completion must stay in extract-source band (≤65).
+    // Do not surface bare「转写完成」— desktop still runs 声学分带 / 二次听写 / 语义校正.
     if (completionStage && looksLikeAsrOnlyCompletionDetail(detail)) {
         return {
             ...fields,
             stage: 'transcribe',
             percent: Number.isFinite(pct) && pct > 0 && pct <= 65 ? pct : 65,
-            detail: detail || '原文提取完成',
+            detail: '原文听写完成 · 译前处理中…',
             phase: 'running',
         };
     }

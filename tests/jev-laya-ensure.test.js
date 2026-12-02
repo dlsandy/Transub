@@ -42,6 +42,7 @@ describe('jev-laya-ensure', () => {
             jevDecisionMode: 'auto',
             jevDecisionEndpoint: 'local',
         }, {
+            warmup: false,
             gates: { requireJevDecision: () => ({ ok: true }) },
             local: {
                 getLocalLayaStatus: async () => ({
@@ -70,6 +71,7 @@ describe('jev-laya-ensure', () => {
             jevDecisionEndpoint: 'local',
         }, {
             force: true,
+            warmup: false,
             gates: { requireJevDecision: () => ({ ok: true }) },
             local: {
                 getLocalLayaStatus: async () => ({
@@ -92,6 +94,7 @@ describe('jev-laya-ensure', () => {
             jevDecisionEndpoint: 'local',
         }, {
             force: true,
+            warmup: false,
             gates: { requireJevDecision: () => ({ ok: true }) },
             local: {
                 getLocalLayaStatus: async () => ({
@@ -128,5 +131,41 @@ describe('jev-laya-ensure', () => {
         });
         assert.strictEqual(res.ok, false);
         assert.strictEqual(res.timedOut, true);
+    });
+
+    it('concurrent callers share one inFlight start (ASR-parallel ensure)', async () => {
+        let statusCalls = 0;
+        let startCalls = 0;
+        const local = {
+            getLocalLayaStatus: async () => {
+                statusCalls += 1;
+                await new Promise((r) => setTimeout(r, 80));
+                return { local: true, installed: true, reachable: false };
+            },
+            startLocalLaya: async () => {
+                startCalls += 1;
+                await new Promise((r) => setTimeout(r, 40));
+                return { ok: true, started: true };
+            },
+        };
+        const opts = {
+            force: true,
+            warmup: false,
+            gates: { requireJevDecision: () => ({ ok: true }) },
+            local,
+        };
+        const a = ensureLocalLayaForProTask({
+            jevDecisionMode: 'auto',
+            jevDecisionEndpoint: 'local',
+        }, opts);
+        const b = ensureLocalLayaForProTask({
+            jevDecisionMode: 'auto',
+            jevDecisionEndpoint: 'local',
+        }, opts);
+        const [ra, rb] = await Promise.all([a, b]);
+        assert.strictEqual(ra.ok, true);
+        assert.strictEqual(rb.ok, true);
+        assert.strictEqual(startCalls, 1);
+        assert.strictEqual(statusCalls, 1);
     });
 });

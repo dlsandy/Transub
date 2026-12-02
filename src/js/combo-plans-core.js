@@ -128,6 +128,36 @@
         return out;
     }
 
+    /** Plain Qwen3 chat ids retired → Huihui abliterated (keep in sync with managed catalog). */
+    const RETIRED_CHAT_MODEL_ALIASES = Object.freeze({
+        'qwen3-4b': 'qwen3-4b-abliterated',
+        'qwen3-8b': 'qwen3-8b-abliterated',
+        'qwen3-14b': 'qwen3-14b-abliterated',
+    });
+
+    function remapRetiredChatModelId(modelId) {
+        const id = String(modelId || '').trim();
+        if (!id) return '';
+        try {
+            if (typeof require === 'function') {
+                const cat = require('./advanced-managed-llm-catalog-core');
+                if (typeof cat.remapRetiredChatModelId === 'function') {
+                    return cat.remapRetiredChatModelId(id);
+                }
+            }
+        } catch { /* browser / optional */ }
+        try {
+            const g = typeof globalThis !== 'undefined' ? globalThis : null;
+            const fn = g?.TransubAdvancedManagedLlmCatalog?.remapRetiredChatModelId;
+            if (typeof fn === 'function') return fn(id);
+        } catch { /* ignore */ }
+        return RETIRED_CHAT_MODEL_ALIASES[id.toLowerCase()] || id;
+    }
+
+    function remapModelIdList(list) {
+        return uniqIds((Array.isArray(list) ? list : []).map((id) => remapRetiredChatModelId(id)));
+    }
+
     /**
      * @param {object} raw
      * @returns {object|null}
@@ -148,13 +178,16 @@
             ? !!raw.requiresPro
             : requiresProForMode(translateMode);
         const hardware = normalizeHardware(raw.hardware);
-        const models = uniqIds(raw.models);
+        const models = remapModelIdList(raw.models);
         const options = {
             ...optsIn,
             language,
             subtitleTargetLang,
             translateMode,
         };
+        if (options.smartTranslateModelId) {
+            options.smartTranslateModelId = remapRetiredChatModelId(options.smartTranslateModelId);
+        }
         if (!models.length) {
             for (const key of ['engineAsrModel', 'engineVadModel', 'engineLlmMtModel', 'engineMtModel']) {
                 const mid = String(options[key] || '').trim();
@@ -173,8 +206,10 @@
             subtitleTargetLang,
             translateMode,
             requiresPro,
+            official: raw.official === true,
+            featured: raw.featured === true,
             hardware,
-            models: uniqIds(models),
+            models: remapModelIdList(models),
             options,
         };
     }
@@ -325,6 +360,7 @@
         isBlankFilter,
         normalizeTranslateMode,
         normalizeHardware,
+        remapRetiredChatModelId,
         requiresProForMode,
         translateModeLabel,
         languageLabel,

@@ -39,6 +39,15 @@
     /** Name honorifics — trailing ん must not count as particle hang (田さん). */
     const JA_NAME_HONORIFIC_END_RE = /(?:さん|くん|ちゃん|たん|さま|様)$/u;
 
+    /**
+     * Bare discourse lead-ins cut alone before the real clause
+     * (じゃ｜みんなこれから… / じゃあ｜行くよ). Not じゃあね / じゃない.
+     */
+    const JA_DISCOURSE_LEAD_IN_RE = /^(?:それじゃあ|それじゃ|んじゃ|じゃあ|じゃ)$/u;
+
+    /** Orphan connective / word-tail / discourse-lead left as its own cue. */
+    const JA_ORPHAN_CONNECTIVE_RE = /^(?:から|って|ので|けど|しい|こで|なさい|それじゃあ|それじゃ|んじゃ|じゃあ|じゃ)$/u;
+
     const DEFAULT_INCOMPLETE_MERGE_GAP_MS = 720;
     const STRONG_INCOMPLETE_MERGE_GAP_MS = 1000;
 
@@ -201,8 +210,8 @@
         if (/(?:こんなに|そんなに|あんなに|この|その|あの|どの|好きな|みたいな)$/.test(plain)) {
             return true;
         }
-        // Bare connective / word-tail orphan left as its own cue (から｜みが好き).
-        if (/^(?:から|って|ので|けど|しい|こで|なさい)$/u.test(plain)) return true;
+        // Bare connective / word-tail / discourse-lead orphan (から｜みが好き / じゃ｜みんな…).
+        if (JA_ORPHAN_CONNECTIVE_RE.test(plain)) return true;
         if (/(?:けど|けれど|のに|ので|から|たら|なら|ながら|って|ては|ても|し)$/u.test(plain)
             && plain.length >= 3) {
             return true;
@@ -351,13 +360,13 @@
         if ((forward || midWord) && !incomplete && /[。！？!?]$/.test(at)) return false;
 
         // Tiny particle-only prev + already-final next → leave as separate reaction.
-        // Exception: orphan connective / word-tail cues (から｜みが好きです) must still glue.
+        // Exception: orphan connective / discourse-lead (から｜みが好き / じゃ｜頼むぞ) must still glue.
         const bPlain = bt.replace(/\s+/g, '').replace(/(?:\.\.\.|……|…|･･･|⋯)+\s*$/u, '');
         const aBare = bareAsrText(at);
         if (
             JA_SENTENCE_FINAL_RE.test(bPlain)
             && aBare.length <= 2
-            && !/^(?:から|って|ので|けど|しい|こで|なさい)$/u.test(aBare)
+            && !JA_ORPHAN_CONNECTIVE_RE.test(aBare)
             && !forward
         ) {
             return false;
@@ -370,6 +379,14 @@
             .replace(/(?:\.\.\.|……|…|･･･|⋯)+\s*$/u, '');
         let right = String(bText || '').trim()
             .replace(/^(?:\.\.\.|……|…|･･･|⋯)+\s*/u, '');
+        // Discourse lead-in + clause: じゃ｜みんな… → じゃ、みんな… (helps MT).
+        if (
+            JA_DISCOURSE_LEAD_IN_RE.test(bareAsrText(left))
+            && right
+            && !/^[、,，]/.test(right)
+        ) {
+            return `${left}、${right}`;
+        }
         // Mid-word ASR: はじ｜止めて… → 始めて…
         if (/はじ$/u.test(left) && /^止めて/u.test(right)) {
             return `${left.slice(0, -2)}始めて${right.slice(3)}`;
@@ -577,6 +594,106 @@
         return `拆分过长多义句 ${stats.splitCount} 处（${stats.before}→${stats.after} 条）`;
     }
 
+    function isEllipsisOnlyAsrText(text) {
+        return /^(?:\.\.\.|……|…)+$/.test(String(text || '').trim());
+    }
+
+    /**
+     * Drop short breath / placeholder ASR cues so they never reach MT as「…」slots.
+     * Conservative: only bare「…」placeholders, or short pure-moan/debris (never
+     * substantive dialogue / おい·ねえ call-outs).
+     * @param {object[]} cues
+     * @param {{ minDurationMs?: number }} [options]
+     */
+    function dropShortBreathOrPlaceholderAsrCues(cues, options = {}) {
+        const minMs = Number.isFinite(Number(options.minDurationMs))
+            ? Math.max(0, Math.round(Number(options.minDurationMs)))
+            : 700;
+        const list = Array.isArray(cues) ? cues : [];
+        let ellipsisPolicy = null;
+        try {
+            ellipsisPolicy = require('./hymt-ellipsis-policy-core');
+        } catch { /* optional */ }
+        const kept = [];
+        let dropped = 0;
+        let droppedEllipsis = 0;
+        let droppedBreath = 0;
+        for (const c of list) {
+            const text = String(c?.text || '').trim();
+            if (!text) {
+                dropped += 1;
+                continue;
+            }
+            if (isEllipsisOnlyAsrText(text)) {
+                dropped += 1;
+                droppedEllipsis += 1;
+                continue;
+            }
+            const startMs = Number(c?.startMs);
+            const endMs = Number(c?.endMs);
+            const dur = Number.isFinite(startMs) && Number.isFinite(endMs)
+                ? Math.max(0, endMs - startMs)
+                : Infinity;
+            if (dur >= minMs) {
+                kept.push(c);
+                continue;
+            }
+            // Short cue: only drop clear moan / ASR debris — keep short dialogue.
+            let dropBreath = false;
+            try {
+                if (ellipsisPolicy?.isSubstantiveJa?.(text)) {
+                    kept.push(c);
+                    continue;
+                }
+                const plan = ellipsisPolicy?.planEllipsisSlotAction?.(text, '…', {});
+                const reason = String(plan?.reason || '');
+                dropBreath = plan?.action === 'delete' && (
+                    reason === 'pure_moan'
+                    || reason === 'asr_debris'
+                    || reason === 'asr_scrap'
+                    || reason === 'asr_garbage'
+                    || reason === 'asr_crumb'
+                    || reason === 'moan_stutter_scrap'
+                    || reason === 'asr_kana_mash'
+                );
+                if (!dropBreath && (
+                    ellipsisPolicy?.isPureMoanOrSfxJa?.(text)
+                    || ellipsisPolicy?.isDeterministicAsrDebrisJa?.(text)
+                )) {
+                    dropBreath = plan?.action !== 'recover' && plan?.action !== 'keep';
+                }
+            } catch {
+                dropBreath = false;
+            }
+            if (dropBreath) {
+                dropped += 1;
+                droppedBreath += 1;
+                continue;
+            }
+            kept.push(c);
+        }
+        return {
+            cues: kept,
+            dropped,
+            stats: {
+                before: list.length,
+                after: kept.length,
+                dropped,
+                droppedEllipsis,
+                droppedBreath,
+                minDurationMs: minMs,
+            },
+        };
+    }
+
+    function summarizeBreathPlaceholderDrop(stats) {
+        if (!stats?.dropped) return '无需丢弃短气声占位';
+        const bits = [];
+        if (stats.droppedEllipsis) bits.push(`占位省略号 ${stats.droppedEllipsis}`);
+        if (stats.droppedBreath) bits.push(`短气声 ${stats.droppedBreath}`);
+        return `丢弃短气声/占位 ${stats.dropped} 条${bits.length ? `（${bits.join(' · ')}）` : ''}`;
+    }
+
     return {
         bareAsrText,
         looksIncompleteJaClause,
@@ -593,8 +710,11 @@
         mergeIncompleteJaNeighborCues,
         findJaMultiClauseSplitIndex,
         splitOverlongJaMultiClauseCues,
+        isEllipsisOnlyAsrText,
+        dropShortBreathOrPlaceholderAsrCues,
         summarizePrevBleedStrip,
         summarizeIncompleteMerge,
         summarizeOverlongSplit,
+        summarizeBreathPlaceholderDrop,
     };
 }));

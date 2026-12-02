@@ -218,7 +218,7 @@ describe('advanced-llama-server companion reuse', () => {
         const cuda13 = catalog.getRuntimePackage('win32', 'x64', 'win-cuda13-x64');
         assert.strictEqual(
             llamaServer.resolveCompanionId(cuda13),
-            'cudart-llama-bin-win-cuda-13.4-x64',
+            'cudart-llama-bin-win-cuda-13.5-x64',
         );
         const cuda12 = catalog.getRuntimePackage('win32', 'x64', 'win-cuda12-x64');
         assert.strictEqual(

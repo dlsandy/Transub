@@ -214,6 +214,33 @@ describe('dual-subtitle-core', () => {
             'demo.srt',
         );
 
+        // Media-named merge overwrites primary; must not delete the bilingual path.
+        assert.deepStrictEqual(
+            dual.filterSourcePathsForDeleteAfterMerge(
+                ['D:/x/demo.srt', 'D:/x/demo.src.srt'],
+                'D:/x/demo.srt',
+            ),
+            ['D:/x/demo.src.srt'],
+        );
+        assert.deepStrictEqual(
+            dual.filterSourcePathsForDeleteAfterMerge(
+                ['D:\\x\\demo.srt', 'D:\\x\\demo.src.srt'],
+                'D:/x/demo.srt',
+            ),
+            ['D:\\x\\demo.src.srt'],
+        );
+        assert.deepStrictEqual(
+            dual.filterSourcePathsForDeleteAfterMerge(
+                ['D:/x/demo.zh.srt', 'D:/x/demo.src.srt'],
+                'D:/x/demo.srt',
+            ),
+            ['D:/x/demo.zh.srt', 'D:/x/demo.src.srt'],
+        );
+        assert.deepStrictEqual(
+            dual.filterSourcePathsForDeleteAfterMerge(['D:/x/demo.srt'], 'D:/x/demo.srt'),
+            [],
+        );
+
         const targetFirst = dual.buildMergedDualCues(primary, pair, {
             primaryRole: 'target',
             order: 'target-first',
@@ -398,6 +425,39 @@ describe('finalizeEngineDualMerge', () => {
             assert.ok(!fs.existsSync(targetPath));
             assert.strictEqual(result.outPaths.sourceSubtitlePath, '');
             assert.strictEqual(result.outPaths.targetSubtitlePath, '');
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('keeps media-named bilingual when deleting after merge overwrote the target track', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'transub-dual-merge-media-'));
+        try {
+            const sourcePath = path.join(dir, 'clip.src.srt');
+            const targetPath = path.join(dir, 'clip.srt');
+            fs.writeFileSync(sourcePath, sampleSrt(['こんにちは', '世界']), 'utf8');
+            fs.writeFileSync(targetPath, sampleSrt(['你好', '世界']), 'utf8');
+            const result = finalizeEngineDualMerge(
+                {
+                    sourceSubtitlePath: sourcePath,
+                    targetSubtitlePath: targetPath,
+                    bilingualSubtitlePath: '',
+                    subtitlePath: targetPath,
+                },
+                {
+                    mergeBilingualSubtitles: true,
+                    deleteSourcesAfterMergeBilingual: true,
+                    dualLineOrder: 'target-first',
+                },
+            );
+            assert.ok(result.mergedPath);
+            assert.strictEqual(path.basename(result.mergedPath).toLowerCase(), 'clip.srt');
+            assert.strictEqual(result.deletedSources, true);
+            assert.ok(fs.existsSync(result.mergedPath), 'merged bilingual must survive');
+            assert.ok(!fs.existsSync(sourcePath), 'source track should be deleted');
+            const body = fs.readFileSync(result.mergedPath, 'utf8');
+            assert.ok(body.includes('你好'));
+            assert.ok(body.includes('こんにちは'));
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }

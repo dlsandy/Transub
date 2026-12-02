@@ -383,6 +383,7 @@
         core().syncParamsModeChipUi?.();
         core().syncTranslateChipUi?.();
         if (persist) {
+            const snap = core().getSavedOptionsSnapshot?.() || {};
             const opts = {
                 ...core().buildSavedOptionsFromForm(),
                 activePresetId: presetId || '',
@@ -398,6 +399,18 @@
                 ...(patch.timingAlignModel != null && String(patch.timingAlignModel).trim() !== ''
                     ? { timingAlignModel: String(patch.timingAlignModel).trim() }
                     : {}),
+                ...((() => {
+                    const live = typeof document !== 'undefined'
+                        ? document.getElementById('qwenAsrRuntimeSelect')
+                        : null;
+                    if (live) return {};
+                    const keep = (next.qwenAsrRuntime != null && String(next.qwenAsrRuntime).trim() !== '')
+                        ? next.qwenAsrRuntime
+                        : snap.qwenAsrRuntime;
+                    return keep != null && String(keep).trim() !== ''
+                        ? { qwenAsrRuntime: keep }
+                        : {};
+                })()),
                 ...(Object.prototype.hasOwnProperty.call(patch, 'singingKaraoke')
                     ? { singingKaraoke: !!patch.singingKaraoke }
                     : (presetId === 'zh-yue-qwen3-song'
@@ -408,7 +421,7 @@
                     : {}),
             };
             const saveRes = await electron?.transWithAiSaveOptions?.(opts);
-            if (saveRes?.ok !== false) {
+            if (saveRes?.ok === true) {
                 core().setSavedOptionsSnapshot?.(opts);
                 core().markSettingsDirty?.(false);
                 return true;
@@ -797,6 +810,7 @@
         core().syncParamsModeChipUi?.();
         core().syncTranslateChipUi?.();
         if (persist) {
+            const snap = core().getSavedOptionsSnapshot?.() || {};
             const opts = {
                 ...core().buildSavedOptionsFromForm(),
                 activePresetId: presetId,
@@ -814,6 +828,21 @@
                 ...(patch.timingAlignModel != null && String(patch.timingAlignModel).trim() !== ''
                     ? { timingAlignModel: String(patch.timingAlignModel).trim() }
                     : {}),
+                // Keep Qwen runtime across preset persist when the lazy select is absent.
+                ...((() => {
+                    const live = typeof document !== 'undefined'
+                        ? document.getElementById('qwenAsrRuntimeSelect')
+                        : null;
+                    if (live) return {};
+                    const fromSnap = snap.qwenAsrRuntime;
+                    const fromNext = next.qwenAsrRuntime;
+                    const keep = fromNext != null && String(fromNext).trim() !== ''
+                        ? fromNext
+                        : fromSnap;
+                    return keep != null && String(keep).trim() !== ''
+                        ? { qwenAsrRuntime: keep }
+                        : {};
+                })()),
                 ...(Object.prototype.hasOwnProperty.call(patch, 'singingKaraoke')
                     ? { singingKaraoke: !!patch.singingKaraoke }
                     : (presetId === 'zh-yue-qwen3-song'
@@ -824,7 +853,7 @@
                     : {}),
             };
             const saveRes = await electron?.transWithAiSaveOptions?.(opts);
-            if (saveRes?.ok !== false) {
+            if (saveRes?.ok === true) {
                 core().setSavedOptionsSnapshot?.(opts);
                 core().markSettingsDirty?.(false);
                 core().setSaveParamsStatus?.(uiTf('已应用并保存预设「{name}」', { name: preset.name }), 'ok');

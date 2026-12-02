@@ -123,6 +123,12 @@ describe('engine-blank-mt-retry', () => {
         }
     });
 
+    it('blank retry defaults afterAsr handoff for ASR→LLM VRAM', () => {
+        assert.strictEqual(blankRetry.resolveBlankRetryAfterAsr({}), true);
+        assert.strictEqual(blankRetry.resolveBlankRetryAfterAsr({ afterAsr: true }), true);
+        assert.strictEqual(blankRetry.resolveBlankRetryAfterAsr({ afterAsr: false }), false);
+    });
+
     it('blank retry prefers direct Hy-MT/Sakura over smart polish path', () => {
         assert.strictEqual(blankRetry.canBlankRetryViaSakura('hy-mt2-7b'), true);
         assert.strictEqual(blankRetry.canBlankRetryViaSakura('opus-mt-ja-zh'), false);
@@ -130,14 +136,14 @@ describe('engine-blank-mt-retry', () => {
             blankRetry.resolveBlankRetryLlmModelId({
                 smartTranslate: true,
                 hybridMtModelId: 'hy-mt2-7b',
-                engineLlmMtModel: 'qwen25-7b',
+                engineLlmMtModel: 'qwen3-4b-abliterated',
             }),
             'hy-mt2-7b',
         );
         assert.strictEqual(
             blankRetry.resolveBlankRetryLlmModelId({
                 smartTranslateModelId: 'sakura-galtransl-7b-q6k',
-                engineLlmMtModel: 'qwen25-7b',
+                engineLlmMtModel: 'qwen3-4b-abliterated',
             }),
             'sakura-galtransl-7b-q6k',
         );
@@ -210,24 +216,24 @@ describe('engine-blank-mt-retry', () => {
     it('blank retry chat model skips GalTransl and does not use reconstruct activeModelId', () => {
         assert.strictEqual(
             blankRetry.resolveBlankRetryChatModelId({
-                blankRetryChatModelId: 'qwen25-7b',
+                blankRetryChatModelId: 'qwen3-4b-abliterated',
                 smartTranslateModelId: 'sakura-galtransl-7b-q6k',
             }),
-            'qwen25-7b',
+            'qwen3-4b-abliterated',
         );
         assert.strictEqual(
             blankRetry.resolveBlankRetryChatModelId({
-                smartTranslateModelId: 'qwen25-7b',
+                smartTranslateModelId: 'qwen3-4b-abliterated',
                 engineLlmMtModel: 'sakura-galtransl-7b-q6k',
             }),
-            'qwen25-7b',
+            'qwen3-4b-abliterated',
         );
         assert.notStrictEqual(
             blankRetry.resolveBlankRetryChatModelId({
-                activeModelId: 'qwen25-7b',
+                activeModelId: 'qwen3-4b-abliterated',
                 engineLlmMtModel: 'sakura-galtransl-7b-q6k',
             }),
-            'qwen25-7b',
+            'qwen3-4b-abliterated',
             'must not use reconstruct activeModelId from options',
         );
         assert.strictEqual(
@@ -397,19 +403,26 @@ describe('engine-blank-mt-retry', () => {
         assert.ok(pairs[0].sourceText.includes('学校'));
     });
 
-    it('final blank pass ignores exhausted indexes so leftovers can retry', () => {
+    it('final blank pass keeps exhausted indexes (no LLM re-spin); opt-in ignore still works', () => {
         const skipped = blankRetry.resolveSkipLlmBlankIndexes({
             blankExhaustedIndexes: [1, 2, 3],
             blankMtSkipLlmIndexes: [1, 2, 3],
             blankMtFinalPass: true,
             perfProfile: 'quality',
         });
-        assert.deepStrictEqual(skipped, []);
+        assert.deepStrictEqual(skipped, [1, 2, 3]);
         const budget = blankRetry.resolveBlankMtRetryBudget({
             options: { blankMtFinalPass: true, perfProfile: 'quality' },
             isZhTarget: true,
         });
-        assert.strictEqual(budget.ignoreExhaustedIndexes, true);
+        assert.strictEqual(budget.ignoreExhaustedIndexes, false);
+        const ignored = blankRetry.resolveSkipLlmBlankIndexes({
+            blankExhaustedIndexes: [1, 2, 3],
+            blankMtFinalPass: true,
+            blankMtIgnoreExhausted: true,
+            perfProfile: 'quality',
+        });
+        assert.deepStrictEqual(ignored, []);
         assert.ok(budget.maxRounds >= 4, `final pass rounds ${budget.maxRounds}`);
         assert.ok(budget.maxCuesPerRound >= 64, `final pass cues ${budget.maxCuesPerRound}`);
         assert.ok(budget.weakYieldSoftLimit >= 5);
@@ -417,16 +430,20 @@ describe('engine-blank-mt-retry', () => {
         const massWipe = blankRetry.resolveBlankMtRetryBudget({
             options: {
                 blankMtFinalPass: true,
+                recoverAllEllipsis: true,
                 perfProfile: 'quality',
                 blankHintCount: 98,
             },
             isZhTarget: true,
             blankHintCount: 98,
         });
-        assert.ok(massWipe.maxRounds <= 2, `mass-wipe rounds ${massWipe.maxRounds}`);
-        assert.ok(massWipe.maxCuesPerRound <= 24, `mass-wipe cues ${massWipe.maxCuesPerRound}`);
+        // Final recoverAll: still capped, but not abandoned after a single wiped window.
+        assert.ok(massWipe.maxRounds <= 3, `mass-wipe rounds ${massWipe.maxRounds}`);
+        assert.ok(massWipe.maxCuesPerRound <= 32, `mass-wipe cues ${massWipe.maxCuesPerRound}`);
         assert.strictEqual(massWipe.windowLines, 1);
-        assert.strictEqual(massWipe.weakYieldSoftLimit, 1);
+        assert.strictEqual(massWipe.perCueOnlyAfterPartialRecover, false);
+        assert.ok(massWipe.weakYieldSoftLimit >= 2, `mass-wipe weak ${massWipe.weakYieldSoftLimit}`);
+        assert.ok(massWipe.stallRoundsLimit >= 2, `mass-wipe stall ${massWipe.stallRoundsLimit}`);
         assert.ok(massWipe.weakYieldMinRatio >= 0.08);
 
         // Post-batch mass leftovers (not only finalPass) also fuse after one weak round.

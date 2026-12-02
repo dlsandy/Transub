@@ -33,6 +33,7 @@ describe('advanced-license-lifecycle factory', () => {
     it('exports createAdvancedLicenseLifecycle with lifecycle APIs', () => {
         const api = createAdvancedLicenseLifecycle(mockHost());
         assert.strictEqual(typeof api.activateWithKey, 'function');
+        assert.strictEqual(typeof api.recoverWithKey, 'function');
         assert.strictEqual(typeof api.revalidateLicense, 'function');
         assert.strictEqual(typeof api.deactivateLicense, 'function');
         assert.strictEqual(typeof api.persistLicense, 'function');

@@ -43,12 +43,45 @@ function planAsrSecondOpinionBatch(fileMerged = {}, engineTask = '', options = {
 }
 
 /**
- * Keep primary ASR loaded through the transcribe-only split when second opinion
- * will re-decode with the same weights (not fragile CT2).
+ * Whether phase-1 should keep primary ASR weights for desktop post-ASR passes.
+ * Acoustic band re-listen uses the same primary model; sibling second-opinion does not
+ * (reusePrimary is always false) but still rides the same handoff when SO is on.
  */
-function applyPreMtTranscribeGpuHold(transcribeBody = {}, soPlan = {}) {
-    if (!soPlan.enabled || !soPlan.reusePrimary) return transcribeBody;
-    return { ...transcribeBody, releaseGpuAfter: false };
+function planPreMtPrimaryAsrGpuHold(fileMerged = {}, engineTask = '', options = {}, soPlanIn = null) {
+    const merged = { ...fileMerged, ...options };
+    const soPlan = soPlanIn || planAsrSecondOpinionBatch(merged, engineTask, options);
+    if (soPlan.enabled && soPlan.reusePrimary) {
+        return { holdPrimaryAsr: true, reason: 'second_opinion_reuse', soPlan };
+    }
+    // Acoustic bands run inside the SO/post-transcribe handoff and need the same weights.
+    if (soPlan.enabled && isTranslateLikeEngineTask(engineTask)) {
+        try {
+            const bandCore = require('../src/js/acoustic-band-core');
+            if (bandCore.shouldRunAcousticBandAdapt(merged)) {
+                return { holdPrimaryAsr: true, reason: 'acoustic_band_relisten', soPlan };
+            }
+        } catch (_) { /* optional */ }
+    }
+    return { holdPrimaryAsr: false, reason: '', soPlan };
+}
+
+/**
+ * Keep primary ASR loaded through the transcribe-only split when a post-ASR pass
+ * will re-decode with the same weights (acoustic bands, or legacy reusePrimary).
+ * @param {object} transcribeBody
+ * @param {object} soPlan
+ * @param {object} [holdPlan] from planPreMtPrimaryAsrGpuHold
+ */
+function applyPreMtTranscribeGpuHold(transcribeBody = {}, soPlan = {}, holdPlan = null) {
+    const hold = holdPlan
+        ? !!holdPlan.holdPrimaryAsr
+        : !!(soPlan.enabled && soPlan.reusePrimary);
+    if (!hold) return transcribeBody;
+    return {
+        ...transcribeBody,
+        releaseGpuAfter: false,
+        holdPrimaryAsrForPostPass: true,
+    };
 }
 
 /**
@@ -184,6 +217,7 @@ async function applySecondOpinionAfterTranscribe(ctx = {}) {
 module.exports = {
     isTranslateLikeEngineTask,
     planAsrSecondOpinionBatch,
+    planPreMtPrimaryAsrGpuHold,
     applyPreMtTranscribeGpuHold,
     shouldReleaseAsrGpuAfterSkippedSecondOpinion,
     resolveTranscribeSourcePaths,

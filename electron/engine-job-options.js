@@ -110,7 +110,12 @@ function buildEngineAsrGlossaryPairs(glossary) {
  * @param {object} [options]
  */
 function buildEngineAsrHintsFromGlossary(glossary, options = {}) {
-    return buildAsrPromptHints(glossary, options);
+    const asr = String(options.engineAsrModel || options.asrModel || '').trim();
+    return buildAsrPromptHints(glossary, {
+        ...options,
+        engineAsrModel: asr,
+        forQwen3: options.forQwen3 === true || /qwen3-asr/i.test(asr),
+    });
 }
 
 /**

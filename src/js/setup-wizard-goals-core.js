@@ -170,10 +170,10 @@
 
     function defaultChatForSmartPure() {
         const general = listGeneralLlmOptions();
-        return general.find((o) => o.id === 'qwen25-7b')?.id
-            || general.find((o) => o.id === 'qwen25-3b')?.id
+        return general.find((o) => o.id === 'qwen3-4b-abliterated')?.id
+            || general.find((o) => o.id === 'qwen35-2b-abliterated')?.id
             || general.find((o) => !isSakuraModelId(o.id))?.id
-            || 'qwen25-7b';
+            || 'qwen3-4b-abliterated';
     }
 
     function defaultMtForPure(language, task, recommend, translatePref = 'sakura', subtitleTargetLang = '') {

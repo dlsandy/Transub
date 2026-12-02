@@ -2,7 +2,10 @@
 
 const assert = require('assert');
 const path = require('path');
-const { createEngineRangeTranscribe } = require('../electron/engine-range-transcribe');
+const {
+    createEngineRangeTranscribe,
+    shouldReleaseGpuAfterRangeClip,
+} = require('../electron/engine-range-transcribe');
 
 function mockHost(overrides = {}) {
     return {
@@ -94,5 +97,22 @@ describe('engine-range-transcribe', () => {
         });
         assert.strictEqual(host.batchCancelled, false);
         assert.strictEqual(host.itemCancelled, false);
+    });
+
+    it('keeps ASR warm for batch/burst range clips', () => {
+        assert.strictEqual(shouldReleaseGpuAfterRangeClip({
+            allowDuringBatch: true,
+            options: { releaseGpuAfter: true },
+        }), false);
+        assert.strictEqual(shouldReleaseGpuAfterRangeClip({
+            options: { releaseGpuAfter: false },
+        }), false);
+        assert.strictEqual(shouldReleaseGpuAfterRangeClip({
+            payload: { keepAsrWarm: true },
+            options: { releaseGpuAfter: true },
+        }), false);
+        assert.strictEqual(shouldReleaseGpuAfterRangeClip({
+            options: {},
+        }), true);
     });
 });

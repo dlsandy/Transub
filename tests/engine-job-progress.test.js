@@ -32,10 +32,16 @@ describe('engine-job-progress', () => {
         assert.strictEqual(engineStageZh('semantic_repair'), '原文校正');
         assert.strictEqual(engineStageZh('postprocess'), '字幕后期处理');
         assert.strictEqual(engineStageZh('model'), '加载识别模型');
-        assert.strictEqual(engineStageZh('transcribe'), '原文提取');
+        assert.strictEqual(engineStageZh('transcribe'), '原文听写');
     });
 
     it('remapJobProgress keeps semantic repair and MT in separate bands', () => {
+        const {
+            clearProgressWeights,
+            setProgressWeights,
+            buildProgressWeightsForOptions,
+        } = require('../electron/engine-job-progress');
+        clearProgressWeights();
         const asrEnd = remapJobProgress('translate_mt', { stage: 'transcribe', percent: 100 }).percent;
         const repair = remapJobProgress('translate_mt', { stage: 'asr_semantic_repair', percent: 50 }).percent;
         const asrCleanup = remapJobProgress('translate_mt', { stage: 'source_cleanup', percent: 88 }).percent;
@@ -54,6 +60,16 @@ describe('engine-job-progress', () => {
         assert.ok(polish >= 95 && polish <= 97);
         assert.ok(save >= 97 && save <= 98);
         assert.ok(qc >= 98 && qc <= 100);
+
+        const heavy = buildProgressWeightsForOptions({
+            task: 'translate_mt',
+            engineAsrModel: 'sensevoice-small',
+            engineMtModel: 'hy-mt2-30b-a3b-heretic',
+        });
+        setProgressWeights(heavy);
+        const heavyAsr = remapJobProgress('translate_mt', { stage: 'transcribe', percent: 100 }).percent;
+        assert.ok(heavyAsr < asrEnd, `heavy ASR band ${heavyAsr} should be < classic ${asrEnd}`);
+        clearProgressWeights();
     });
 
     it('remapBridgeProgress maps bridge handoff ticks', () => {
@@ -145,6 +161,15 @@ describe('engine-job-progress', () => {
         assert.strictEqual(done.phase, 'done');
         assert.strictEqual(done.asrModel, 'whisper-tiny');
         assert.strictEqual(done.asrFailedOver, true);
+        const withSep = buildUiProgress({
+            file: 'D:/b.mp4',
+            index1: 1,
+            total: 1,
+            stage: 'separate',
+            filmAudioEnhance: true,
+        });
+        assert.strictEqual(withSep.filmAudioEnhance, true);
+        assert.strictEqual(withSep.itemStage, 'separate');
     });
 
     it('extractOutputPaths prefers dual / roles', () => {

@@ -5,8 +5,9 @@
 const path = require('path');
 const fs = require('fs');
 const { asString, asPlainObject } = require('./ipc-validate');
-const { probeAcousticWindow } = require('./ffmpeg-bridge');
+const { probeAcousticWindow, probeVocalClarityWindow } = require('./ffmpeg-bridge');
 const bandCore = require('../src/js/acoustic-band-core');
+const filmAudioPolicy = require('../src/js/film-audio-auto-policy-core');
 
 function loadContentProfile() {
     try {
@@ -127,10 +128,14 @@ async function prepareAcousticForItem(input = {}) {
                 ffmpegPath,
             });
             if (probe?.ok !== false && (probe.hint || probe.meanVolumeDb != null)) {
+                const rawHint = bandCore.hintFromProbe(probe);
+                const hint = bandCore.remapHintForContentProfile(rawHint, profile);
+                const remappedMusicToSoft = rawHint === 'music' && hint === 'soft';
                 senseAcoustic = {
-                    hint: bandCore.hintFromProbe(probe),
-                    musicLikely: !!probe.musicLikely,
+                    hint,
+                    musicLikely: !!probe.musicLikely && !remappedMusicToSoft,
                     softSparse: !!probe.softSparse,
+                    softDense: !!probe.softDense || remappedMusicToSoft,
                     noisyFloor: !!probe.noisyFloor,
                     meanVolumeDb: probe.meanVolumeDb,
                     maxVolumeDb: probe.maxVolumeDb,
@@ -140,7 +145,10 @@ async function prepareAcousticForItem(input = {}) {
                     reason: sniff.reason,
                 };
                 if (cp?.applyAcousticHints) {
-                    const applied = cp.applyAcousticHints(options, senseAcoustic, { profile });
+                    const applied = cp.applyAcousticHints(options, senseAcoustic, {
+                        profile,
+                        filmAudioEnhanceMode: options.filmAudioEnhanceMode,
+                    });
                     Object.assign(options, applied.overrides || {});
                     notes = applied.notes || [];
                 } else {
@@ -171,6 +179,7 @@ async function prepareAcousticForItem(input = {}) {
                     hint: senseAcoustic.hint,
                     musicLikely: senseAcoustic.musicLikely,
                     softSparse: senseAcoustic.softSparse,
+                    softDense: senseAcoustic.softDense,
                     noisyFloor: senseAcoustic.noisyFloor,
                 });
                 continue;
@@ -181,11 +190,15 @@ async function prepareAcousticForItem(input = {}) {
                 ffmpegPath,
             });
             if (hit?.ok === false && hit.error) continue;
+            const rawHint = bandCore.hintFromProbe(hit);
+            const hint = bandCore.remapHintForContentProfile(rawHint, profile);
+            const remappedMusicToSoft = rawHint === 'music' && hint === 'soft';
             probed.push({
                 ...win,
-                hint: bandCore.hintFromProbe(hit),
-                musicLikely: !!hit.musicLikely,
+                hint,
+                musicLikely: !!hit.musicLikely && !remappedMusicToSoft,
                 softSparse: !!hit.softSparse,
+                softDense: !!hit.softDense || remappedMusicToSoft,
                 noisyFloor: !!hit.noisyFloor,
                 meanVolumeDb: hit.meanVolumeDb,
                 silenceRatio: hit.silenceRatio,
@@ -197,7 +210,8 @@ async function prepareAcousticForItem(input = {}) {
             const summary = bandCore.summarizeBands(bands);
             onLog?.(
                 `声学分带 ${bands.length} 段`
-                + `（软${summary.soft}·噪${summary.noisy}·乐${summary.music}）`,
+                + `（软${summary.soft}·噪${summary.noisy}·乐${summary.music}`
+                + `·访${summary.interview || 0}）`,
             );
         }
     } catch (err) {
@@ -217,8 +231,146 @@ async function prepareAcousticForItem(input = {}) {
 }
 
 /**
+ * When filmAudioEnhanceMode=auto: multi-window proxy-SNR probe → set filmAudioEnhance.
+ */
+async function resolveAutoFilmAudioEnhance(input = {}) {
+    const options = { ...asPlainObject(input.options) };
+    const mediaPath = asString(input.mediaPath, 4096).trim();
+    const durationSec = Math.max(0, Number(input.durationSec) || Number(options.durationSec) || 0);
+    const onLog = typeof input.onLog === 'function' ? input.onLog : null;
+    const ffmpegPath = options.ffmpegPath || options.ffmpegPathSetting || input.ffmpegPath;
+    const entitled = input.entitled === true;
+    const modelReady = input.modelReady !== false;
+    const mode = filmAudioPolicy.normalizeMode(
+        options.filmAudioEnhanceMode ?? input.filmAudioEnhanceMode,
+        { filmAudioEnhance: options.filmAudioEnhance },
+    );
+
+    if (mode !== 'auto') {
+        const resolved = filmAudioPolicy.resolveFilmAudioEnhanceForJob({
+            filmAudioEnhanceMode: mode,
+            filmAudioEnhance: options.filmAudioEnhance,
+            entitled,
+            modelReady,
+        });
+        options.filmAudioEnhance = !!resolved.filmAudioEnhance;
+        options.filmAudioEnhanceMode = mode;
+        return {
+            ok: true,
+            skipped: true,
+            reason: resolved.reason,
+            options,
+            decision: resolved,
+        };
+    }
+
+    if (!mediaPath || !fs.existsSync(mediaPath)) {
+        const resolved = filmAudioPolicy.resolveFilmAudioEnhanceForJob({
+            filmAudioEnhanceMode: 'auto',
+            entitled,
+            modelReady,
+            probed: true,
+            medianProxySnrDb: null,
+            acoustic: input.acoustic || options.senseAcoustic,
+        });
+        options.filmAudioEnhance = false;
+        options.filmAudioEnhanceMode = 'auto';
+        if (resolved.note) onLog?.(resolved.note);
+        return { ok: true, skipped: false, reason: 'no_media', options, decision: resolved };
+    }
+
+    onLog?.('人声清晰度探测…');
+    const windows = filmAudioPolicy.planClarityWindows({ durationSec });
+    const samples = [];
+    let lastAcoustic = input.acoustic || options.senseAcoustic || null;
+    let failNotes = 0;
+    for (const win of windows) {
+        try {
+            const hit = await probeVocalClarityWindow(mediaPath, {
+                startSec: win.startSec,
+                durationSec: win.durationSec,
+                ffmpegPath,
+            });
+            if (hit?.ok === false) {
+                failNotes += 1;
+                if (failNotes <= 2) {
+                    const detail = String(hit.error || '').trim().replace(/\s+/g, ' ').slice(0, 160);
+                    onLog?.(
+                        `清晰度窗 @${Math.round(win.startSec || 0)}s 失败`
+                        + (detail ? `：${detail}` : ''),
+                    );
+                }
+                continue;
+            }
+            if (Number.isFinite(hit.proxySnrDb)) samples.push(hit.proxySnrDb);
+            lastAcoustic = {
+                ...(lastAcoustic || {}),
+                hint: hit.hint || lastAcoustic?.hint,
+                // Keep prior soft/music flags from acoustic sniff when this window
+                // only contributes volume stats (do not wipe with false).
+                softSparse: !!(hit.softSparse || lastAcoustic?.softSparse),
+                softDense: !!(hit.softDense || lastAcoustic?.softDense),
+                musicLikely: !!(hit.musicLikely || lastAcoustic?.musicLikely),
+                noisyFloor: !!(hit.noisyFloor || lastAcoustic?.noisyFloor),
+                meanVolumeDb: hit.meanVolumeDb ?? lastAcoustic?.meanVolumeDb,
+                maxVolumeDb: hit.maxVolumeDb ?? lastAcoustic?.maxVolumeDb,
+                speechMeanDb: hit.speechMeanDb,
+                noiseFloorDb: hit.noiseFloorDb,
+                proxySnrDb: hit.proxySnrDb,
+                startSec: hit.startSec ?? win.startSec,
+                durationSec: win.durationSec,
+            };
+        } catch (err) {
+            failNotes += 1;
+            onLog?.(`清晰度窗跳过: ${err?.message || err}`);
+        }
+    }
+
+    // Reuse a usable proxy SNR already attached to acoustic sniff / last window
+    // (e.g. simple volumedetect fallback) when the sample list stayed empty.
+    if (!samples.length && Number.isFinite(Number(lastAcoustic?.proxySnrDb))) {
+        samples.push(Number(lastAcoustic.proxySnrDb));
+    }
+
+    const decision = filmAudioPolicy.resolveFilmAudioEnhanceForJob({
+        filmAudioEnhanceMode: 'auto',
+        entitled,
+        modelReady,
+        probed: true,
+        proxySnrSamples: samples,
+        acoustic: lastAcoustic,
+    });
+    options.filmAudioEnhance = !!decision.filmAudioEnhance;
+    options.filmAudioEnhanceMode = 'auto';
+    if (decision.filmAudioEnhance) {
+        // Match mutex: Demucs path clears light denoise / sensitive VAD.
+        options.audioLightDenoise = false;
+        options.vadSensitive = false;
+        options.filmVadPreset = false;
+    }
+    if (decision.note) onLog?.(decision.note);
+    return {
+        ok: true,
+        skipped: false,
+        options,
+        decision,
+        samples,
+        windows,
+        senseAcoustic: lastAcoustic,
+    };
+}
+
+/**
  * After primary ASR: re-listen divergent acoustic bands with patched VAD.
  */
+function loadInterviewBandCore() {
+    try {
+        return require('../src/js/asr-interview-band-core');
+    } catch (_) {
+        return null;
+    }
+}
+
 async function runAcousticBandRelistenPass(input = {}) {
     const options = asPlainObject(input.options);
     const mediaPath = asString(input.mediaPath, 4096).trim();
@@ -248,7 +400,78 @@ async function runAcousticBandRelistenPass(input = {}) {
         primaryHint = prep.primaryHint || primaryHint;
     }
 
-    const selected = bandCore.selectRelistenBands(bands, { primaryHint });
+    const metaCore = require('../src/js/subtitle-meta-core');
+    const { transcribeRangeWithEngine } = require('./engine-bridge');
+    let working = loadSubtitleCues(subtitlePath);
+    if (!working.length) {
+        return { ok: true, skipped: true, reason: 'empty_subtitle' };
+    }
+
+    // Post-ASR interview / talk bands → sensitive VAD re-listen (mid-file dynamic thr).
+    // Soft-AV + Qwen-galgame: cue「です/ます」极易误判访谈；声学嗅探已是访0 时不要再
+    // 臆造 8 分钟级同模型补听（MIHD-011：4 段全「未优于主票」白烧 ~5min）。
+    const interviewCore = loadInterviewBandCore();
+    const contentProfile = String(
+        options.contentProfile || options.senseProfile || '',
+    ).toLowerCase();
+    const acousticInterviewN = bands.filter(
+        (b) => String(b?.hint || '').toLowerCase() === 'interview',
+    ).length;
+    const skipCueInterview = contentProfile === 'av_soft' && acousticInterviewN === 0;
+    if (skipCueInterview) {
+        onLog?.('访谈带：soft-AV 且声学访=0，跳过台词启发式补听');
+    } else if (interviewCore?.planInterviewBandsFromCues) {
+        try {
+            const durationSec = Math.max(
+                0,
+                Number(input.durationSec) || Number(options.durationSec) || 0,
+            ) || (
+                working.length
+                    ? Math.max(...working.map((c) => (Number(c.endMs) || 0) / 1000))
+                    : 0
+            );
+            const interviewBands = interviewCore.planInterviewBandsFromCues(working, {
+                durationSec,
+                contentProfile: options.contentProfile || options.senseProfile,
+                senseProfile: options.senseProfile,
+                // Keep pace with acoustic-band DEFAULT_MAX_RELISTEN so mid-file
+                // talk islands are not dropped after a long soft-AV intro.
+                maxBands: Math.max(
+                    interviewCore.DEFAULT_MAX_BANDS || 6,
+                    bandCore.DEFAULT_MAX_RELISTEN || 6,
+                ),
+                // Soft-AV: require interview lexicon (not bare です/ます) + shorter chunks.
+                ...(contentProfile === 'av_soft' ? {
+                    requireLexical: true,
+                    minMeanScore: 2.0,
+                    minScoreSum: 10,
+                    chunkSec: 180,
+                    maxChunksPerBand: 1,
+                } : {}),
+            });
+            if (interviewBands.length) {
+                bands = bands.concat(interviewBands);
+                onLog?.(
+                    `访谈带 ${interviewBands.length} 段`
+                    + `（灵敏阈值补听）`,
+                );
+            }
+        } catch (err) {
+            onLog?.(`访谈带检测跳过: ${err?.message || err}`);
+        }
+    }
+
+    const maxRelistenSec = Math.max(
+        30,
+        Number(options.acousticBandMaxRelistenSec)
+            || bandCore.DEFAULT_MAX_RELISTEN_SEC
+            || 180,
+    );
+    const selected = bandCore.selectRelistenBands(bands, {
+        primaryHint,
+        maxRelistenSec,
+        maxChunksPerBand: bandCore.DEFAULT_MAX_CHUNKS_PER_BAND || 1,
+    });
     if (!selected.length) {
         return {
             ok: true,
@@ -259,12 +482,19 @@ async function runAcousticBandRelistenPass(input = {}) {
         };
     }
 
-    const metaCore = require('../src/js/subtitle-meta-core');
-    const { transcribeRangeWithEngine } = require('./engine-bridge');
-    let working = loadSubtitleCues(subtitlePath);
-    if (!working.length) {
-        return { ok: true, skipped: true, reason: 'empty_subtitle' };
-    }
+    // Stop warm Hy-MT / llama before range ASR so 10GB cards do not sit on 503.
+    try {
+        const { ensureEngineRunning } = require('./engine-bridge');
+        const ensure = await ensureEngineRunning(options);
+        if (ensure?.ok && ensure.baseUrl) {
+            await require('./local-llm-reclaim').prepareForAsr({
+                appendLog: typeof onLog === 'function' ? onLog : null,
+                baseUrl: ensure.baseUrl,
+                releaseEngineGpu: false,
+                reason: 'prepare_for_acoustic_band',
+            });
+        }
+    } catch (_) { /* optional */ }
 
     let replacedWindows = 0;
     let attempted = 0;
@@ -272,8 +502,16 @@ async function runAcousticBandRelistenPass(input = {}) {
 
     for (let i = 0; i < selected.length; i += 1) {
         const band = selected[i];
-        const startMs = Math.max(0, Math.round((Number(band.startSec) || 0) * 1000));
-        const endMs = Math.max(startMs + 1000, Math.round((Number(band.endSec) || 0) * 1000));
+        let startMs = Math.max(0, Math.round((Number(band.startSec) || 0) * 1000));
+        let endMs = Math.max(startMs + 1000, Math.round((Number(band.endSec) || 0) * 1000));
+        const spanSec = (endMs - startMs) / 1000;
+        if (spanSec > maxRelistenSec + 1) {
+            endMs = startMs + Math.round(maxRelistenSec * 1000);
+            onLog?.(
+                `声学分带过长（${Math.round(spanSec)}s），截断至 ${maxRelistenSec}s `
+                + `@${Math.round(startMs / 1000)}s`,
+            );
+        }
         const patch = bandCore.resolveBandPatch(band.hint, options);
         const rangeOpts = {
             ...options,
@@ -285,8 +523,10 @@ async function runAcousticBandRelistenPass(input = {}) {
             releaseGpuAfter: false,
         };
         attempted += 1;
+        const bandPct = Math.round(82 + ((i + 0.5) / selected.length) * 8);
         onProgress?.({
-            stage: 'acoustic-band',
+            stage: 'transcribe',
+            percent: bandPct,
             detail: `声学分带补听 ${i + 1}/${selected.length}（${band.hint}）`,
         });
         try {
@@ -307,7 +547,8 @@ async function runAcousticBandRelistenPass(input = {}) {
                 _skipComputeLock: true,
                 options: rangeOpts,
                 onProgress: (info) => onProgress?.({
-                    stage: 'acoustic-band',
+                    stage: 'transcribe',
+                    percent: bandPct,
                     detail: info?.detail || info?.message
                         || `声学分带 ${i + 1}/${selected.length}`,
                 }),
@@ -352,7 +593,9 @@ async function runAcousticBandRelistenPass(input = {}) {
         }
     }
 
-    if (attempted > 0) {
+    // Always free primary ASR before sibling second-opinion / LLM when we held
+    // weights across phase-1 — even if no band window actually ran.
+    if (attempted > 0 || options.holdPrimaryAsrForPostPass === true) {
         try {
             const { releaseGpuAfterQcRetranscribeBurst } = require('./engine-qc-retranscribe-options');
             await releaseGpuAfterQcRetranscribeBurst(options);
@@ -386,5 +629,6 @@ async function runAcousticBandRelistenPass(input = {}) {
 
 module.exports = {
     prepareAcousticForItem,
+    resolveAutoFilmAudioEnhance,
     runAcousticBandRelistenPass,
 };

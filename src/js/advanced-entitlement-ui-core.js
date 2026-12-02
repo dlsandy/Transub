@@ -71,7 +71,9 @@
         const isSakuraMtModelId = d.isSakuraMtModelId || (() => false);
         const getPostBatchQcFixMode = d.getPostBatchQcFixMode || (() => 'off');
         const setPostBatchQcFixMode = d.setPostBatchQcFixMode || (async () => {});
+        const setFilmAudioEnhanceMode = d.setFilmAudioEnhanceMode || (async () => {});
         const syncSmartTranslateUi = d.syncSmartTranslateUi || (() => {});
+        const syncFilmAudioEnhanceChipUi = d.syncFilmAudioEnhanceChipUi || (() => {});
         const syncAdvancedFeaturesGate = d.syncAdvancedFeaturesGate || (() => {});
         const syncMtModelChipUi = d.syncMtModelChipUi || (() => {});
         const syncTranslateModeChipUi = d.syncTranslateModeChipUi || (() => {});
@@ -144,9 +146,11 @@
             // After status is known, drop Advanced-only flags so free users are not stuck
             // with disabled-but-checked boxes that block save / fail every batch file.
             if (!getAdvancedEntitled()) {
-                if (els.filmAudioEnhanceCheck) els.filmAudioEnhanceCheck.checked = false;
+                if (els.filmAudioEnhanceModeSelect) els.filmAudioEnhanceModeSelect.value = 'off';
                 if (els.enhanceForVadOnlyCheck) els.enhanceForVadOnlyCheck.checked = false;
                 if (els.filmVadPresetCheck) els.filmVadPresetCheck.checked = false;
+                void setFilmAudioEnhanceMode('off', { fromUser: false, persist: false });
+                syncFilmAudioEnhanceChipUi();
                 if (readTranslateModeFromForm() === 'smart' || els.smartTranslateCheck?.checked) {
                     const llmId = String(els.engineLlmMtModelSelect?.value || '').trim();
                     const fallback = (isSakuraMtModelId(llmId)

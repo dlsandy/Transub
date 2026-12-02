@@ -4,7 +4,7 @@ const entitlement = require('../src/js/advanced-entitlement-core');
 const cryptoApi = require('../src/js/advanced-license-crypto-core');
 
 describe('advanced-entitlement-core', () => {
-    it('enforces max 1 device and transfer cooldown 30 days', () => {
+    it('enforces max 1 device and transfer cooldown 7 days', () => {
         let lic = entitlement.emptyLicenseState();
         lic.key = 'k';
         lic.licenseId = 'lic1';
@@ -30,7 +30,7 @@ describe('advanced-entitlement-core', () => {
         assert.ok(!entitlement.isDeviceBound(lic, 'dev-a'));
         assert.strictEqual(lic.devices.length, 1);
 
-        // second transfer within 30 days blocked
+        // second transfer within cooldown blocked
         r = entitlement.transferToDevice(lic, 'dev-d', { now: t0 + 3000 + 1000 });
         assert.strictEqual(r.ok, false);
         assert.strictEqual(r.code, 'transfer_cooldown');
@@ -39,6 +39,27 @@ describe('advanced-entitlement-core', () => {
         r = entitlement.transferToDevice(lic, 'dev-d', { now: afterCooldown });
         assert.strictEqual(r.ok, true);
         assert.strictEqual(r.license.devices.length, 1);
+
+        assert.ok(entitlement.TRANSFER_COOLDOWN_MS < entitlement.REVALIDATE_INTERVAL_MS);
+        assert.strictEqual(entitlement.MAX_RECOVERIES_PER_YEAR, 2);
+
+        // recover bypasses cooldown and does not refresh lastTransferAt
+        const duringCooldown = afterCooldown + 1000;
+        lic = r.license;
+        r = entitlement.recoverToDevice(lic, 'dev-e', { now: duringCooldown, label: 'E' });
+        assert.strictEqual(r.ok, true);
+        assert.strictEqual(r.recovered, true);
+        assert.ok(entitlement.isDeviceBound(r.license, 'dev-e'));
+        assert.strictEqual(r.license.lastTransferAt, lic.lastTransferAt);
+        assert.strictEqual(r.recoveriesUsed, 1);
+
+        lic = r.license;
+        r = entitlement.recoverToDevice(lic, 'dev-f', { now: duringCooldown + 1000, label: 'F' });
+        assert.strictEqual(r.ok, true);
+        lic = r.license;
+        r = entitlement.recoverToDevice(lic, 'dev-g', { now: duringCooldown + 2000, label: 'G' });
+        assert.strictEqual(r.ok, false);
+        assert.strictEqual(r.code, 'recovery_quota');
     });
 
     it('requires revalidation after 30 days', () => {
@@ -99,36 +120,36 @@ describe('advanced-entitlement-core', () => {
     it('evaluates light managed-model whitelist without implying free smart translate', () => {
         const okDoc = entitlement.normalizeAdvancedDoc({
             llmSource: 'managed',
-            managedLlm: { activeModelId: 'qwen25-7b' },
+            managedLlm: { activeModelId: 'qwen3-4b-abliterated' },
         });
         const freeOk = entitlement.evaluateFreePipelineTranslate(okDoc);
         assert.strictEqual(freeOk.ok, true);
-        assert.strictEqual(freeOk.modelId, 'qwen25-7b');
+        assert.strictEqual(freeOk.modelId, 'qwen3-4b-abliterated');
 
         const smartOverride = entitlement.evaluateFreePipelineTranslate(
             entitlement.normalizeAdvancedDoc({
                 llmSource: 'managed',
-                managedLlm: { activeModelId: 'qwen25-14b', smartTranslateModelId: 'qwen25-7b' },
+                managedLlm: { activeModelId: 'qwen3-14b-abliterated', smartTranslateModelId: 'qwen3-4b-abliterated' },
             }),
         );
         assert.strictEqual(smartOverride.ok, true);
-        assert.strictEqual(smartOverride.modelId, 'qwen25-7b');
+        assert.strictEqual(smartOverride.modelId, 'qwen3-4b-abliterated');
 
         const byok = entitlement.evaluateFreePipelineTranslate(
-            entitlement.normalizeAdvancedDoc({ llmSource: 'byok', managedLlm: { activeModelId: 'qwen25-7b' } }),
+            entitlement.normalizeAdvancedDoc({ llmSource: 'byok', managedLlm: { activeModelId: 'qwen3-4b-abliterated' } }),
         );
         assert.strictEqual(byok.ok, false);
         assert.strictEqual(byok.reason, 'byok_requires_advanced');
 
         const big = entitlement.evaluateFreePipelineTranslate(
-            entitlement.normalizeAdvancedDoc({ llmSource: 'managed', managedLlm: { activeModelId: 'qwen25-14b' } }),
+            entitlement.normalizeAdvancedDoc({ llmSource: 'managed', managedLlm: { activeModelId: 'qwen3-14b-abliterated' } }),
         );
         assert.strictEqual(big.ok, false);
         assert.strictEqual(big.reason, 'model_not_free');
 
         const faithful = entitlement.evaluateFreePipelineTranslate(okDoc, { faithfulTone: true });
         assert.strictEqual(faithful.ok, true);
-        assert.strictEqual(faithful.modelId, 'qwen25-7b');
+        assert.strictEqual(faithful.modelId, 'qwen3-4b-abliterated');
 
         const missing = entitlement.evaluateFreePipelineTranslate(
             entitlement.normalizeAdvancedDoc({ llmSource: 'managed', managedLlm: { activeModelId: '' } }),

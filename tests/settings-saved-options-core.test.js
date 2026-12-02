@@ -10,6 +10,7 @@ describe('settings-saved-options-core', () => {
             engineOpusMtModel: 'opus-mt-ja-zh',
             engineLlmMtModel: '',
             advancedEntitled: true,
+            filmAudioEnhanceMode: 'on',
             filmAudioEnhance: true,
             filmVadPreset: true,
             mergeBilingualSubtitles: true,
@@ -29,6 +30,7 @@ describe('settings-saved-options-core', () => {
         assert.strictEqual(out.engineOpusMtModel, '');
         assert.strictEqual(out.engineMtModel, '');
         assert.strictEqual(out.glossaryMtEnabled, false);
+        assert.strictEqual(out.filmAudioEnhanceMode, 'on');
         assert.strictEqual(out.filmAudioEnhance, true);
         assert.strictEqual(out.filmVadPreset, false);
         assert.strictEqual(out.vadMaxSingleSegmentMs, 20000);
@@ -46,10 +48,15 @@ describe('settings-saved-options-core', () => {
         assert.strictEqual(out.subtitleEditorPath, '');
         assert.strictEqual(out.smartTranslateFaithfulVerify, true);
         assert.strictEqual(out.smartTranslateAddressConsistency, true);
+        assert.strictEqual(out.smartTranslatePolishSampleLimit, 72);
         assert.strictEqual(out.jevDecisionMode, 'auto');
         assert.strictEqual(out.jevDecisionEndpoint, 'local');
+        assert.strictEqual(out.jevDecisionWedgeProfile, 'full');
+        assert.strictEqual(out.jevDecisionConfPreset, 'custom');
         assert.strictEqual(out.jevDecisionMinConfidence, 0.55);
+        assert.strictEqual(out.jevScoreConcurrency, 1);
         assert.strictEqual(out.asrSecondOpinion, 'auto');
+        assert.strictEqual(out.asrSecondOpinionModel, 'auto');
         assert.strictEqual(out.hyMtWindowLines, 'auto');
         assert.strictEqual(out.qualityPipelineMode, 'auto');
         assert.strictEqual(out.postQcLoopMaxPasses, 2);
@@ -67,27 +74,93 @@ describe('settings-saved-options-core', () => {
             jevDecisionEndpoint: 'http://127.0.0.1:8000/v1/systemone',
             jevDecisionMinConfidenceRaw: '0.88',
             jevDecisionMode: 'auto',
+            jevDecisionConfPreset: 'custom',
+            jevDecisionWedgeProfile: 'balanced',
+            jevScoreConcurrency: '2',
         }, norm);
         assert.strictEqual(out.jevDecisionEndpoint, 'http://127.0.0.1:39283/v1/systemone');
         assert.strictEqual(out.jevDecisionMinConfidence, 0.88);
+        assert.strictEqual(out.jevDecisionWedgeProfile, 'balanced');
+        assert.strictEqual(out.jevScoreConcurrency, 2);
         assert.strictEqual(norm.normalizeJevEndpointPref('studio'), 'studio');
+    });
+
+    it('applies Laya conf preset over raw number when not custom', () => {
+        const out = saved.assembleSavedOptionsFromFields({
+            task: 'dual',
+            translateMode: 'llm',
+            jevDecisionConfPreset: 'strict',
+            jevDecisionMinConfidenceRaw: '0.50',
+        }, norm);
+        assert.strictEqual(out.jevDecisionConfPreset, 'strict');
+        assert.strictEqual(out.jevDecisionMinConfidence, 0.65);
     });
 
     it('keeps enhanceForVadOnly when film enhance entitled', () => {
         const out = saved.assembleSavedOptionsFromFields({
             advancedEntitled: true,
+            filmAudioEnhanceMode: 'on',
             filmAudioEnhance: true,
             enhanceForVadOnly: true,
             filmVadPreset: true,
         }, norm);
+        assert.strictEqual(out.filmAudioEnhanceMode, 'on');
         assert.strictEqual(out.filmAudioEnhance, true);
         assert.strictEqual(out.enhanceForVadOnly, true);
         assert.strictEqual(out.filmVadPreset, false);
     });
 
+    it('persists filmAudioEnhanceMode auto with enhanceForVadOnly', () => {
+        const out = saved.assembleSavedOptionsFromFields({
+            advancedEntitled: true,
+            filmAudioEnhanceMode: 'auto',
+            enhanceForVadOnly: true,
+        }, norm);
+        assert.strictEqual(out.filmAudioEnhanceMode, 'auto');
+        assert.strictEqual(out.filmAudioEnhance, false);
+        assert.strictEqual(out.enhanceForVadOnly, true);
+    });
+
+    it('migrates legacy filmAudioEnhance bool to mode', () => {
+        const on = saved.assembleSavedOptionsFromFields({
+            advancedEntitled: true,
+            filmAudioEnhance: true,
+        }, norm);
+        assert.strictEqual(on.filmAudioEnhanceMode, 'on');
+        const off = saved.assembleSavedOptionsFromFields({
+            advancedEntitled: true,
+            filmAudioEnhance: false,
+        }, norm);
+        assert.strictEqual(off.filmAudioEnhanceMode, 'off');
+    });
+
+    it('persists film separator backend', () => {
+        const out = saved.assembleSavedOptionsFromFields({
+            advancedEntitled: true,
+            filmAudioEnhanceMode: 'on',
+            filmAudioEnhance: true,
+            filmSeparatorBackend: 'mel-band-roformer',
+        }, norm);
+        assert.strictEqual(out.filmSeparatorBackend, 'mel-band-roformer');
+        const mini = saved.assembleSavedOptionsFromFields({
+            advancedEntitled: true,
+            filmAudioEnhanceMode: 'on',
+            filmAudioEnhance: true,
+            filmSeparatorBackend: 'mini_bs',
+        }, norm);
+        assert.strictEqual(mini.filmSeparatorBackend, 'demucs');
+        const def = saved.assembleSavedOptionsFromFields({
+            advancedEntitled: true,
+            filmAudioEnhanceMode: 'on',
+            filmAudioEnhance: true,
+        }, norm);
+        assert.strictEqual(def.filmSeparatorBackend, 'demucs');
+    });
+
     it('persists film Demucs auto-split and chunk minutes', () => {
         const out = saved.assembleSavedOptionsFromFields({
             advancedEntitled: true,
+            filmAudioEnhanceMode: 'on',
             filmAudioEnhance: true,
             filmDemucsAutoSplitMinutesRaw: '180',
             filmDemucsChunkMinutesRaw: '90',
@@ -96,6 +169,7 @@ describe('settings-saved-options-core', () => {
         assert.strictEqual(out.filmDemucsChunkMinutes, 90);
         const defaults = saved.assembleSavedOptionsFromFields({
             advancedEntitled: true,
+            filmAudioEnhanceMode: 'on',
             filmAudioEnhance: true,
         }, norm);
         assert.strictEqual(defaults.filmDemucsAutoSplitMinutes, 150);
@@ -111,6 +185,7 @@ describe('settings-saved-options-core', () => {
     it('clears enhanceForVadOnly when film enhance off', () => {
         const out = saved.assembleSavedOptionsFromFields({
             advancedEntitled: true,
+            filmAudioEnhanceMode: 'off',
             filmAudioEnhance: false,
             enhanceForVadOnly: true,
         }, norm);
@@ -178,10 +253,10 @@ describe('settings-saved-options-core', () => {
 
     it('persists lastMtByTarget buckets', () => {
         const out = saved.assembleSavedOptionsFromFields({
-            lastMtByTarget: { zh: 'sakura-1.5b', en: 'qwen25-7b', junk: 'x' },
+            lastMtByTarget: { zh: 'sakura-1.5b', en: 'qwen3-4b-abliterated', junk: 'x' },
         }, norm);
         assert.strictEqual(out.lastMtByTarget.zh, 'sakura-1.5b');
-        assert.strictEqual(out.lastMtByTarget.en, 'qwen25-7b');
+        assert.strictEqual(out.lastMtByTarget.en, 'qwen3-4b-abliterated');
         assert.strictEqual(out.lastMtByTarget.ja, '');
         assert.strictEqual(out.lastMtByTarget.ko, '');
         assert.ok(!Object.prototype.hasOwnProperty.call(out.lastMtByTarget, 'junk'));
@@ -205,6 +280,19 @@ describe('settings-saved-options-core', () => {
         assert.strictEqual(out.filmBriefSampleMode, 'full');
     });
 
+    it('persists tdpAutoCheckInterval', () => {
+        const weekly = saved.assembleSavedOptionsFromFields({}, norm);
+        assert.strictEqual(weekly.tdpAutoCheckInterval, 'weekly');
+        const off = saved.assembleSavedOptionsFromFields({
+            tdpAutoCheckInterval: 'off',
+        }, norm);
+        assert.strictEqual(off.tdpAutoCheckInterval, 'off');
+        const daily = saved.assembleSavedOptionsFromFields({
+            tdpAutoCheckInterval: 'daily',
+        }, norm);
+        assert.strictEqual(daily.tdpAutoCheckInterval, 'daily');
+    });
+
     it('persists activePresetId when recognition preset is selected', () => {
         const out = saved.assembleSavedOptionsFromFields({
             activePresetId: 'ja-av-soft',
@@ -218,6 +306,23 @@ describe('settings-saved-options-core', () => {
             activeComboPlanId: 'ja-anime-sakura-balanced',
         }, norm);
         assert.strictEqual(out.activeComboPlanId, 'ja-anime-sakura-balanced');
+    });
+
+    it('persists polish sample limit up to 96 (UI default 72)', () => {
+        const def = saved.assembleSavedOptionsFromFields({}, norm);
+        assert.strictEqual(def.smartTranslatePolishSampleLimit, 72);
+        const mid = saved.assembleSavedOptionsFromFields({
+            smartTranslatePolishSampleLimitRaw: '72',
+        }, norm);
+        assert.strictEqual(mid.smartTranslatePolishSampleLimit, 72);
+        const max = saved.assembleSavedOptionsFromFields({
+            smartTranslatePolishSampleLimitRaw: '96',
+        }, norm);
+        assert.strictEqual(max.smartTranslatePolishSampleLimit, 96);
+        const over = saved.assembleSavedOptionsFromFields({
+            smartTranslatePolishSampleLimitRaw: '200',
+        }, norm);
+        assert.strictEqual(over.smartTranslatePolishSampleLimit, 96);
     });
 
     it('smart mode enables hybrid; dialog enables polish without hybrid', () => {
@@ -253,12 +358,30 @@ describe('settings-saved-options-core', () => {
         assert.strictEqual(dialog.smartTranslateAddressConsistency, true);
     });
 
+    it('persists qwenAsrRuntime hf|llamacpp', () => {
+        const hf = saved.assembleSavedOptionsFromFields({ qwenAsrRuntime: 'hf' }, norm);
+        assert.strictEqual(hf.qwenAsrRuntime, 'hf');
+        const llama = saved.assembleSavedOptionsFromFields({ qwenAsrRuntime: 'llama.cpp' }, norm);
+        assert.strictEqual(llama.qwenAsrRuntime, 'llamacpp');
+        assert.strictEqual(llama.qwenAsrFallbackHf, true);
+    });
+
     it('normalizes asrSecondOpinion on/auto', () => {
         assert.strictEqual(norm.normalizeAsrSecondOpinion('ON'), 'on');
         assert.strictEqual(norm.normalizeAsrSecondOpinion(undefined), 'auto');
         assert.strictEqual(norm.normalizeAsrSecondOpinion(false), 'off');
         const on = saved.assembleSavedOptionsFromFields({ asrSecondOpinion: 'always' }, norm);
         assert.strictEqual(on.asrSecondOpinion, 'on');
+        assert.strictEqual(norm.normalizeAsrSecondOpinionModel('sensevoice-small'), 'sensevoice-small');
+        assert.strictEqual(norm.normalizeAsrSecondOpinionModel(''), 'auto');
+        const soModel = saved.assembleSavedOptionsFromFields({
+            asrSecondOpinionModel: 'sensevoice-small',
+        }, norm);
+        assert.strictEqual(soModel.asrSecondOpinionModel, 'sensevoice-small');
+        const soAuto = saved.assembleSavedOptionsFromFields({
+            asrSecondOpinionModel: '',
+        }, norm);
+        assert.strictEqual(soAuto.asrSecondOpinionModel, 'auto');
     });
 
     it('normalizes qualityPipelineMode and postQcLoopMaxPasses', () => {
@@ -289,9 +412,9 @@ describe('settings-saved-options-core', () => {
         assert.strictEqual(out.rememberLastOpenDir, false);
     });
 
-    it('persists qcSilenceSplitChars (default 15)', () => {
+    it('persists qcSilenceSplitChars (default 22)', () => {
         const def = saved.assembleSavedOptionsFromFields({}, norm);
-        assert.strictEqual(def.qcSilenceSplitChars, 15);
+        assert.strictEqual(def.qcSilenceSplitChars, 22);
         const off = saved.assembleSavedOptionsFromFields({
             qcSilenceSplitCharsRaw: '0',
         }, norm);

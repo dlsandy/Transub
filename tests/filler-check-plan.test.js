@@ -82,6 +82,89 @@ describe('filler-check-plan', () => {
         assert.strictEqual(glued.pure, false);
         assert.match(glued.text, /我知道了/);
 
+        // Dialogue acks / vocatives stay inside mixed lines; breath 嗯 still peels.
+        const shiDe = stripInlineFillersInText('是的，我知道了', {
+            checkDiscourse: true,
+            checkOnomatopoeia: true,
+            lang: 'zh',
+        });
+        assert.strictEqual(shiDe.changed, false);
+        assert.strictEqual(shiDe.text, '是的，我知道了');
+
+        const haoDe = stripInlineFillersInText('好的，明白了', {
+            checkDiscourse: true,
+            checkOnomatopoeia: true,
+            lang: 'zh',
+        });
+        assert.strictEqual(haoDe.changed, false);
+        assert.strictEqual(haoDe.text, '好的，明白了');
+
+        const vocative = stripInlineFillersInText('喂，听得到吗', {
+            checkDiscourse: true,
+            checkOnomatopoeia: true,
+            lang: 'zh',
+        });
+        assert.strictEqual(vocative.changed, false);
+        assert.strictEqual(vocative.text, '喂，听得到吗');
+
+        const aiya = stripInlineFillersInText('哎呀，怎么了', {
+            checkDiscourse: true,
+            checkOnomatopoeia: true,
+            lang: 'zh',
+        });
+        assert.strictEqual(aiya.changed, false);
+        assert.strictEqual(aiya.text, '哎呀，怎么了');
+
+        const breathKeepDialogue = stripInlineFillersInText('嗯，是的，我知道了', {
+            checkDiscourse: true,
+            checkOnomatopoeia: true,
+            lang: 'zh',
+        });
+        assert.strictEqual(breathKeepDialogue.changed, true);
+        assert.strictEqual(breathKeepDialogue.text, '是的，我知道了');
+
+        // Multi-ack reply kept by inline strip (pair-drop still clears isolates).
+        const multiAck = stripInlineFillersInText('对的，没错', {
+            checkDiscourse: true,
+            checkOnomatopoeia: true,
+            lang: 'zh',
+        });
+        assert.strictEqual(multiAck.changed, false);
+        assert.strictEqual(multiAck.text, '对的，没错');
+
+        const pureAck = stripInlineFillersInText('是的', {
+            checkDiscourse: true,
+            checkOnomatopoeia: true,
+            lang: 'zh',
+        });
+        assert.strictEqual(pureAck.changed, false);
+        assert.strictEqual(pureAck.text, '是的');
+
+        // JA: peel hesitation lead-in, never chew stem endings.
+        const sumimasen = stripInlineFillersInText('あのー、すみません', {
+            checkDiscourse: true,
+            checkOnomatopoeia: true,
+            lang: 'ja',
+        });
+        assert.strictEqual(sumimasen.changed, true);
+        assert.strictEqual(sumimasen.text, 'すみません');
+
+        const jaa = stripInlineFillersInText('そっか、じゃあ', {
+            checkDiscourse: true,
+            checkOnomatopoeia: true,
+            lang: 'ja',
+        });
+        assert.strictEqual(jaa.changed, true);
+        assert.strictEqual(jaa.text, 'じゃあ');
+
+        const nee = stripInlineFillersInText('ねえ、聞いて', {
+            checkDiscourse: true,
+            checkOnomatopoeia: true,
+            lang: 'ja',
+        });
+        assert.strictEqual(nee.changed, false);
+        assert.strictEqual(nee.text, 'ねえ、聞いて');
+
         // Lead/mid breath 唉啊 stacks → clear; keep sentence-final soft 啊 (LTX style).
         const stacked = stripInlineFillersInText('唉，啊…手有点…，啊，要、要射了…', {
             checkDiscourse: true,

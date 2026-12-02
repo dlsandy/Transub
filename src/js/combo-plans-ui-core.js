@@ -1,5 +1,5 @@
 /**
- * Combo plans modal UI: browse, filter, confirm, download missing models, apply.
+ * Combo plans modal UI: one-click recommend first; full catalog secondary.
  */
 (function (global, factory) {
     const api = factory(global);
@@ -23,6 +23,7 @@
         const electron = d.electron || (typeof global !== 'undefined' ? global.__ELECTRON__ : null);
         const els = d.els || {};
         const coreApi = d.comboPlansApi || global.TransubComboPlans || {};
+        const recommendApi = d.comboPlansRecommendApi || global.TransubComboPlansRecommend || {};
         const missingApi = d.missingModelsApi || global.TransubEngineMissingModels || {};
         const formatApi = d.downloadFormatApi || global.TransubEngineDownloadFormat || {};
         const uiTf = d.uiTf || ((t, n) => {
@@ -61,6 +62,21 @@
         const syncTranslateChipUi = d.syncTranslateChipUi || (() => {});
         const getActiveComboPlanId = d.getActiveComboPlanId || (() => '');
         const setActiveComboPlanId = d.setActiveComboPlanId || (() => {});
+        const getCachedHardwareRecommend = d.getCachedHardwareRecommend || (() => null);
+        const setCachedHardwareRecommend = d.setCachedHardwareRecommend || (() => {});
+        const refreshEngineGpuStatus = d.refreshEngineGpuStatus || (async () => null);
+        const getFormLanguage = d.getFormLanguage || (() => {
+            const opts = buildSavedOptionsFromForm() || {};
+            return opts.language || 'ja';
+        });
+        const getFormTargetLang = d.getFormTargetLang || (() => {
+            const opts = buildSavedOptionsFromForm() || {};
+            return opts.subtitleTargetLang || 'zh-Hans';
+        });
+        const getFormDevice = d.getFormDevice || (() => {
+            const opts = buildSavedOptionsFromForm() || {};
+            return opts.device || '';
+        });
 
         let plans = [];
         let selectedId = '';
@@ -68,6 +84,13 @@
         let filters = typeof coreApi.emptyFilters === 'function'
             ? coreApi.emptyFilters()
             : { language: '', subtitleTargetLang: '', hardwareTier: '', translateMode: '', pro: 'all', group: '' };
+        let recommendPrefs = typeof recommendApi.emptyRecommendPrefs === 'function'
+            ? recommendApi.emptyRecommendPrefs()
+            : { language: 'ja', subtitleTargetLang: 'zh-Hans', qualityBias: 'quality', translateDepth: 'auto' };
+        let lastRecommend = null;
+        let lastHardwareProbe = null;
+        let hardwareProbeInFlight = null;
+        let viewMode = 'recommend'; // recommend | browse
         let phase = 'browse'; // browse | downloading | ready
         let pendingPlan = null;
         let downloadUnsub = null;
@@ -127,8 +150,178 @@
             if (search) search.value = '';
         }
 
+        function setRecChip(key, value) {
+            const root = $('comboPlansRecommendView') || $('comboPlansModal');
+            if (!root) return;
+            root.querySelectorAll(`.combo-rec-chip[data-rec-key="${key}"], [data-rec-key="${key}"] .combo-rec-chip`).forEach((btn) => {
+                const on = String(btn.getAttribute('data-rec-value') || '') === String(value);
+                btn.classList.toggle('is-active', on);
+                btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+            // Groups use data-rec-key on parent.
+            root.querySelectorAll(`[data-rec-key="${key}"] .combo-rec-chip`).forEach((btn) => {
+                const on = String(btn.getAttribute('data-rec-value') || '') === String(value);
+                btn.classList.toggle('is-active', on);
+                btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+        }
+
+        function syncRecommendChipsDom() {
+            setRecChip('language', recommendPrefs.language);
+            setRecChip('qualityBias', recommendPrefs.qualityBias);
+            setRecChip('translateDepth', recommendPrefs.translateDepth);
+            const entitled = getAdvancedEntitled();
+            const better = $('comboRecDepthChips')?.querySelector?.('[data-rec-value="better"]');
+            if (better) {
+                better.hidden = false;
+                better.classList.toggle('is-disabled', !entitled);
+                better.title = entitled
+                    ? uiTx('混合翻译：句级翻译 + 润色')
+                    : uiTx('需 Pro；未解锁时将回退到免费推理');
+            }
+        }
+
+        function mergeHardwareProbe(parts = {}) {
+            const hw = getCachedHardwareRecommend() || {};
+            const live = lastHardwareProbe || {};
+            const formDevice = String(getFormDevice() || '').trim().toLowerCase();
+            const device = formDevice
+                || String(parts.device || live.device || hw.device || '').trim().toLowerCase();
+            const vramMb = Number(
+                parts.vramMb
+                || live.vramMb
+                || hw.vramMb
+                || hw.vramMiB
+                || parts.memTotalMiB
+                || live.memTotalMiB
+                || 0,
+            );
+            const vramGb = Number(parts.vramGb) > 0
+                ? Number(parts.vramGb)
+                : (Number(live.vramGb) > 0
+                    ? Number(live.vramGb)
+                    : (Number(hw.vramGb) > 0
+                        ? Number(hw.vramGb)
+                        : (vramMb > 0 ? vramMb / 1024 : 0)));
+            const gpuName = String(
+                parts.gpuName || live.gpuName || hw.gpuName || parts.name || '',
+            ).trim();
+            const preferCuda = device !== 'cpu'
+                && parts.preferCuda !== false
+                && hw.preferCuda !== false
+                && live.preferCuda !== false;
+            return {
+                vramGb,
+                vramMb: vramMb > 0 ? vramMb : (vramGb > 0 ? Math.round(vramGb * 1024) : 0),
+                memTotalMiB: vramMb > 0 ? vramMb : undefined,
+                preferCuda,
+                hasCuda: parts.hasCuda ?? live.hasCuda ?? hw.hasCuda,
+                hasRocm: parts.hasRocm ?? live.hasRocm ?? hw.hasRocm,
+                hasXpu: parts.hasXpu ?? live.hasXpu ?? hw.hasXpu,
+                hasGpu: parts.hasGpu ?? live.hasGpu ?? hw.hasGpu ?? (vramGb > 0 || !!gpuName),
+                hasDiscreteGpu: parts.hasDiscreteGpu
+                    ?? live.hasDiscreteGpu
+                    ?? hw.hasDiscreteGpu
+                    ?? hw.discreteGpu
+                    ?? (vramGb > 0 || !!gpuName),
+                gpuName,
+                device: device === 'cpu' ? 'cpu' : (device || (preferCuda ? 'cuda' : '')),
+            };
+        }
+
+        function hardwareProbeFromCache() {
+            return mergeHardwareProbe();
+        }
+
+        function rememberHardwareProbe(probe) {
+            if (!probe || !(Number(probe.vramGb) > 0 || Number(probe.vramMb) > 0)) return;
+            lastHardwareProbe = { ...probe, at: Date.now() };
+            const prev = getCachedHardwareRecommend() || {};
+            setCachedHardwareRecommend({
+                ...prev,
+                vramMb: Number(probe.vramMb) > 0
+                    ? Number(probe.vramMb)
+                    : Math.round(Number(probe.vramGb) * 1024),
+                gpuName: probe.gpuName || prev.gpuName,
+                device: probe.device || prev.device,
+                at: Date.now(),
+            });
+        }
+
+        async function ensureHardwareProbe({ force = false } = {}) {
+            const cached = mergeHardwareProbe();
+            if (!force && Number(cached.vramGb) > 0) {
+                lastHardwareProbe = cached;
+                return cached;
+            }
+            if (hardwareProbeInFlight) return hardwareProbeInFlight;
+            hardwareProbeInFlight = (async () => {
+                try {
+                    // Prefer OS-level sample (nvidia-smi / registry) — does not need Engine up.
+                    const sample = await electron?.transubGetSystemResources?.({ includeGpu: true });
+                    const memTotalMiB = Number(sample?.gpu?.memTotalMiB || 0);
+                    if (memTotalMiB > 0) {
+                        const probe = mergeHardwareProbe({
+                            vramMb: memTotalMiB,
+                            vramGb: memTotalMiB / 1024,
+                            memTotalMiB,
+                            gpuName: String(sample.gpu?.name || '').trim(),
+                            hasGpu: true,
+                            hasDiscreteGpu: true,
+                            preferCuda: String(getFormDevice() || '').toLowerCase() !== 'cpu',
+                        });
+                        rememberHardwareProbe(probe);
+                        return probe;
+                    }
+                } catch { /* ignore */ }
+                try {
+                    const res = await refreshEngineGpuStatus({ silent: true, recommend: true });
+                    const vramMb = Number(res?.vramMb || res?.device?.vramMb || 0);
+                    if (vramMb > 0) {
+                        const probe = mergeHardwareProbe({
+                            vramMb,
+                            vramGb: vramMb / 1024,
+                            gpuName: String(res?.gpuName || res?.device?.gpuName || '').trim(),
+                            hasCuda: res?.hasCuda,
+                            hasRocm: res?.hasRocm,
+                            hasXpu: res?.hasXpu,
+                            hasGpu: true,
+                        });
+                        rememberHardwareProbe(probe);
+                        return probe;
+                    }
+                } catch { /* ignore */ }
+                const fallback = mergeHardwareProbe();
+                lastHardwareProbe = fallback;
+                return fallback;
+            })().finally(() => {
+                hardwareProbeInFlight = null;
+            });
+            return hardwareProbeInFlight;
+        }
+
+        const MODEL_SELECT_HELP_URL = 'https://github.com/dlsandy/Transub/discussions/106';
+
         function syncChipLabel() {
             const labelEl = $('comboPlanChipLabel');
+            const btn = $('comboPlanChipBtn');
+            if (btn) {
+                const base = uiTx('模型组合推荐');
+                const labelSpan = btn.querySelector?.('.param-chip-label');
+                if (labelSpan) labelSpan.textContent = base;
+                btn.setAttribute('aria-label', base);
+                btn.title = uiTx('按片源与本机显存一键推荐识别+翻译配方');
+            }
+            const titleEl = $('comboPlansTitle');
+            if (titleEl) titleEl.textContent = uiTx('模型组合推荐');
+            const helpBtn = $('modelsPickHelpBtn');
+            if (helpBtn) {
+                const helpLabel = uiTx('选模求助');
+                const helpSpan = helpBtn.querySelector?.('.param-chip-label');
+                if (helpSpan) helpSpan.textContent = helpLabel;
+                helpBtn.setAttribute('aria-label', helpLabel);
+                helpBtn.title = uiTx('打开官方讨论区，按你的需求人工推荐模型组合');
+            }
             if (!labelEl) return;
             const id = String(getActiveComboPlanId() || '').trim();
             if (!id) {
@@ -138,10 +331,43 @@
                 return;
             }
             const hit = plans.find((p) => p.id === id) || fullPlanCache.get(id);
-            const name = hit?.name ? String(hit.name).slice(0, 8) : id.slice(0, 10);
+            let name = '';
+            if (hit && typeof recommendApi.buildActiveComboChipLabel === 'function') {
+                name = recommendApi.buildActiveComboChipLabel(hit);
+            }
+            if (!name) name = hit?.name ? String(hit.name).slice(0, 18) : id.slice(0, 12);
             labelEl.hidden = false;
             labelEl.classList.remove('hidden');
             labelEl.textContent = name;
+        }
+
+        function setViewMode(mode) {
+            viewMode = mode === 'browse' ? 'browse' : 'recommend';
+            const modal = $('comboPlansModal');
+            const rec = $('comboPlansRecommendView');
+            const browse = $('comboPlansBrowseView');
+            if (modal) {
+                modal.classList.toggle('combo-plans-mode-recommend', viewMode === 'recommend');
+                modal.classList.toggle('combo-plans-mode-browse', viewMode === 'browse');
+            }
+            if (rec) {
+                const show = viewMode === 'recommend';
+                rec.classList.toggle('hidden', !show);
+                rec.hidden = !show;
+                rec.setAttribute('aria-hidden', show ? 'false' : 'true');
+            }
+            if (browse) {
+                const show = viewMode === 'browse';
+                browse.classList.toggle('hidden', !show);
+                browse.hidden = !show;
+                browse.setAttribute('aria-hidden', show ? 'false' : 'true');
+            }
+            const statusEl = $('comboPlansStatus');
+            if (statusEl && phase !== 'downloading') {
+                statusEl.textContent = viewMode === 'browse'
+                    ? uiTx('浏览全部配方（进阶）')
+                    : uiTx('按片源与本机显存给出一条推荐');
+            }
         }
 
         function filteredPlans() {
@@ -179,10 +405,13 @@
                 const proBadge = p.requiresPro
                     ? '<span class="combo-plan-pro-badge ml-1 text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded px-1">Pro</span>'
                     : '';
+                const officialBadge = p.official
+                    ? '<span class="ml-1 text-[10px] font-semibold text-violet-700 bg-violet-50 border border-violet-200 rounded px-1">官方</span>'
+                    : '';
                 const active = p.id === selectedId ? ' is-active ring-1 ring-violet-300 bg-violet-50/60' : '';
                 return `<button type="button" class="combo-plan-card w-full text-left px-3 py-2.5 rounded-lg border border-gray-200 hover:border-violet-200 hover:bg-violet-50/40 transition${active}" data-combo-plan-id="${esc(p.id)}">
                     <div class="flex items-start justify-between gap-2">
-                        <span class="text-sm font-medium text-gray-900 leading-snug">${esc(p.name)}${proBadge}</span>
+                        <span class="text-sm font-medium text-gray-900 leading-snug">${esc(p.name)}${officialBadge}${proBadge}</span>
                     </div>
                     <div class="mt-1 flex flex-wrap gap-1.5 text-[11px] text-gray-600">
                         <span class="inline-flex items-center rounded bg-gray-100 px-1.5 py-0.5">${esc(pair)}</span>
@@ -206,9 +435,13 @@
             const proLine = plan.requiresPro
                 ? `<p class="text-xs text-amber-700 font-medium">◆ ${esc(uiTx('需 Pro 解锁'))}</p>`
                 : '';
+            const officialLine = plan.official
+                ? `<p class="text-xs text-violet-700 font-medium">${esc(uiTx('官方推荐'))}</p>`
+                : '';
             const models = (plan.models || []).map((m) => `<li class="text-xs text-gray-700">${esc(m)}</li>`).join('');
             detailEl.innerHTML = `
                 <h4 class="text-sm font-semibold text-gray-900">${esc(plan.name)}</h4>
+                ${officialLine}
                 ${proLine}
                 <p class="text-xs text-gray-600 mt-2 leading-relaxed">${esc(plan.description || plan.summary || '')}</p>
                 <dl class="mt-3 space-y-1.5 text-xs text-gray-700">
@@ -221,12 +454,109 @@
                 </dl>
                 ${models ? `<p class="mt-3 text-[11px] font-medium text-gray-600">${esc(uiTx('所需模型'))}</p><ul class="mt-1 space-y-0.5 list-disc list-inside">${models}</ul>` : ''}
             `;
+            const browseApply = $('comboPlansBrowseApplyBtn');
+            if (browseApply) browseApply.disabled = phase === 'downloading' || !plan?.id;
+        }
+
+        function paintRecommendCard(rec, plan) {
+            const card = $('comboRecCard');
+            const applyBtn = $('comboPlansApplyBtn');
+            if (!card || !rec?.plan) return;
+            const p = plan || rec.plan;
+            selectedId = p.id;
+            const asr = p.options?.engineAsrModel || '—';
+            const mt = p.options?.engineLlmMtModel || '';
+            const polish = coreApi.polishModelId?.(p) || '';
+            const mode = coreApi.translateModeLabel?.(p.translateMode, { withProMark: false }) || p.translateMode;
+            const chip = typeof recommendApi.buildActiveComboChipLabel === 'function'
+                ? recommendApi.buildActiveComboChipLabel(p)
+                : (rec.chipLabel || p.name);
+            const reasons = (rec.reasonLines || []).map((line) => `<li>${esc(line)}</li>`).join('');
+            const official = p.official
+                ? `<span class="combo-rec-badge">${esc(uiTx('官方'))}</span>`
+                : '';
+            const pro = p.requiresPro
+                ? `<span class="combo-rec-badge combo-rec-badge-pro">Pro</span>`
+                : '';
+            card.innerHTML = `
+                <div class="combo-rec-card-head">
+                    <div class="min-w-0">
+                        <p class="combo-rec-card-kicker">${esc(uiTx('为你推荐'))}</p>
+                        <h4 class="combo-rec-card-title">${esc(chip)} ${official}${pro}</h4>
+                    </div>
+                </div>
+                <p class="combo-rec-card-name">${esc(p.name)}</p>
+                <dl class="combo-rec-card-dl">
+                    <div><dt>${esc(uiTx('识别'))}</dt><dd>${esc(asr)}</dd></div>
+                    <div><dt>${esc(uiTx('翻译'))}</dt><dd>${esc(mt ? `${mode} · ${mt}` : mode)}</dd></div>
+                    ${polish ? `<div><dt>${esc(uiTx('润色'))}</dt><dd>${esc(polish)}</dd></div>` : ''}
+                    <div><dt>${esc(uiTx('硬件'))}</dt><dd>${esc(p.hardware?.label || '')}</dd></div>
+                </dl>
+                ${reasons ? `<ul class="combo-rec-reasons">${reasons}</ul>` : ''}
+            `;
+            if (applyBtn) {
+                applyBtn.disabled = phase === 'downloading';
+                applyBtn.textContent = phase === 'downloading'
+                    ? uiTx('下载中…')
+                    : uiTx('应用并补齐模型');
+            }
+        }
+
+        function renderRecommendCard(probeOverride = null) {
+            const card = $('comboRecCard');
+            const applyBtn = $('comboPlansApplyBtn');
+            if (!card) return;
+            if (typeof recommendApi.recommendComboPlan !== 'function') {
+                card.innerHTML = `<p class="text-sm text-red-600">${esc(uiTx('推荐模块未加载'))}</p>`;
+                if (applyBtn) applyBtn.disabled = true;
+                return;
+            }
+            const probe = probeOverride || hardwareProbeFromCache();
+            lastRecommend = recommendApi.recommendComboPlan(plans, {
+                ...recommendPrefs,
+                entitled: getAdvancedEntitled(),
+                ...probe,
+            });
+            const rec = lastRecommend;
+            if (!rec?.plan) {
+                card.innerHTML = `<p class="text-sm text-gray-600">${esc(rec?.error || uiTx('暂无匹配方案，可浏览全部配方'))}</p>`;
+                selectedId = '';
+                if (applyBtn) applyBtn.disabled = true;
+                return;
+            }
+            selectedId = rec.plan.id;
+            const cached = fullPlanCache.get(selectedId);
+            paintRecommendCard(rec, cached || rec.plan);
+            if (!cached || !cached.options?.engineAsrModel) {
+                void (async () => {
+                    const res = await electron?.comboPlansGet?.({ id: selectedId });
+                    if (!res?.ok || !res.plan) return;
+                    if (selectedId !== String(res.plan.id || '')) return;
+                    const full = coreApi.normalizeComboPlan?.(res.plan) || res.plan;
+                    fullPlanCache.set(selectedId, full);
+                    if (lastRecommend?.plan?.id === selectedId) {
+                        lastRecommend = { ...lastRecommend, plan: full, chipLabel: recommendApi.buildActiveComboChipLabel?.(full) || lastRecommend.chipLabel };
+                        paintRecommendCard(lastRecommend, full);
+                    }
+                })();
+            }
+        }
+
+        async function refreshRecommend({ forceHardware = false } = {}) {
+            syncRecommendChipsDom();
+            const card = $('comboRecCard');
+            if (card && (!lastHardwareProbe || forceHardware)) {
+                card.innerHTML = `<p class="text-sm text-gray-500">${esc(uiTx('正在检测本机显存…'))}</p>`;
+            }
+            const probe = await ensureHardwareProbe({ force: forceHardware });
+            renderRecommendCard(probe);
         }
 
         function setPhase(next) {
             phase = next;
             const progressWrap = $('comboPlansProgressWrap');
             const applyBtn = $('comboPlansApplyBtn');
+            const browseApply = $('comboPlansBrowseApplyBtn');
             if (progressWrap) {
                 const show = next === 'downloading';
                 progressWrap.classList.toggle('hidden', !show);
@@ -235,6 +565,12 @@
             if (applyBtn) {
                 applyBtn.disabled = next === 'downloading' || !selectedId;
                 applyBtn.textContent = next === 'downloading'
+                    ? uiTx('下载中…')
+                    : uiTx('应用并补齐模型');
+            }
+            if (browseApply) {
+                browseApply.disabled = next === 'downloading' || !selectedId;
+                browseApply.textContent = next === 'downloading'
                     ? uiTx('下载中…')
                     : uiTx('应用此方案');
             }
@@ -257,6 +593,24 @@
             return getCachedEngineModels() || [];
         }
 
+        function seedRecommendPrefsFromForm() {
+            const lang = typeof recommendApi.normalizeLanguage === 'function'
+                ? recommendApi.normalizeLanguage(getFormLanguage())
+                : String(getFormLanguage() || 'ja');
+            const tgt = typeof recommendApi.normalizeTargetLang === 'function'
+                ? recommendApi.normalizeTargetLang(getFormTargetLang())
+                : String(getFormTargetLang() || 'zh-Hans');
+            recommendPrefs = {
+                ...(typeof recommendApi.emptyRecommendPrefs === 'function'
+                    ? recommendApi.emptyRecommendPrefs()
+                    : recommendPrefs),
+                language: lang || 'ja',
+                subtitleTargetLang: tgt || 'zh-Hans',
+                qualityBias: 'quality',
+                translateDepth: 'auto',
+            };
+        }
+
         async function loadPlans({ forceRefresh = true } = {}) {
             const statusEl = $('comboPlansStatus');
             if (statusEl) statusEl.textContent = uiTx('正在加载方案…');
@@ -272,12 +626,14 @@
                 if (statusEl) statusEl.textContent = err?.message || String(err);
                 plans = [];
                 renderList();
+                await refreshRecommend({ forceHardware: true });
                 return;
             }
             if (!res?.plans?.length) {
                 if (statusEl) statusEl.textContent = res?.error || uiTx('未获取到组合方案');
                 plans = [];
                 renderList();
+                await refreshRecommend({ forceHardware: true });
                 return;
             }
             plans = (res.plans || [])
@@ -288,23 +644,26 @@
                     : res.source === 'samples' ? uiTx('本地示例')
                         : res.source === 'cache' ? uiTx('缓存')
                             : '';
-                statusEl.textContent = src
+                const base = src
                     ? uiTf('已加载 {count} 个方案（{source}）', { count: plans.length, source: src })
                     : uiTf('已加载 {count} 个方案', { count: plans.length });
+                statusEl.textContent = viewMode === 'recommend'
+                    ? uiTx('按片源与本机显存给出一条推荐')
+                    : base;
                 if (res.error && res.source !== 'cdn') {
                     statusEl.textContent += ` · ${res.error}`;
                 }
             }
-            if (!selectedId && plans[0]) selectedId = plans[0].id;
             renderList();
-            if (selectedId) await selectPlan(selectedId, { silent: true });
+            await refreshRecommend({ forceHardware: true });
+            if (viewMode === 'browse' && selectedId) await selectPlan(selectedId, { silent: true });
             syncChipLabel();
         }
 
         async function selectPlan(id, { silent = false } = {}) {
             selectedId = String(id || '').trim();
             pendingPlan = null;
-            setPhase('browse');
+            if (phase !== 'downloading') setPhase('browse');
             renderList();
             let plan = fullPlanCache.get(selectedId);
             if (!plan) {
@@ -330,6 +689,9 @@
                     plan = coreApi.normalizeComboPlan?.(res.plan) || res.plan;
                     fullPlanCache.set(selectedId, plan);
                 }
+            }
+            if (!plan) {
+                plan = plans.find((p) => p.id === selectedId) || lastRecommend?.plan || null;
             }
             return plan || null;
         }
@@ -492,7 +854,7 @@
                     showToast(sel.error || uiTx('无法选用润色模型'), 'warn');
                 }
             }
-            if (saveRes?.ok !== false) {
+            if (saveRes?.ok === true) {
                 setSavedOptionsSnapshot(opts);
                 markSettingsDirty(false);
                 showToast(uiTf('已应用方案「{name}」', { name: plan.name }), 'ok');
@@ -510,6 +872,26 @@
             closeModal();
         }
 
+        async function openModelSelectHelp() {
+            const ok = await appConfirm({
+                title: uiTx('选模求助'),
+                message: uiTx('是否打开 Transub 官方模型选择求助页面？可按你的需求由人工推荐模型组合。'),
+                primaryLabel: uiTx('打开'),
+                secondaryLabel: uiTx('取消'),
+            });
+            if (!ok) return;
+            try {
+                const res = await electron?.openExternal?.(MODEL_SELECT_HELP_URL);
+                if (res?.ok === false) {
+                    showToast(res?.error || uiTx('无法打开选模求助页面'), 'err');
+                    return;
+                }
+                showToast(uiTx('已在浏览器中打开选模求助页面'), 'ok');
+            } catch (err) {
+                showToast(err?.message || uiTx('无法打开选模求助页面'), 'err');
+            }
+        }
+
         function openModal() {
             const modal = $('comboPlansModal');
             if (!modal) return;
@@ -517,6 +899,9 @@
             modal.classList.add('flex');
             modal.hidden = false;
             modal.setAttribute('aria-hidden', 'false');
+            seedRecommendPrefsFromForm();
+            setViewMode('recommend');
+            syncRecommendChipsDom();
             void loadPlans({ forceRefresh: true });
         }
 
@@ -549,7 +934,16 @@
                 openModal();
             }, true);
             document.addEventListener('click', (e) => {
-                const apply = e.target?.closest?.('#comboPlansApplyBtn');
+                const helpBtn = e.target?.closest?.('#modelsPickHelpBtn');
+                if (!helpBtn) return;
+                e.preventDefault();
+                e.stopPropagation();
+                void openModelSelectHelp().catch((err) => {
+                    showToast(err?.message || uiTx('无法打开选模求助页面'), 'err');
+                });
+            }, true);
+            document.addEventListener('click', (e) => {
+                const apply = e.target?.closest?.('#comboPlansApplyBtn, #comboPlansBrowseApplyBtn');
                 if (apply) {
                     e.preventDefault();
                     if (apply.disabled || phase === 'downloading') return;
@@ -569,6 +963,7 @@
                 }
                 if (id === 'comboPlansRefreshBtn') {
                     e.preventDefault();
+                    lastHardwareProbe = null;
                     void loadPlans({ forceRefresh: true });
                     return;
                 }
@@ -576,6 +971,41 @@
                     e.preventDefault();
                     resetFiltersDom();
                     renderList();
+                    return;
+                }
+                if (id === 'comboPlansBrowseToggleBtn') {
+                    e.preventDefault();
+                    setViewMode('browse');
+                    renderList();
+                    if (selectedId) void selectPlan(selectedId, { silent: true });
+                    return;
+                }
+                if (id === 'comboPlansBackToRecommendBtn') {
+                    e.preventDefault();
+                    setViewMode('recommend');
+                    void refreshRecommend({ forceHardware: false });
+                    return;
+                }
+                const recChip = e.target?.closest?.('.combo-rec-chip');
+                if (recChip && recChip.closest?.('#comboPlansRecommendView')) {
+                    e.preventDefault();
+                    const group = recChip.closest?.('[data-rec-key]');
+                    const key = group?.getAttribute?.('data-rec-key');
+                    const value = recChip.getAttribute('data-rec-value') || '';
+                    if (!key) return;
+                    if (key === 'translateDepth' && value === 'better' && !getAdvancedEntitled()) {
+                        void promptProUnlock({ featureLabel: uiTx('高质量（混合翻译）') });
+                    }
+                    recommendPrefs = {
+                        ...recommendPrefs,
+                        [key]: value,
+                    };
+                    if (key === 'language') {
+                        recommendPrefs.language = typeof recommendApi.normalizeLanguage === 'function'
+                            ? recommendApi.normalizeLanguage(value)
+                            : value;
+                    }
+                    void refreshRecommend({ forceHardware: false });
                     return;
                 }
                 const filterChip = e.target?.closest?.('.combo-plan-filter-chip');
@@ -612,6 +1042,7 @@
             syncFromOptions,
             getActiveComboPlanId,
             setActiveComboPlanId,
+            refreshRecommend,
         };
     }
 

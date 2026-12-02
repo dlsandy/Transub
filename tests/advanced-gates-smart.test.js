@@ -40,8 +40,8 @@ describe('advanced-gates requireSmartTranslate (Pro only)', () => {
             license: { key: '', licenseId: '', features: [], devices: [] },
             llmSource: 'managed',
             managedLlm: {
-                activeModelId: 'qwen25-7b',
-                smartTranslateModelId: 'qwen25-7b',
+                activeModelId: 'qwen3-4b-abliterated',
+                smartTranslateModelId: 'qwen3-4b-abliterated',
             },
         }), 'utf8');
 

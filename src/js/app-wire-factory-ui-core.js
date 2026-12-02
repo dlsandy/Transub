@@ -311,6 +311,10 @@
                 setMoreMenuOpen: late(h, 'setMoreMenuOpen'),
                 setTranslateMenuOpen: late(h, 'setTranslateMenuOpen'),
                 setParamsMoreMenuOpen: late(h, 'setParamsMoreMenuOpen'),
+                getFilmAudioEnhanceMenuOpen: () => (typeof h.getFilmAudioEnhanceMenuOpen === 'function'
+                    ? !!h.getFilmAudioEnhanceMenuOpen()
+                    : !!h.filmAudioEnhanceMenuOpen),
+                setFilmAudioEnhanceMenuOpen: late(h, 'setFilmAudioEnhanceMenuOpen'),
                 setBilingualMenuOpen: late(h, 'setBilingualMenuOpen'),
                 setTranslateStyleMenuOpen: late(h, 'setTranslateStyleMenuOpen'),
                 getTranslateMenuOpen: late(h, 'getTranslateMenuOpen'),

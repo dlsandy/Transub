@@ -11,9 +11,9 @@ describe('smart-translate-readiness-core', () => {
             hybridEnabled: true,
             polishEnabled: true,
             chatReady: true,
-            chatLabel: 'Qwen2.5 7B',
+            chatLabel: 'Huihui Qwen3 4B Abliterated',
             preferredHybridId: '',
-            hybridInstalledIds: ['sakura-1.5b', 'qwen25-7b'],
+            hybridInstalledIds: ['sakura-1.5b', 'qwen3-4b-abliterated'],
         });
         assert.strictEqual(a.level, 'full');
         assert.strictEqual(a.tone, 'ok');
@@ -30,7 +30,7 @@ describe('smart-translate-readiness-core', () => {
             hybridAllowed: true,
             hybridEnabled: true,
             chatReady: true,
-            hybridInstalledIds: ['qwen25-7b'],
+            hybridInstalledIds: ['qwen3-4b-abliterated'],
         });
         assert.strictEqual(a.level, 'chat_degraded');
         assert.strictEqual(a.tone, 'warn');
@@ -95,7 +95,7 @@ describe('smart-translate-readiness-core', () => {
             hybridEnabled: true,
             polishEnabled: true,
             chatReady: true,
-            chatLabel: 'Qwen2.5 7B',
+            chatLabel: 'Huihui Qwen3 4B Abliterated',
             hybridInstalledIds: ['sakura-1.5b'],
         });
         assert.strictEqual(a.applicable, true);
@@ -161,9 +161,9 @@ describe('smart-translate-readiness-core', () => {
             language: 'ja',
             advancedEntitled: true,
             sakuraId: 'sakura-1.5b',
-            chatId: 'qwen25-7b',
+            chatId: 'qwen3-4b-abliterated',
         });
-        assert.deepStrictEqual(pair, ['sakura-1.5b', 'qwen25-7b']);
+        assert.deepStrictEqual(pair, ['sakura-1.5b', 'qwen3-4b-abliterated']);
         const free = ready.recommendWizardMtPair({
             task: 'translate',
             translatePref: 'sakura',
