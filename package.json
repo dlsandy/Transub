@@ -20,6 +20,7 @@
     "postinstall": "node tools/setup-electron.js && node tools/setup-vendor-assets.js && node tools/build-css.js",
     "sync:jassub": "node tools/sync-jassub-vendor.js",
     "setup:ffmpeg": "node tools/setup-ffmpeg.js",
+    "setup:engine-mac": "bash tools/setup-engine-mac.sh",
     "start": "node tools/patch-electron-icon.js && electron .",
     "start:editor": "node tools/patch-electron-icon.js && electron . --subtitle-editor-only",
     "start:factory-daemon": "node tools/patch-electron-icon.js && electron . --factory-daemon",

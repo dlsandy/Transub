@@ -269,7 +269,9 @@ function createEngineEnsureRunning(host) {
                 || '（未找到内置引擎）';
             return {
                 ok: false,
-                error: `未找到引擎：请确认内置目录 ${hint} 为独立版（含 runtime\\python.exe），或浏览自定义引擎目录，或启动已有 serve 并填写引擎 URL`,
+                error: process.platform === 'win32'
+                    ? `未找到引擎：请确认内置目录 ${hint} 为独立版（含 runtime\\python.exe），或浏览自定义引擎目录，或启动已有 serve 并填写引擎 URL`
+                    : `未找到引擎：请确认内置目录 ${hint} 含可用运行时（runtime-mac/bin/python），或浏览自定义引擎目录，或启动已有 serve 并填写引擎 URL`,
             };
         }
 

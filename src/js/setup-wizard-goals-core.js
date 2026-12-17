@@ -41,6 +41,8 @@
         { id: 'qwen3-asr-0.6b', label: 'Qwen3-ASR 0.6B（多语·VAD 时间戳）', langs: ['auto', 'ja', 'zh', 'yue', 'en'] },
         { id: 'qwen3-asr-1.7b', label: 'Qwen3-ASR 1.7B（官方 -hf·多语）', langs: ['auto', 'ja', 'zh', 'yue', 'en'] },
         { id: 'qwen3-asr-1.7b-ja-anime-galgame', label: 'Qwen3-ASR 1.7B JA Anime/Galgame（-hf·约4GB）', langs: ['ja', 'auto'] },
+        { id: 'cohere-transcribe-2.0-nano', label: 'Cohere Transcribe 2 Nano（多语·快速·原生词级时间戳）', langs: ['auto', 'en', 'ja', 'zh', 'ko'] },
+        { id: 'cohere-transcribe-2.0', label: 'Cohere Transcribe 2.0（多语·高精度·原生词级时间戳）', langs: ['auto', 'en', 'ja', 'zh', 'ko'] },
     ];
     const WHISPER_JA_PRIMARY = 'whisper-ja-1.5b';
     const WHISPER_JA_IDS = [

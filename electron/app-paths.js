@@ -39,9 +39,11 @@ function isValidEngineRoot(dir) {
     const runtimePy = process.platform === 'win32'
         ? path.join(root, 'runtime', 'python.exe')
         : path.join(root, 'runtime', 'bin', 'python');
+    const runtimeMacPy = path.join(root, 'runtime-mac', 'bin', 'python');
     return (
         fs.existsSync(path.join(root, 'ENGINE_ROOT'))
         || fs.existsSync(runtimePy)
+        || fs.existsSync(runtimeMacPy)
         || fs.existsSync(path.join(root, 'transub-engine.exe'))
         || fs.existsSync(path.join(root, 'dist', 'transub-engine.exe'))
         || fs.existsSync(path.join(root, 'transub_engine'))
