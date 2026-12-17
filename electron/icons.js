@@ -48,6 +48,17 @@ function firstExistingPath(candidates) {
  * paths (Windows cannot use .ico inside asar for the taskbar).
  */
 function getAppIconPath() {
+    if (process.platform === 'darwin') {
+        // Electron on macOS cannot decode Windows .ico files.
+        const resources = typeof process.resourcesPath === 'string' ? process.resourcesPath : '';
+        const png = firstExistingPath(APP_ICON_CANDIDATES
+            .filter((n) => n.endsWith('.png'))
+            .flatMap((name) => [
+                path.join(ICON_DIR, name),
+                ...(resources ? [path.join(resources, name), path.join(resources, 'icons', name)] : []),
+            ]));
+        if (png) return png;
+    }
     const resources = typeof process.resourcesPath === 'string' ? process.resourcesPath : '';
     const packagedRoots = resources
         ? [
@@ -72,6 +83,16 @@ function getAppIconPath() {
  * Falls back to the main app icon if editor assets are missing.
  */
 function getEditorIconPath() {
+    if (process.platform === 'darwin') {
+        const resources = typeof process.resourcesPath === 'string' ? process.resourcesPath : '';
+        const png = firstExistingPath(EDITOR_ICON_CANDIDATES
+            .filter((n) => n.endsWith('.png'))
+            .flatMap((name) => [
+                path.join(ICON_DIR, name),
+                ...(resources ? [path.join(resources, name), path.join(resources, 'icons', name)] : []),
+            ]));
+        if (png) return png;
+    }
     const resources = typeof process.resourcesPath === 'string' ? process.resourcesPath : '';
     const packagedRoots = resources
         ? [

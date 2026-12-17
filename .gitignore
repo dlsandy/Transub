@@ -32,6 +32,7 @@ transub-engine/**/*.pyc
 transub-engine/models/asr/
 transub-engine/models/mt/
 transub-engine/models/vad/
+transub-engine/models/decision/
 # Installed third-party site-packages (keep only transub_engine package sources in git)
 transub-engine/runtime/Lib/site-packages/*
 !transub-engine/runtime/Lib/site-packages/transub_engine/
@@ -123,6 +124,7 @@ shared/
 
 # Local subtitle work samples (not part of the product tree)
 subtitles/
+subtitle-shelf/
 
 # Private Afdian fulfillment Worker + local ops / Worker-only tests (do not publish)
 services/
@@ -179,3 +181,6 @@ tools/fix-amd-rocm-qwen-*
 # Combo-plan sample binaries (JSON plans + generate script may stay)
 tools/combo-plans-samples/*.zip
 tools/combo-plans-samples/*.rar
+
+# macOS engine venv runtime (tools/setup-engine-mac.sh)
+transub-engine/runtime-mac/

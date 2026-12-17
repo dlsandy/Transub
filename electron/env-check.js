@@ -55,6 +55,9 @@ function resolveEnginePython(engineRoot) {
         : [
             path.join(root, 'runtime', 'bin', 'python'),
             path.join(root, 'runtime', 'bin', 'python3'),
+            // macOS venv runtime (tools/setup-engine-mac.sh)
+            path.join(root, 'runtime-mac', 'bin', 'python'),
+            path.join(root, 'runtime-mac', 'bin', 'python3'),
         ];
     return candidates.find((p) => fs.existsSync(p)) || '';
 }
@@ -1042,6 +1045,35 @@ function findCublasInEngine(engineRoot) {
 }
 
 async function checkGpu() {
+    if (process.platform === 'darwin') {
+        const arm = process.arch === 'arm64';
+        return {
+            gpu: {
+                id: 'gpu',
+                label: 'GPU',
+                status: arm ? 'ok' : 'warn',
+                detail: arm
+                    ? 'Apple Silicon GPU（Metal / MPS 加速）'
+                    : 'Intel Mac：无 Metal 加速，将使用 CPU（较慢）',
+                blocking: false,
+                vendor: 'apple',
+            },
+            driver: {
+                id: 'gpuDriver',
+                label: 'GPU 驱动版本',
+                status: 'ok',
+                detail: '无需（macOS 内置 Metal 驱动）',
+                blocking: false,
+                vendor: 'apple',
+            },
+            info: {
+                vendor: 'apple',
+                detected: true,
+                gpuName: arm ? 'Apple Silicon GPU (Metal/MPS)' : 'Intel Mac',
+                isAppleSilicon: arm,
+            },
+        };
+    }
     let info;
     try {
         info = await detectGpuEnvironment();
@@ -1183,6 +1215,19 @@ function gpuRuntimeShowsReady(probe, bothOk) {
 }
 
 async function checkGpuRuntime(gpuInfo, engineRoot, opts = {}) {
+    if (process.platform === 'darwin') {
+        const arm = process.arch === 'arm64';
+        return {
+            id: 'gpuRuntime',
+            label: '显卡加速组件',
+            status: 'ok',
+            detail: arm
+                ? 'Apple Silicon · Metal (MPS)，PyTorch 原生支持，无需额外加速组件'
+                : 'Intel Mac · CPU 推理，无需额外加速组件',
+            blocking: false,
+            vendor: 'apple',
+        };
+    }
     const requireDiscreteGpu = !!opts.requireDiscreteGpu;
     const nvidia = gpuInfo?.vendor === 'nvidia' && gpuInfo?.detected;
     const amd = gpuInfo?.vendor === 'amd' && gpuInfo?.detected;
@@ -1512,6 +1557,16 @@ function recommendLlamaRuntimeId(gpuInfo, cachedHints = {}) {
  * @param {object|null} [gpuInfo]
  */
 function checkLlamaServerRuntime(gpuInfo = null) {
+    if (process.platform === 'darwin') {
+        return {
+            id: 'llamaServerRuntime',
+            label: 'llama-server 运行时',
+            status: 'ok',
+            detail: 'macOS：本地翻译大模型运行时为可选组件，可按需在设置中安装',
+            blocking: false,
+            skipped: true,
+        };
+    }
     try {
         let hints = {};
         try {
@@ -1766,6 +1821,7 @@ function applyRequireDiscreteGpuPolicy(items, opts = {}) {
     const info = opts.gpuInfo || null;
     const discrete = !!(info?.detected && (
         info.vendor === 'nvidia' || info.vendor === 'amd' || info.vendor === 'intel'
+        || info.vendor === 'apple'
     ));
     const gpuIdx = list.findIndex((it) => it && it.id === 'gpu');
     if (!discrete) {
@@ -1949,16 +2005,31 @@ async function runEnvCheck(options = {}) {
                 label: wantRuntime ? '听写模型' : '',
             });
         } else if (engineItem.status === 'ok') {
-            emitProgress({
-                kind: 'phase',
-                currentId: 'torchEngineStartup',
-                currentLabel: '显卡计算库（可能需要 30～90 秒）',
-                slow: true,
-            });
-            pushItem(await checkTorchEngineStartup(engineRoot, asrModel, { forceProbe: forceTorch }), {
-                id: wantRuntime ? 'asrModel' : '',
-                label: wantRuntime ? '听写模型' : '',
-            });
+            if (process.platform === 'darwin') {
+                // macOS: no CUDA; PyTorch + MPS is installed on demand with the ASR extra.
+                pushItem({
+                    id: 'torchEngineStartup',
+                    label: 'PyTorch 引擎启动探测',
+                    status: 'ok',
+                    detail: 'macOS：PyTorch（Metal/MPS）随 ASR 依赖按需安装，无需 CUDA 探测',
+                    blocking: false,
+                    skipped: true,
+                }, {
+                    id: wantRuntime ? 'asrModel' : '',
+                    label: wantRuntime ? '听写模型' : '',
+                });
+            } else {
+                emitProgress({
+                    kind: 'phase',
+                    currentId: 'torchEngineStartup',
+                    currentLabel: '显卡计算库（可能需要 30～90 秒）',
+                    slow: true,
+                });
+                pushItem(await checkTorchEngineStartup(engineRoot, asrModel, { forceProbe: forceTorch }), {
+                    id: wantRuntime ? 'asrModel' : '',
+                    label: wantRuntime ? '听写模型' : '',
+                });
+            }
         } else if (forceTorch || prefersQwenAsr(asrModel) || prefersSensevoice(asrModel)) {
             pushItem({
                 id: 'torchEngineStartup',
