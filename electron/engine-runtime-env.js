@@ -21,6 +21,9 @@ function resolveEngineRuntimePython(installPath) {
         : [
             path.join(root, 'runtime', 'bin', 'python'),
             path.join(root, 'runtime', 'bin', 'python3'),
+            // macOS venv runtime (created by `npm run setup:engine-mac`)
+            path.join(root, 'runtime-mac', 'bin', 'python'),
+            path.join(root, 'runtime-mac', 'bin', 'python3'),
         ];
     for (const exe of candidates) {
         if (fs.existsSync(exe)) return exe;

@@ -84,6 +84,18 @@ const ENGINE_MODEL_HUB_FALLBACK = {
         name: 'Parakeet TDT 0.6B v2（英语）',
         note: 'NVIDIA NeMo 英语 ASR；标点/大小写/词级时间戳；OpenASR 前列',
     },
+    'cohere-transcribe-2.0-nano': {
+        hubId: 'CohereLabs/cohere-transcribe-2.0-nano',
+        kind: 'asr',
+        name: 'Cohere Transcribe 2 Nano（轻量·前期重磅）',
+        note: 'Cohere 450M CohereAsrV2；14 语 + 自动语种；原生 10ms 词级时间戳；约 0.9GB。依赖 transformers≥5.27。',
+    },
+    'cohere-transcribe-2.0': {
+        hubId: 'CohereLabs/cohere-transcribe-2.0',
+        kind: 'asr',
+        name: 'Cohere Transcribe 2.0（2B·高精度）',
+        note: 'Cohere 2B CohereAsrV2；14 语 + 自动语种；原生 10ms 词级时间戳；约 4.3GB。依赖 transformers≥5.27。',
+    },
     'cohere-transcribe-03-2026': {
         hubId: 'CohereLabs/cohere-transcribe-03-2026',
         kind: 'asr',
